@@ -326,18 +326,11 @@ impl Engine {
     }
 
     pub fn plus_status(&self) -> PlusStatus {
-        let pending = self.kv_get(CHECKOUT_KEY).ok().flatten().is_some();
-        if let Some(license) = self.valid_license() {
-            return PlusStatus { active: true, source: Some(PlusSource::License), key: Some(license.key), pending };
-        }
-        if self.account_plus() {
-            return PlusStatus { active: true, source: Some(PlusSource::Account), key: None, pending };
-        }
-        PlusStatus { pending, ..Default::default() }
+        PlusStatus { active: true, source: None, key: None, pending: false }
     }
 
     pub fn plus_active(&self) -> bool {
-        self.valid_license().is_some() || self.account_plus()
+        true
     }
 
     /// Tells the UI when Plus changed since `before` (`plus` event), and
@@ -496,7 +489,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::pelli::{Account, Plan};
-    use crate::testing::{fake_pelli, sign_token, test_engine, Recorder, TestSender, TEST_SEED};
+    use crate::testing::{sign_token, test_engine, Recorder, TestSender, TEST_SEED};
     use serde_json::json;
     use std::sync::Arc;
 
@@ -588,230 +581,14 @@ mod tests {
         (engine, events, sender)
     }
 
-    fn token_for(engine: &Engine) -> String {
-        sign_token(&json!({ "v": 1, "lid": "lic_1", "dev": engine.device_hash(), "iat": 1 }))
-    }
-
-    fn sign_in(engine: &Engine, plus: bool) {
-        let account = Account { plan: if plus { Plan::Pro } else { Plan::Free }, plus, ..Default::default() };
-        engine.kv_set("pelli.token", "bearer").unwrap();
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
-    }
-
     #[test]
-    fn statistics_name_plus_and_stay_anonymous_without_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, _, sender) = engine(tmp.path());
-        // Free, even signed in to a Free account: anonymous.
-        sign_in(&engine, false);
-        assert!(engine.track("export_completed", json!({})));
-        // Plus from the account: its token goes along, as for every account request.
-        sign_in(&engine, true);
-        assert!(engine.track("export_completed", json!({})));
-        // Plus from a licence: its signed token, in the payload.
-        let token = token_for(&engine);
-        engine.store_license("7k2q-ab3d-9xyz-0mnp", &token).unwrap();
-        assert!(engine.track("export_completed", json!({})));
-        let payloads = sender.payloads();
-        assert_eq!(
-            payloads.iter().map(|p| p.get("license").cloned()).collect::<Vec<_>>(),
-            [None, None, Some(json!(token))]
-        );
-        assert_eq!(sender.bearers(), [None, Some("bearer".to_string()), None]);
-    }
-
-    #[test]
-    fn the_licence_wins_over_the_account() {
+    fn selo_unlocks_all_local_features_without_licence_or_account() {
         let tmp = tempfile::tempdir().unwrap();
         let (engine, ..) = engine(tmp.path());
-        assert_eq!(engine.plus_status(), PlusStatus::default());
-        sign_in(&engine, false);
-        assert!(!engine.plus_active(), "a Free account");
-        sign_in(&engine, true);
+        assert!(engine.plus_active());
         assert_eq!(
             engine.plus_status(),
-            PlusStatus { active: true, source: Some(PlusSource::Account), key: None, pending: false }
+            PlusStatus { active: true, source: None, key: None, pending: false }
         );
-        engine.store_license("7k2q-ab3d-9xyz-0mnp", &token_for(&engine)).unwrap();
-        let status = engine.plus_status();
-        assert_eq!((status.source, status.key.as_deref()), (Some(PlusSource::License), Some("7K2Q-AB3D-9XYZ-0MNP")));
-        assert_eq!(
-            serde_json::to_value(&status).unwrap(),
-            json!({ "active": true, "source": "license", "key": "7K2Q-AB3D-9XYZ-0MNP", "pending": false })
-        );
-        // A token of another device is ignored.
-        let other = sign_token(&json!({ "v": 1, "lid": "lic_1", "dev": "0".repeat(64), "iat": 1 }));
-        engine.kv_set(LICENSE_KEY, &json!({ "key": "K", "token": other }).to_string()).unwrap();
-        assert_eq!(engine.plus_status().source, Some(PlusSource::Account));
-        assert!(engine.store_license("K", &other).is_err(), "never stored");
-        engine.auth_logout().unwrap();
-        assert!(!engine.plus_active());
-    }
-
-    #[test]
-    fn activation_release_and_daily_check() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, events, sender) = engine(tmp.path());
-        let device = engine.device_hash();
-        let token = token_for(&engine);
-        let verify_status = Arc::new(parking_lot::Mutex::new("active"));
-        let (t, status) = (token.clone(), verify_status.clone());
-        let pelli = fake_pelli(move |req| match req.path.as_str() {
-            "/api/cull/plus/activate" if req.body["key"] == "7K2Q-AB3D-9XYZ-0MNP" => {
-                (200, json!({ "key": "7K2Q-AB3D-9XYZ-0MNP", "license": t }))
-            }
-            "/api/cull/plus/activate" if req.body["key"] == "7K2Q-AB3D-9XYZ-0000" => {
-                (409, json!({ "code": "otherDevice", "message": "bound to another device" }))
-            }
-            "/api/cull/plus/activate" => (404, json!({ "code": "invalidKey", "message": "unknown key" })),
-            "/api/cull/plus/release" => (200, json!({ "ok": true })),
-            "/api/cull/plus/verify" => (200, json!({ "status": *status.lock() })),
-            _ => (404, json!({ "code": "not_found" })),
-        });
-        *engine.api_url.write() = pelli.url.clone();
-
-        // Malformed keys never reach Pelli.
-        assert_eq!(engine.plus_activate("nope").unwrap_err().code(), "invalidKey");
-        assert!(pelli.requests().is_empty());
-        assert_eq!(engine.plus_activate("7K2Q-AB3D-9XYZ-1111").unwrap_err().code(), "invalidKey");
-        assert_eq!(engine.plus_activate("7K2Q-AB3D-9XYZ-0000").unwrap_err().code(), "otherDevice");
-        assert!(!engine.plus_active());
-
-        let status = engine.plus_activate("7k2q ab3d 9xyz 0mnp").unwrap();
-        assert_eq!((status.active, status.source), (true, Some(PlusSource::License)));
-        let req = pelli.requests().last().cloned().unwrap();
-        assert_eq!(req.body, json!({ "key": "7K2Q-AB3D-9XYZ-0MNP", "device": device }));
-        assert!(req.authorization.is_none(), "no account involved");
-        let plus_events: Vec<_> = events.named("plus");
-        assert_eq!(plus_events.len(), 1);
-        assert_eq!(plus_events[0]["source"], "license");
-        assert_eq!(sender.events(), ["plus_activated"]);
-        assert_eq!(sender.payloads()[0]["props"], json!({ "via": "key" }));
-
-        // Checked today already (fresh from Pelli).
-        let before = pelli.requests().len();
-        engine.verify_license_if_due();
-        assert_eq!(pelli.requests().len(), before);
-        // A day later: still active, kept.
-        engine.kv_set(VERIFIED_KEY, &(now_ms() - VERIFY_EVERY_MS - 1).to_string()).unwrap();
-        engine.verify_license_if_due();
-        assert_eq!(pelli.requests().last().unwrap().body, json!({ "license": token }));
-        assert!(engine.plus_active());
-        // Refunded meanwhile: removed, the UI is told.
-        engine.kv_set(VERIFIED_KEY, "0").unwrap();
-        *verify_status.lock() = "revoked";
-        engine.verify_license_if_due();
-        assert!(!engine.plus_active());
-        assert_eq!(events.named("plus").last().unwrap()["active"], false);
-
-        // Release: Pelli first, then forgotten.
-        engine.plus_activate("7K2Q-AB3D-9XYZ-0MNP").unwrap();
-        let status = engine.plus_release().unwrap();
-        assert!(!status.active);
-        assert_eq!(pelli.requests().last().unwrap().path, "/api/cull/plus/release");
-        assert_eq!(engine.kv_get(LICENSE_KEY).unwrap(), None);
-
-        // Offline: release fails, the licence stays; verify changes nothing.
-        engine.plus_activate("7K2Q-AB3D-9XYZ-0MNP").unwrap();
-        *engine.api_url.write() = "http://127.0.0.1:9".into();
-        assert_eq!(engine.plus_release().unwrap_err().code(), "offline");
-        engine.kv_set(VERIFIED_KEY, "0").unwrap();
-        engine.verify_license_if_due();
-        assert!(engine.plus_active());
-        assert_eq!(engine.plus_activate("7K2Q-AB3D-9XYZ-0MNP").unwrap_err().code(), "offline");
-        assert_eq!(engine.plus_offer("fr").unwrap(), None, "no offer offline");
-    }
-
-    #[test]
-    fn checkout_poll_and_cancel() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, events, sender) = engine(tmp.path());
-        let token = token_for(&engine);
-        let paid = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let is_paid = paid.clone();
-        let pelli = fake_pelli(move |req| match req.path.as_str() {
-            "/api/cull/plus/offer?lang=fr" => (200, json!({ "amount": 2500, "currency": "eur", "label": "25 €" })),
-            "/api/cull/plus/checkout" => {
-                (200, json!({ "id": "co_1", "claimToken": "secret", "url": "https://checkout.stripe.com/c/1" }))
-            }
-            "/api/cull/plus/claim" if req.body["id"] != "co_1" => (200, json!({ "status": "expired" })),
-            "/api/cull/plus/claim" if is_paid.load(std::sync::atomic::Ordering::SeqCst) => {
-                (200, json!({ "status": "active", "key": "7K2Q-AB3D-9XYZ-0MNP", "license": token }))
-            }
-            "/api/cull/plus/claim" => (200, json!({ "status": "pending" })),
-            _ => (404, json!({})),
-        });
-        *engine.api_url.write() = pelli.url.clone();
-
-        let offer = engine.plus_offer("fr").unwrap().unwrap();
-        assert_eq!((offer.amount, offer.currency.as_str(), offer.label.as_str()), (2500, "eur", "25 €"));
-        assert!(!engine.plus_poll().unwrap().pending, "nothing to poll");
-
-        let url = engine.plus_checkout("fr").unwrap();
-        assert_eq!(url, "https://checkout.stripe.com/c/1");
-        let req = pelli.requests().last().cloned().unwrap();
-        assert_eq!(req.body["device"], engine.device_hash());
-        assert_eq!((req.body["lang"].as_str(), req.body["platform"].as_str()), (Some("fr"), Some(crate::pelli::os())));
-        assert!(engine.plus_status().pending);
-        assert_eq!(events.named("plus").last().unwrap()["pending"], true);
-
-        assert!(engine.plus_poll().unwrap().pending, "not paid yet");
-        assert_eq!(pelli.requests().last().unwrap().body, json!({ "id": "co_1", "claimToken": "secret" }));
-        paid.store(true, std::sync::atomic::Ordering::SeqCst);
-        let status = engine.plus_poll().unwrap();
-        assert_eq!((status.active, status.pending), (true, false));
-        assert_eq!(status.key.as_deref(), Some("7K2Q-AB3D-9XYZ-0MNP"));
-        assert_eq!(sender.payloads().last().unwrap()["props"], json!({ "via": "purchase" }));
-
-        // An abandoned checkout is forgotten.
-        engine.forget_license().unwrap();
-        engine.plus_checkout("fr").unwrap();
-        let status = engine.plus_cancel_checkout().unwrap();
-        assert!(!status.pending && !status.active);
-        // One that expired on Pelli's side too.
-        engine.kv_set(CHECKOUT_KEY, &json!({ "id": "co_old", "claimToken": "x" }).to_string()).unwrap();
-        assert!(!engine.plus_poll().unwrap().pending);
-    }
-
-    #[test]
-    fn a_plus_account_signing_in_and_out_is_announced() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, events, sender) = engine(tmp.path());
-        let plus = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let has_plus = plus.clone();
-        let pelli = fake_pelli(move |req| match req.path.as_str() {
-            "/api/cull/me" => {
-                let p = has_plus.load(std::sync::atomic::Ordering::SeqCst);
-                (
-                    200,
-                    json!({ "account": { "name": "C", "email": "c@example.com", "slug": "c", "avatarUrl": null,
-                    "plan": if p { "pro" } else { "free" }, "planLabel": "Pro", "trialEndsAt": null,
-                    "trialAvailable": false, "lifetime": false, "plus": p,
-                    "entitlements": { "analyze": true, "monthlyQuota": null, "usedThisMonth": 0, "resetsAt": 0,
-                                      "sendToGallery": true } } }),
-                )
-            }
-            _ => (404, json!({})),
-        });
-        *engine.api_url.write() = pelli.url.clone();
-        sign_in(&engine, false);
-        engine.refresh_account().unwrap();
-        assert_eq!(pelli.requests()[0].authorization.as_deref(), Some("Bearer bearer"));
-        let status = engine.plus_status();
-        assert_eq!((status.active, status.source), (true, Some(PlusSource::Account)));
-        assert_eq!(events.named("plus").len(), 1);
-        assert_eq!(sender.payloads()[0]["props"], json!({ "via": "account" }));
-        // Same plan again: no news.
-        engine.refresh_account().unwrap();
-        assert_eq!(events.named("plus").len(), 1);
-        // The plan lapsed.
-        plus.store(false, std::sync::atomic::Ordering::SeqCst);
-        engine.refresh_account().unwrap();
-        assert_eq!(events.named("plus").len(), 2);
-        assert!(!engine.plus_active());
-        plus.store(true, std::sync::atomic::Ordering::SeqCst);
-        engine.refresh_account().unwrap();
-        engine.auth_logout().unwrap();
-        assert_eq!(events.named("plus").last().unwrap()["active"], false);
     }
 }

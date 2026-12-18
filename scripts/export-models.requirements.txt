@@ -1,0 +1,9 @@
+# Reproducible ONNX export dependencies for scripts/export-models.py
+# Recommended: Python 3.11 or 3.12 virtualenv
+numpy>=1.26,<2.2
+onnx>=1.16,<1.18
+onnxruntime>=1.20
+torch>=2.3
+torchvision>=0.18
+tf2onnx==1.16.1
+rfdetr>=1.11,<2.0

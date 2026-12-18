@@ -340,6 +340,8 @@ export const sv: Catalogue<typeof fr> = {
   export: {
     title: 'Exportera urvalet',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Betyg för Lightroom',
       xmpBody: 'Stjärnor, färgetiketter och flaggor i en .xmp-fil bredvid varje RAW-fil. Dina bilder ändras aldrig.',
       copy: { one: 'Kopiera den valda bilden', other: 'Kopiera de {count} valda' },
@@ -466,6 +468,13 @@ export const sv: Catalogue<typeof fr> = {
         ready: 'Installerad',
         standard: { title: 'Standard', body: 'Snabb, och redan mycket noggrann. Ingår i appen.' },
         maximum: { title: 'Maximal', body: 'Större modeller för de finaste valen: gruppbilder, bildserier, motiv utan ansikte. Analysen går långsammare.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} att ladda ner',
         downloading: 'Laddar ner · {received} av {total}',
         left: '{time} kvar',
@@ -525,6 +534,10 @@ export const sv: Catalogue<typeof fr> = {
       telemetry: 'Dela användningsstatistik',
       telemetryHint: 'Antalet sorterade bilder, hur lång tid det tar och appversionen hjälper oss att förbättra Pelli Instant.',
       never: 'Skickas aldrig: inga bilder, inga filnamn, inga sökvägar.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: 'Vad skickas?',
       events: {
         onboarding_completed: 'Slutet av första starten',

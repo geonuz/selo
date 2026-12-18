@@ -1,7 +1,6 @@
 import { Button, Progress, Spinner } from '@heroui/react'
 import { CircleCheck, ExternalLink, FolderSearch, Info, TriangleAlert, UploadCloud } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { PelliExportPromo } from '@/components/promo/PelliPromo'
 import { IconBox } from '@/components/ui/IconBox'
 import { api } from '@/lib/api'
 import { formatBytes, formatNumber } from '@/lib/format'
@@ -70,7 +69,7 @@ export function ExportReportView() {
   const error = useExportStore((s) => s.error)
   const errorCode = useExportStore((s) => s.errorCode)
   const signOut = useAppStore((s) => s.signOut)
-  const folder = context?.rejectsFolder ?? '_Rejets Pelli'
+  const folder = context?.rejectsFolder ?? '_selo_rejected'
 
   return (
     <div className="px-8 py-8">
@@ -115,7 +114,6 @@ export function ExportReportView() {
           {t('export.lightroomHint')}
         </p>
       )}
-      {!error && !uploadReport && <PelliExportPromo className="mx-auto mt-5 max-w-md" />}
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         {context && (
           <Button variant="flat" startContent={<FolderSearch className="size-4" />} onPress={() => void api().revealInFolder(context.revealPath)}>

@@ -65,7 +65,7 @@ impl Default for AppSettings {
             background: false,
             precision: Precision::Standard,
             cull: CullSettings::default(),
-            telemetry: true,
+            telemetry: false,
             onboarded: false,
             cache_dir: String::new(),
             cache_size_bytes: 0,
@@ -89,8 +89,8 @@ pub struct SettingsPatch {
 }
 
 const KEY: &str = "app_settings";
-/// The app's languages (Pelli's).
-pub const LANGUAGES: &[&str] = &["en", "fr", "es", "de", "it", "pt", "nl", "pl", "sv"];
+/// The app's languages (Korean first for selo, plus English and European locales).
+pub const LANGUAGES: &[&str] = &["ko", "en", "fr", "es", "de", "it", "pt", "nl", "pl", "sv"];
 
 impl AppSettings {
     pub(crate) fn load(store: &Store, cache_dir: &Path) -> AppSettings {
@@ -214,7 +214,7 @@ mod tests {
         assert!(json.get("threads").is_none());
         let p: SettingsPatch = serde_json::from_str(r#"{"precision":"maximum","background":true}"#).unwrap();
         assert_eq!((p.precision, p.background), (Some(Precision::Maximum), Some(true)));
-        assert!(d.telemetry && !d.onboarded, "telemetry on, welcome tour to do");
+        assert!(!d.telemetry && !d.onboarded, "telemetry off by default, welcome tour to do");
         let p: SettingsPatch = serde_json::from_str(r#"{"telemetry":false,"onboarded":true}"#).unwrap();
         assert_eq!((p.telemetry, p.onboarded), (Some(false), Some(true)));
     }
@@ -241,11 +241,11 @@ mod tests {
         let s = AppSettings::load(&store, Path::new("/cache"));
         assert_eq!((s.theme, s.language.as_str(), s.background), (Theme::Light, "fr", true));
         assert_eq!(s.precision, Precision::Maximum);
-        assert!(s.telemetry && !s.onboarded);
+        assert!(!s.telemetry && !s.onboarded);
         assert_eq!(s.cache_dir, "/cache");
         // Even a partial file keeps what it has.
         store.kv_set(KEY, r#"{"theme":"system"}"#).unwrap();
         let s = AppSettings::load(&store, Path::new("/cache"));
-        assert_eq!((s.theme, s.precision, s.telemetry), (Theme::System, Precision::Standard, true));
+        assert_eq!((s.theme, s.precision, s.telemetry), (Theme::System, Precision::Standard, false));
     }
 }

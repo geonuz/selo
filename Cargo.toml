@@ -11,12 +11,12 @@ members = [
 ]
 
 [workspace.package]
-version = "1.1.2"
+version = "0.1.0"
 edition = "2021"
 license = "MIT"
-authors = ["Synapsr"]
-repository = "https://github.com/Synapsr/Pelli-Instant"
-homepage = "https://pelli.io"
+authors = ["selo contributors", "Synapsr"]
+repository = "https://github.com/geonuz/selo"
+homepage = "https://github.com/geonuz/selo"
 rust-version = "1.92"
 publish = false
 

@@ -362,14 +362,13 @@ impl AnalysisJob<'_> {
         self.engine.events().emit("analysis-progress", v);
     }
 
-    /// Maximum precision is set, and allowed: Plus in the app (the CLI and
-    /// tests read a prepared pack freely).
+    /// Maximum precision is set (open to all users in selo whenever the pack is ready).
     fn wants_maximum(&self) -> bool {
-        self.engine.settings.read().precision == Precision::Maximum && (!self.app || self.engine.plus_active())
+        self.engine.settings.read().precision == Precision::Maximum
     }
 
     pub(crate) fn run(self) -> Result<AnalysisSummary> {
-        let _awake = crate::system::KeepAwake::new("Pelli Instant: analysing photos");
+        let _awake = crate::system::KeepAwake::new("selo: analysing photos");
         let engine = self.engine;
         let pid = self.project.id.clone();
         let started = Instant::now();
@@ -754,10 +753,9 @@ mod tests {
         assert_eq!(analysed_in_run(&todo, &analyses, 5), (0, 0, 0));
     }
 
-    /// Maximum precision needs Plus in the app (Standard otherwise); the CLI
-    /// reads a prepared pack freely. Search needs Plus.
+    /// Maximum precision and AI search are open to all users in selo.
     #[test]
-    fn maximum_precision_and_search_need_plus_in_the_app() {
+    fn maximum_precision_and_search_work_without_paywall() {
         let tmp = tempfile::tempdir().unwrap();
         let engine = crate::testing::test_engine(tmp.path(), Arc::new(crate::NullSink));
         let shoot = tmp.path().join("shoot");
@@ -774,14 +772,9 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             app,
         };
-        assert!(!job(true).wants_maximum(), "the app without Plus: Standard");
-        assert!(job(false).wants_maximum(), "the CLI");
-        assert_eq!(engine.search(&project.id, "a dog").unwrap_err().code(), "plusRequired");
-        let account = crate::pelli::Account { plus: true, ..Default::default() };
-        engine.kv_set("pelli.token", "t").unwrap();
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
-        assert!(job(true).wants_maximum(), "the app with Plus");
-        assert_eq!(engine.search(&project.id, "a dog").unwrap_err().code(), "modelsMissing", "past the gate");
+        assert!(job(true).wants_maximum(), "unlocked in app");
+        assert!(job(false).wants_maximum(), "unlocked in CLI");
+        assert_eq!(engine.search(&project.id, "신부 부케").unwrap_err().code(), "modelsMissing", "no paywall gate");
         engine
             .set_settings(crate::settings::SettingsPatch { precision: Some(Precision::Standard), ..Default::default() })
             .unwrap();

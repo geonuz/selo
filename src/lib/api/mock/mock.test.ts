@@ -43,7 +43,7 @@ describe('mock engine', () => {
   })
 
   it('signs in through the browser consent, and a Pro account brings Plus', async () => {
-    const api = engine('mockPlan=pro')
+    const api = engine('mockPlus=none&mockPlan=pro')
     const changes: string[] = []
     const plus: boolean[] = []
     api.on('auth-changed', (s) => changes.push(s.status))

@@ -360,6 +360,8 @@ export const pl: Catalogue<typeof fr> = {
   export: {
     title: 'Eksportuj selekcję',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Oceny dla Lightrooma',
       xmpBody: 'Gwiazdki, kolory i flagi w pliku .xmp obok każdego pliku RAW. Twoje zdjęcia nigdy nie są modyfikowane.',
       copy: {
@@ -536,6 +538,13 @@ export const pl: Catalogue<typeof fr> = {
         ready: 'Zainstalowana',
         standard: { title: 'Standardowa', body: 'Szybka i już bardzo dokładna. W zestawie z aplikacją.' },
         maximum: { title: 'Maksymalna', body: 'Większe modele do najdokładniejszych wyborów: zdjęcia grupowe, serie, obiekty bez twarzy. Analiza trwa dłużej.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} do pobrania',
         downloading: 'Pobieranie · {received} z {total}',
         left: 'jeszcze {time}',
@@ -595,6 +604,10 @@ export const pl: Catalogue<typeof fr> = {
       telemetry: 'Udostępniaj statystyki użycia',
       telemetryHint: 'Liczba posortowanych zdjęć, czas sortowania i wersja aplikacji pomagają nam ulepszać Pelli Instant.',
       never: 'Nigdy nie wysyłamy: żadnego zdjęcia, nazwy pliku ani ścieżki.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: 'Co jest wysyłane?',
       events: {
         onboarding_completed: 'Koniec pierwszego uruchomienia',

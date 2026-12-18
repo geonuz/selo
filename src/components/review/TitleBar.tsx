@@ -1,8 +1,7 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Tooltip } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronLeft, Ellipsis, FolderSearch, Keyboard, Lock, Microscope, RefreshCw, Search, Share } from 'lucide-react'
+import { ChevronLeft, Ellipsis, FolderSearch, Keyboard, Microscope, RefreshCw, Search, Share } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { UploadPill } from '@/components/export/UploadPill'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { WindowBar } from '@/components/ui/WindowBar'
 import { UpdateNotice } from '@/components/update/UpdateNotice'
@@ -14,7 +13,6 @@ import { isMac, modLabel } from '@/lib/platform'
 import type { FilterTab } from '@/lib/review/view'
 import { DecisionDot } from '@/components/ui/Decision'
 import { useAppStore } from '@/store/app-store'
-import { usePlusStore } from '@/store/plus-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 import { SearchField } from './SearchField'
@@ -24,40 +22,6 @@ import { SensitivityPopover } from './SensitivityPopover'
 const TABS: ('all' | 'selected' | 'toReview' | 'rejected')[] = ['all', 'selected', 'toReview', 'rejected']
 
 const EASE = [0.22, 1, 0.36, 1] as const
-
-/**
- * AI search is part of Plus: without it, the search icon carries a small
- * lock in its corner and opens the Plus dialog (⌘F too).
- */
-function LockedSearch() {
-  const t = useT()
-  const openDialog = usePlusStore((s) => s.openDialog)
-  const focusTick = useWorkspaceStore((s) => s.searchFocusTick)
-  const seen = useRef(focusTick)
-  useEffect(() => {
-    if (focusTick === seen.current) return
-    seen.current = focusTick
-    openDialog('search')
-  }, [focusTick, openDialog])
-  return (
-    <Tooltip content={t('review.search.locked')} delay={300} closeDelay={0}>
-      <Button
-        isIconOnly
-        size="sm"
-        variant="light"
-        radius="full"
-        aria-label={t('review.search.locked')}
-        onPress={() => openDialog('search')}
-        className="relative h-8 w-8 min-w-8 text-default-500 hover:text-foreground"
-      >
-        <Search className="size-4" />
-        <span aria-hidden className="absolute right-[3px] top-[3px] flex size-3 items-center justify-center rounded-full bg-[#5840f0] text-white ring-2 ring-[#161616]">
-          <Lock className="size-[7px]" strokeWidth={3} />
-        </span>
-      </Button>
-    </Tooltip>
-  )
-}
 
 /** The room between `start` and the centred tabs, so nothing on the left runs under them. */
 function useRoomBeforeTabs(start: RefObject<HTMLElement | null>, tabs: RefObject<HTMLElement | null>): number {
@@ -85,7 +49,7 @@ function useRoomBeforeTabs(start: RefObject<HTMLElement | null>, tabs: RefObject
  * the field takes the place of the name, never wider than the room left of
  * the tabs; it stays open while a search is shown.
  */
-function TitleAndSearch({ tabs, plus }: { tabs: RefObject<HTMLDivElement | null>; plus: boolean }) {
+function TitleAndSearch({ tabs }: { tabs: RefObject<HTMLDivElement | null> }) {
   const t = useT()
   const project = useReviewStore((s) => s.project)
   const total = useReviewStore((s) => s.dateOrder.length)
@@ -98,9 +62,9 @@ function TitleAndSearch({ tabs, plus }: { tabs: RefObject<HTMLDivElement | null>
   useEffect(() => {
     if (focusTick === seen.current) return
     seen.current = focusTick
-    if (plus) setOpen(true)
-  }, [focusTick, plus])
-  const shown = plus && (open || active)
+    setOpen(true)
+  }, [focusTick])
+  const shown = open || active
 
   return (
     <div ref={box} className="flex min-w-0 items-center pl-0.5" data-tauri-drag-region>
@@ -136,23 +100,19 @@ function TitleAndSearch({ tabs, plus }: { tabs: RefObject<HTMLDivElement | null>
                 {t('common.photos', { count: total })}
               </p>
             </div>
-            {plus ? (
-              <Tooltip content={`${t('review.search.badge')} (${modLabel()} F)`} delay={300} closeDelay={0}>
-                <Button
-                  isIconOnly
-                  size="sm"
-                  variant="light"
-                  radius="full"
-                  aria-label={t('review.search.badge')}
-                  onPress={() => setOpen(true)}
-                  className="h-8 w-8 min-w-8 text-default-500 hover:text-foreground"
-                >
-                  <Search className="size-4" />
-                </Button>
-              </Tooltip>
-            ) : (
-              <LockedSearch />
-            )}
+            <Tooltip content={`${t('review.search.badge')} (${modLabel()} F)`} delay={300} closeDelay={0}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="light"
+                radius="full"
+                aria-label={t('review.search.badge')}
+                onPress={() => setOpen(true)}
+                className="h-8 w-8 min-w-8 text-default-500 hover:text-foreground"
+              >
+                <Search className="size-4" />
+              </Button>
+            </Tooltip>
           </motion.div>
         )}
       </AnimatePresence>
@@ -164,8 +124,7 @@ function TitleAndSearch({ tabs, plus }: { tabs: RefObject<HTMLDivElement | null>
 export function TitleBar() {
   const t = useT()
   const project = useReviewStore((s) => s.project)
-  const plus = usePlusStore((s) => s.status.active)
-  const refine = useAppStore((s) => s.settings?.precision === 'maximum' && s.appInfo?.capabilities.maximum === true) && plus && project?.precision === 'standard'
+  const refine = useAppStore((s) => s.settings?.precision === 'maximum' && s.appInfo?.capabilities.maximum === true) && project?.precision === 'standard'
   const tab = useReviewStore((s) => s.filters.tab)
   const counts = useReviewStore((s) => s.tabCounts)
   const setTab = useReviewStore((s) => s.setTab)
@@ -183,7 +142,7 @@ export function TitleBar() {
           <ChevronLeft className="size-[18px]" />
         </Button>
       </Tooltip>
-      <TitleAndSearch tabs={tabsRef} plus={plus} />
+      <TitleAndSearch tabs={tabsRef} />
 
       <div className="pointer-events-none absolute inset-x-0 flex justify-center" data-tauri-drag-region>
         <div ref={tabsRef} className="pointer-events-auto">
@@ -211,7 +170,6 @@ export function TitleBar() {
       </div>
 
       <div className="relative ml-auto flex items-center gap-1">
-        <UploadPill size={roomy ? 'count' : 'icon'} className="mr-1" />
         <UpdateNotice compact />
         <SensitivityPopover />
         <Dropdown placement="bottom-end">

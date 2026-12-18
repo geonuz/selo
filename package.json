@@ -1,25 +1,23 @@
 {
-  "name": "pelli-instant",
-  "productName": "Pelli Instant",
+  "name": "selo",
+  "productName": "selo",
   "private": true,
-  "version": "1.1.2",
+  "version": "0.1.0",
   "type": "module",
-  "description": "Open-source AI photo culling for photographers, on your computer (Tauri 2 desktop app).",
+  "description": "Open-source local AI photo selector for wedding, birthday, and event retouching picks (based on Pelli Instant).",
   "license": "MIT",
-  "author": "Synapsr",
-  "homepage": "https://pelli.io",
+  "author": "selo contributors (forked from Synapsr/Pelli-Instant)",
+  "homepage": "https://github.com/geonuz/selo",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Synapsr/Pelli-Instant.git"
+    "url": "https://github.com/geonuz/selo.git"
   },
   "scripts": {
     "dev": "vite",
     "dev:bridge": "vite --mode bridge",
     "models": "node scripts/fetch-models.mjs",
+    "models:maximum": "node scripts/fetch-models.mjs --maximum",
     "app": "tauri dev",
-    "app:fake-pelli": "PELLI_API_URL=http://localhost:3100 PELLI_LICENSE_PUBLIC_KEY=6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw= tauri dev",
-    "fake-pelli": "node scripts/fake-pelli.mjs",
-    "voices": "node scripts/generate-voices.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

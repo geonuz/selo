@@ -72,19 +72,19 @@ export function InstantMark({ className, size = 24 }: { className?: string; size
   )
 }
 
-/** "Pelli Instant" lock-up: the symbol, the Pelli wordmark + "Instant" in Cabinet Grotesk. */
-export function InstantLogo({ className, size = 'md' }: { className?: string; size?: 'sm' | 'md' | 'lg' }) {
-  const h = size === 'sm' ? 'h-[18px]' : size === 'lg' ? 'h-9' : 'h-6'
-  const text = size === 'sm' ? 'text-[15px]' : size === 'lg' ? 'text-[30px]' : 'text-xl'
+/** selo wordmark + aperture mark. */
+export function SeloLogo({ className, size = 'md' }: { className?: string; size?: 'sm' | 'md' | 'lg' }) {
+  const text = size === 'sm' ? 'text-[17px]' : size === 'lg' ? 'text-[34px]' : 'text-[22px]'
   const mark = size === 'sm' ? 20 : size === 'lg' ? 40 : 26
   return (
-    <span className={cn('inline-flex items-end gap-1.5 text-foreground', className)} aria-label="Pelli Instant">
-      {/* Optically centred on the wordmark's x-height, a little below its cap. */}
-      <InstantMark size={mark} className={cn('self-center', size === 'sm' ? 'mr-1' : 'mr-1.5')} />
-      <PelliLogo className={h} title="Pelli" />
-      <span className={cn('font-semibold leading-none tracking-tight text-[#5840f0] dark:text-[#a599f5]', text)} style={{ marginBottom: size === 'lg' ? 1 : 0 }}>
-        Instant
+    <span className={cn('inline-flex items-center gap-2 text-foreground', className)} aria-label="selo">
+      <InstantMark size={mark} />
+      <span className={cn('font-semibold leading-none tracking-[-0.03em] text-foreground', text)}>
+        selo
       </span>
     </span>
   )
 }
+
+/** Alias kept for existing imports. */
+export const InstantLogo = SeloLogo

@@ -340,6 +340,8 @@ export const en: Catalogue<typeof fr> = {
   export: {
     title: 'Export the cull',
     cards: {
+      fileList: { one: 'Save the selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder so you can paste or send your picks for retouching.',
       xmp: 'Ratings for Lightroom',
       xmpBody: 'Stars, colour labels and flags in an .xmp file next to each RAW. Your photos are never modified.',
       copy: { one: 'Copy the selected photo', other: 'Copy the {count} selected photos' },
@@ -347,7 +349,7 @@ export const en: Catalogue<typeof fr> = {
       copySize: '{size} to copy',
       copySpace: 'make sure the destination disk has this space',
       move: { one: 'Put the rejected photo aside', other: 'Put the {count} rejected photos aside' },
-      moveBody: 'In a “_Rejets Pelli” sub-folder next to the originals. Nothing is deleted.',
+      moveBody: 'In a “_selo_rejected” sub-folder next to the originals. Nothing is deleted.',
       gallery: { one: 'Send the selected photo to Pelli', other: 'Send the {count} selected to Pelli' },
     },
     xmp: {
@@ -466,6 +468,13 @@ export const en: Catalogue<typeof fr> = {
         ready: 'Installed',
         standard: { title: 'Standard', body: 'Fast, and already very fine. Included in the app.' },
         maximum: { title: 'Maximum', body: 'Bigger models for the finest choices: group photos, bursts, subjects without a face. The analysis is slower.' },
+        hardwareSpec: 'This PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'This PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though analysis will take longer.',
+          low: 'Standard is recommended for this PC. Maximum is still allowed, ideally with background mode enabled.',
+        },
         toDownload: '{size} to download',
         downloading: 'Downloading · {received} of {total}',
         left: '{time} left',
@@ -524,7 +533,11 @@ export const en: Catalogue<typeof fr> = {
     privacy: {
       telemetry: 'Share usage statistics',
       telemetryHint: 'How many photos you sort, how long it takes and the app version help us improve Pelli Instant.',
-      never: 'Never sent: no photo, no file name, no path.',
+      never: 'Never sent: no photo, no file name, no path, no usage statistics.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally on your computer with no sign-in and no analytics sent anywhere.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime. Network access is only used if you choose to download the optional Maximum pack.',
       what: 'What is sent?',
       events: {
         onboarding_completed: 'End of the first launch',
@@ -542,17 +555,17 @@ export const en: Catalogue<typeof fr> = {
       offNote: 'Turning it off sends one last anonymous notice, then nothing: the id is deleted.',
     },
     about: {
-      openSource: 'Pelli Instant is open source (MIT licence), free and unlimited. Plus and Pelli subscriptions fund its development.',
+      openSource: 'selo is open source (MIT licence), free and unlimited. Forked from Synapsr/Pelli-Instant and tailored for selecting event & wedding photos for retouching.',
       github: 'Source code on GitHub',
       replayTour: 'Replay the tour',
       version: 'Version',
       platform: 'System',
       accelerator: 'Accelerator',
       licences: 'Models and open-source licences',
-      licencesHint: 'Pelli Instant builds on these projects. Thanks to their authors.',
-      website: 'pelli.io',
-      madeIn: 'Designed in Brittany by the Pelli team.',
-      byPelli: 'Pelli Instant · by Pelli',
+      licencesHint: 'selo builds on these open-source projects and models. Thanks to their authors.',
+      website: 'GitHub',
+      madeIn: 'MIT Licence · Based on Pelli Instant (Synapsr)',
+      byPelli: 'selo',
     },
   },
   update: {
@@ -755,8 +768,8 @@ export const en: Catalogue<typeof fr> = {
     voiceOn: 'Turn the voice on',
     welcome: {
       eyebrow: 'Free · Unlimited · No account',
-      title: 'Your shoot, sorted in an instant.',
-      body: 'Pelli Instant sets aside blurry shots, closed eyes and duplicates, and brings out the best.',
+      title: 'Pick your best event photos in minutes.',
+      body: 'selo sets aside blurry shots, closed eyes and duplicates so you can focus on choosing the photos you love for retouching.',
       facts: {
         local: '100% on your computer',
         offline: 'Works offline',
@@ -790,8 +803,8 @@ export const en: Catalogue<typeof fr> = {
       done: 'Ratings added',
     },
     precision: {
-      title: 'Precise, or very precise.',
-      body: 'Standard is free, fast and already very fine. For the finest choices, Pelli Instant Plus adds maximum precision. You can change your mind at any time in the settings.',
+      title: 'Pick the AI precision for your PC.',
+      body: 'Standard is included and fast. Maximum adds 5 open-source models for small group faces and bursts, available on any PC. Change anytime in Settings.',
       standardCaption: 'Fast, and already very fine. Free and unlimited.',
       maximumCaption: '5 more models for group photos, bursts and subjects without a face.',
       backgroundCaption: 'The analysis keeps a low profile: your other apps stay smooth, sorting takes longer.',

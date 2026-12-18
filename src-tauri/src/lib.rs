@@ -123,7 +123,7 @@ impl Host for TauriHost {
     }
 
     fn device_name(&self) -> String {
-        whoami::devicename().unwrap_or_else(|_| "Pelli Instant".into())
+        whoami::devicename().unwrap_or_else(|_| "selo".into())
     }
 
     fn app_version(&self) -> String {
@@ -144,7 +144,7 @@ struct KeychainSecrets;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 impl KeychainSecrets {
     fn entry() -> EngineResult<keyring::Entry> {
-        keyring::Entry::new("io.pelli.instant", "pelli-account").map_err(host_err)
+        keyring::Entry::new("app.selo.desktop", "selo-account").map_err(host_err)
     }
 }
 
@@ -182,10 +182,10 @@ fn secrets() -> Option<Arc<dyn cull_engine::account::SecretStore>> {
     }
 }
 
-/// Models: `PELLI_CULL_MODELS`, else bundled resources, else `../models`
+/// Models: `SELO_MODELS` (or `PELLI_CULL_MODELS`), else bundled resources, else `../models`
 /// next to the sources (dev).
 fn models_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(dir) = std::env::var("PELLI_CULL_MODELS") {
+    if let Ok(dir) = std::env::var("SELO_MODELS").or_else(|_| std::env::var("PELLI_CULL_MODELS")) {
         return PathBuf::from(dir);
     }
     if let Ok(res) = app.path().resource_dir() {
@@ -213,7 +213,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .clear_targets()
         .targets([
             Target::new(TargetKind::Stdout).format(redacted_line),
-            Target::new(TargetKind::LogDir { file_name: Some("pelli-instant".into()) })
+            Target::new(TargetKind::LogDir { file_name: Some("selo".into()) })
                 .filter(file_log_allowed)
                 .format(redacted_line),
         ])
@@ -261,7 +261,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     log::info!(
         target: "pelli_cull_app_lib::diagnostics",
-        "Pelli Instant {} on {} {}",
+        "selo {} on {} {}",
         env!("CARGO_PKG_VERSION"),
         cull_engine::pelli::os(),
         cull_engine::telemetry::arch()
@@ -329,7 +329,7 @@ pub fn run() {
             true
         })
         .run(tauri::generate_context!())
-        .expect("error while running Pelli Instant");
+        .expect("error while running selo");
 }
 
 #[cfg(test)]

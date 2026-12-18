@@ -338,6 +338,8 @@ export const fr = {
   export: {
     title: 'Exporter le tri',
     cards: {
+      fileList: { one: 'Enregistrer la liste des noms ({count})', other: 'Enregistrer la liste des noms ({count})' },
+      fileListBody: 'Écrit selected.txt dans le dossier d’origine pour transmettre votre sélection.',
       xmp: 'Notes pour Lightroom',
       xmpBody: 'Étoiles, couleurs et marqueurs dans un fichier .xmp à côté de chaque RAW. Vos photos ne sont jamais modifiées.',
       copy: { one: 'Copier la photo sélectionnée', other: 'Copier les {count} sélectionnées' },
@@ -464,6 +466,13 @@ export const fr = {
         ready: 'Installée',
         standard: { title: 'Standard', body: 'Rapide, et déjà très fin. Inclus dans l’app.' },
         maximum: { title: 'Maximale', body: 'Des modèles plus grands pour les choix les plus fins : photos de groupe, rafales, sujets sans visage. L’analyse est plus lente.' },
+        hardwareSpec: 'Cet ordinateur : {memory} Go de RAM · {cores} cœurs',
+        hardwareCores: 'Cet ordinateur : {cores} cœurs',
+        hardwareAdvice: {
+          high: 'Votre ordinateur peut exécuter la précision maximale confortablement.',
+          medium: 'Standard est le plus rapide. Maximale est aussi disponible mais plus lente.',
+          low: 'Standard est recommandé sur cet ordinateur. Maximale reste autorisée (mode arrière-plan conseillé).',
+        },
         toDownload: '{size} à télécharger',
         downloading: 'Téléchargement · {received} sur {total}',
         left: 'encore {time}',
@@ -523,6 +532,10 @@ export const fr = {
       telemetry: 'Partager des statistiques d’usage',
       telemetryHint: 'Le nombre de photos triées, la durée des tris et la version de l’app nous aident à améliorer Pelli Instant.',
       never: 'Jamais envoyé : aucune photo, aucun nom de fichier, aucun chemin.',
+      noTelemetryTitle: 'Aucune télémétrie · Sans compte',
+      noTelemetryBody: 'selo fonctionne à 100 % en local sur votre ordinateur, sans compte ni collecte de statistiques.',
+      localOnlyTitle: 'Analyse IA hors ligne',
+      localOnlyBody: 'Tous les modèles tournent localement via ONNX Runtime. Le réseau ne sert qu’au téléchargement optionnel du pack Maximal.',
       what: 'Qu’est-ce qui est envoyé ?',
       events: {
         onboarding_completed: 'Fin du premier lancement',

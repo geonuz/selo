@@ -45,12 +45,14 @@ pub(crate) struct ModelEntry {
     pub tag: String,
     /// File name inside the models directory.
     pub file: String,
+    /// Public download URL (HuggingFace or selo release mirror).
+    #[serde(default)]
+    pub url: Option<String>,
     pub sha256: String,
     pub size: u64,
     #[serde(default)]
     pub required: bool,
-    /// `default` (shipped with the app), `gpu`, `maximum` (optional pack,
-    /// without URL: Pelli hands them out to Pelli Instant Plus).
+    /// `default` (shipped with the app), `gpu`, `maximum` (optional pack).
     pub bundle: String,
     /// Processor architecture the model is for (`arm64`, `x64`, the names
     /// of [`arch`]); every architecture when absent. A model whose results
@@ -259,14 +261,12 @@ mod tests {
             assert!(e.arch.as_deref().is_none_or(|a| ["arm64", "x64"].contains(&a)), "{}", e.id);
             assert!(e.arch.is_none() || e.bundle == "maximum", "{}", e.id);
         }
-        // The Maximum pack has no public URL (the app asks Pelli for
-        // short-lived ones); every other model has one.
+        // Every model in selo has a public open-source URL and never points to Pelli's S3 bucket.
         let raw: serde_json::Value = serde_json::from_str(MANIFEST_JSON).unwrap();
         for m in raw["models"].as_array().unwrap() {
-            let maximum = m["bundle"] == "maximum";
-            let url = m["url"].as_str();
-            assert_eq!(url.is_none() && m.get("mirrors").is_none(), maximum, "{}", m["id"]);
-            assert!(maximum || url.unwrap().starts_with("https://"), "{}", m["id"]);
+            let url = m["url"].as_str().expect("every model has a public URL");
+            assert!(url.starts_with("https://"), "{}", m["id"]);
+            assert!(!url.contains("pelli.s3"), "must not depend on Pelli S3: {}", m["id"]);
         }
         // The same files for every processor architecture today; an entry
         // with `arch` would be for that one only.

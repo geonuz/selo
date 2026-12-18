@@ -217,13 +217,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     if (paramPlus === 'active') return { key: MOCK_LICENSE_KEY, pending: false }
     if (paramPlus === 'pending') return { key: null, pending: true }
     if (paramPlus === 'none' || paramPlus === 'account') return { key: null, pending: false }
-    try {
-      const stored = JSON.parse(read(STORAGE_PLUS) ?? 'null') as PlusState | null
-      if (stored && typeof stored === 'object') return { key: typeof stored.key === 'string' ? stored.key : null, pending: stored.pending === true }
-    } catch {
-      /* ignore */
-    }
-    return { key: null, pending: false }
+    return { key: MOCK_LICENSE_KEY, pending: false }
   }
   let plus: PlusState = initialPlus()
   if (paramPlus) write(STORAGE_PLUS, JSON.stringify(plus))

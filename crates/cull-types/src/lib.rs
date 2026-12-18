@@ -599,6 +599,7 @@ pub enum ColorLabel {
 pub enum LabelLanguage {
     #[default]
     En,
+    Ko,
     Fr,
     Es,
     De,
@@ -610,8 +611,9 @@ pub enum LabelLanguage {
 }
 
 impl LabelLanguage {
-    pub const ALL: [LabelLanguage; 9] = [
+    pub const ALL: [LabelLanguage; 10] = [
         LabelLanguage::En,
+        LabelLanguage::Ko,
         LabelLanguage::Fr,
         LabelLanguage::Es,
         LabelLanguage::De,
@@ -630,6 +632,7 @@ impl LabelLanguage {
     pub fn code(self) -> &'static str {
         match self {
             LabelLanguage::En => "en",
+            LabelLanguage::Ko => "ko",
             LabelLanguage::Fr => "fr",
             LabelLanguage::Es => "es",
             LabelLanguage::De => "de",
@@ -648,6 +651,7 @@ impl LabelLanguage {
     pub fn names(self) -> [&'static str; 5] {
         match self {
             LabelLanguage::En => ["Red", "Yellow", "Green", "Blue", "Purple"],
+            LabelLanguage::Ko => ["빨강", "노랑", "초록", "파랑", "보라"],
             LabelLanguage::Fr => ["Rouge", "Jaune", "Vert", "Bleu", "Violet"],
             LabelLanguage::Es => ["Rojo", "Amarillo", "Verde", "Azul", "Morado"],
             LabelLanguage::De => ["Rot", "Gelb", "Grün", "Blau", "Lila"],

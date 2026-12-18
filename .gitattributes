@@ -1,0 +1,4 @@
+crates/cull-analysis/tests/fixtures/xmp/capture-one.xmp text eol=lf
+crates/cull-analysis/tests/fixtures/xmp/darktable.xmp text eol=lf
+crates/cull-analysis/tests/fixtures/xmp/lightroom-classic.xmp text eol=lf
+crates/cull-analysis/tests/fixtures/xmp/bridge-xap.xmp text eol=crlf

@@ -283,13 +283,16 @@ fn free_space_of(_path: &Path) -> Option<u64> {
     None
 }
 
-/// `PELLI_MODELS_BASE_URL` of a debug build (see the module docs).
-fn debug_base_url() -> Option<String> {
-    #[cfg(debug_assertions)]
-    if let Ok(base) = std::env::var("PELLI_MODELS_BASE_URL") {
-        let base = base.trim().trim_end_matches('/');
-        if base.starts_with("http://") || base.starts_with("https://") {
-            return Some(base.to_string());
+/// Optional base URL override (`SELO_MODELS_BASE_URL` or `PELLI_MODELS_BASE_URL`):
+/// downloads every pack file from `<base>/<file name>` (useful for local mirrors
+/// or self-hosted releases).
+fn custom_base_url() -> Option<String> {
+    for var in ["SELO_MODELS_BASE_URL", "PELLI_MODELS_BASE_URL"] {
+        if let Ok(base) = std::env::var(var) {
+            let base = base.trim().trim_end_matches('/');
+            if base.starts_with("http://") || base.starts_with("https://") {
+                return Some(base.to_string());
+            }
         }
     }
     None
@@ -338,7 +341,7 @@ fn agent() -> ureq::Agent {
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .timeout_per_read(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
-        .user_agent(format!("PelliInstant/{} ({})", env!("CARGO_PKG_VERSION"), crate::pelli::platform()))
+        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::pelli::platform()))
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .proxy(ureq::Proxy::try_from_env())
         .build()
@@ -423,13 +426,6 @@ impl Engine {
         let message = redact(&message);
         let (received, total) = (self.pack.received(), self.pack.total());
         log::warn!("Maximum pack: {stage}: {code} ({}): {message}", model.unwrap_or("-"));
-        if code != "cancelled" {
-            // Closed lists for Pelli: an unexpected code is `internal`, an
-            // unknown model `null`.
-            let code = if PACK_FAILURE_CODES.contains(&code) { code } else { "internal" };
-            let model = model.filter(|m| self.pack.files.iter().any(|f| f.id == *m));
-            self.track("model_pack_failed", serde_json::json!({ "stage": stage, "code": code, "model": model }));
-        }
         self.set_pack_state(
             ModelPackState::Failed { code: code.into(), message, received_bytes: received, total_bytes: total },
             false,
@@ -529,7 +525,7 @@ impl Engine {
             return;
         }
         let job = move || {
-            let _awake = crate::system::KeepAwake::new("Pelli Instant: Maximum precision models");
+            let _awake = crate::system::KeepAwake::new("selo: Maximum precision models");
             f()
         };
         match std::thread::Builder::new().name("model-pack".into()).spawn(job) {
@@ -538,40 +534,30 @@ impl Engine {
         }
     }
 
-    /// Download URLs of the pack from Pelli (`POST /models`, with this
-    /// processor's architecture): for the licence, else for the Pelli
-    /// account whose plan includes Plus.
+    /// Public open-source download URLs of the Maximum pack (from `SELO_MODELS_BASE_URL`
+    /// or the compiled-in `models/manifest.json`).
     pub(crate) fn model_urls(&self) -> Result<Urls> {
-        let files = if let Some(license) = self.valid_license() {
-            self.pelli(None).models(Some(&license.token), cull_ml::arch())?
-        } else if let Some(token) = self.token().filter(|_| self.account_plus()) {
-            self.pelli(Some(token)).models(None, cull_ml::arch())?
-        } else {
-            return Err(EngineError::PlusRequired);
-        };
-        Ok(files.into_iter().map(|f| (f.file, f.url)).collect())
+        if let Some(base) = custom_base_url() {
+            return Ok(self.pack.files.iter().map(|f| (f.file.clone(), format!("{base}/{}", f.file))).collect());
+        }
+        let mut urls = Urls::new();
+        for f in &self.pack.files {
+            if let Some(url) = &f.url {
+                urls.insert(f.file.clone(), url.clone());
+            }
+        }
+        Ok(urls)
     }
 
-    /// Where the missing files come from (see the module docs).
+    /// Where the missing files come from (public open-source model origins).
     fn pack_source(self: &Arc<Self>) -> Result<PackSource> {
-        if let Some(base) = debug_base_url() {
-            let files: Vec<String> = self.pack.files.iter().map(|f| f.file.clone()).collect();
-            return PackSource::new(Box::new(move || {
-                Ok(files.iter().map(|f| (f.clone(), format!("{base}/{f}"))).collect())
-            }));
-        }
         let engine = self.clone();
         PackSource::new(Box::new(move || engine.model_urls()))
     }
 
     /// Start or resume the download, in the background (progress through
-    /// `model-pack` events). Errors at once: `plusRequired` without Plus,
-    /// `diskFull` when the disk cannot hold what is left to download,
-    /// `offline` when Pelli cannot be reached.
+    /// `model-pack` events). Open to all users in selo.
     pub fn download_model_pack(self: &Arc<Self>) -> Result<()> {
-        if !self.plus_active() && debug_base_url().is_none() {
-            return Err(EngineError::PlusRequired);
-        }
         let p = &self.pack;
         match *p.state.lock() {
             ModelPackState::Ready | ModelPackState::Downloading { .. } | ModelPackState::Preparing { .. } => {
@@ -1114,6 +1100,7 @@ mod tests {
         PackFile {
             id: name.into(),
             file: name.into(),
+            url: Some(format!("https://models.example/{name}")),
             sha256: crate::sha256_hex_for_tests(data),
             size: data.len() as u64,
         }
@@ -1222,83 +1209,18 @@ mod tests {
     }
 
     #[test]
-    fn the_pack_needs_plus_and_its_urls_come_from_pelli() {
-        use crate::testing::{fake_pelli, sign_token, TEST_SEED};
-        use ring::signature::KeyPair;
+    fn the_pack_uses_manifest_urls_without_paywall() {
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a")]);
-        assert_eq!(engine.download_model_pack().unwrap_err().code(), "plusRequired");
-        assert_eq!(engine.model_urls().unwrap_err().code(), "plusRequired");
-        assert_eq!(engine.model_pack().state, ModelPackState::Absent, "nothing started");
-
-        let pelli = fake_pelli(|req| match (req.path.as_str(), req.authorization.as_deref()) {
-            ("/api/cull/models", Some("Bearer pro")) | ("/api/cull/models", None) => (
-                200,
-                serde_json::json!({ "files": [{ "file": "a.onnx", "url": "https://s3.example/a?sig=1", "size": 1,
-                                               "sha256": "x" }], "expiresAt": "2026-11-16T18:00:00Z" }),
-            ),
-            _ => (403, serde_json::json!({ "code": "plusRequired", "message": "no Plus" })),
-        });
-        *engine.api_url.write() = pelli.url.clone();
-        // A Pelli account whose plan includes Plus: its Bearer, no licence.
-        let account = crate::pelli::Account { plus: true, ..Default::default() };
-        engine.kv_set("pelli.token", "pro").unwrap();
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
         let urls = engine.model_urls().unwrap();
-        assert_eq!(urls["a.onnx"], "https://s3.example/a?sig=1");
-        let req = pelli.requests().last().cloned().unwrap();
-        let arch = cull_ml::arch();
-        assert_eq!(
-            (req.authorization.as_deref(), &req.body),
-            (Some("Bearer pro"), &serde_json::json!({ "arch": arch }))
-        );
-        // A licence wins: the token in the body, no Bearer.
-        *engine.plus.public_key.write() =
-            ring::signature::Ed25519KeyPair::from_seed_unchecked(&TEST_SEED).unwrap().public_key().as_ref().to_vec();
-        let token = sign_token(&serde_json::json!({ "v": 1, "lid": "l", "dev": engine.device_hash(), "iat": 1 }));
-        engine.kv_set("plus.license", &serde_json::json!({ "key": "K", "token": token }).to_string()).unwrap();
-        engine.auth_logout().unwrap();
-        engine.model_urls().unwrap();
-        let req = pelli.requests().last().cloned().unwrap();
-        assert_eq!((req.authorization, req.body), (None, serde_json::json!({ "license": token, "arch": arch })));
-        // Pelli says no (the plan lapsed meanwhile): plusRequired, and the
-        // pack state stays as it was.
-        engine.kv_set("pelli.token", "lapsed").unwrap();
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
-        engine.kv_delete("plus.license").unwrap();
-        assert_eq!(engine.model_urls().unwrap_err().code(), "plusRequired");
-        assert_eq!(engine.download_model_pack().unwrap_err().code(), "plusRequired");
-        assert_eq!(engine.model_pack().state, ModelPackState::Absent);
-    }
-
-    /// A Pelli account whose plan includes Plus, against `pelli`.
-    fn with_plus_account(engine: &Engine, pelli: &crate::testing::FakePelli) {
-        *engine.api_url.write() = pelli.url.clone();
-        let account = crate::pelli::Account { plus: true, ..Default::default() };
-        engine.kv_set("pelli.token", "pro").unwrap();
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
+        assert_eq!(urls["a.onnx"], "https://models.example/a.onnx");
     }
 
     #[test]
-    fn a_pelli_without_arch_is_asked_again_and_a_missing_file_is_unsupported() {
-        use crate::testing::{fake_pelli, TestSender};
-        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a"), pack_file("x64-only.onnx", b"b")]);
-        let sender = Arc::new(TestSender::default());
-        engine.set_telemetry_sender(sender.clone());
-        // Pelli before `arch`: the field is refused, the arm64 list without it.
-        let pelli = fake_pelli(|req| {
-            if req.body.get("arch").is_some() {
-                (400, serde_json::json!({ "code": "invalid_request", "message": "body: Unrecognized key: \"arch\"" }))
-            } else {
-                (200, serde_json::json!({ "files": [{ "file": "a.onnx", "url": "https://s3.example/a" }] }))
-            }
-        });
-        with_plus_account(&engine, &pelli);
+    fn a_missing_file_url_is_unsupported() {
+        let mut missing = pack_file("x64-only.onnx", b"b");
+        missing.url = None;
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a"), missing]);
         assert_eq!(engine.model_urls().unwrap().len(), 1);
-        let bodies: Vec<serde_json::Value> = pelli.requests().into_iter().map(|r| r.body).collect();
-        assert_eq!(bodies, [serde_json::json!({ "arch": cull_ml::arch() }), serde_json::json!({})]);
-
-        // The file of this processor is not in the list: a specific error at
-        // once, before downloading anything, and nothing runs in a loop.
         let e = engine.download_model_pack().unwrap_err();
         assert_eq!(e.code(), "unsupported");
         match engine.model_pack().state {
@@ -1309,11 +1231,6 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(engine.pack.worker.lock().is_none(), "no download started");
-        assert_eq!(sender.events(), ["model_pack_failed"]);
-        assert_eq!(
-            sender.payloads()[0]["props"],
-            serde_json::json!({ "stage": "download", "code": "unsupported", "model": "x64-only.onnx" })
-        );
     }
 
     fn check_failure_for(engine: &Engine, version: &str) -> CheckFailure {
@@ -1362,28 +1279,20 @@ mod tests {
     fn retrying_after_a_failed_check_downloads_the_failing_model_again() {
         let (a, b) = (data(30_000, 1), data(20_000, 2));
         let server = serve(vec![("a.onnx", a.clone()), ("b.onnx", b.clone())], None, None, Duration::ZERO);
-        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), pack_file("b.onnx", &b)]);
+        let mut fa = pack_file("a.onnx", &a);
+        let mut fb = pack_file("b.onnx", &b);
+        fa.url = Some(format!("http://127.0.0.1:{}/a.onnx", server.port));
+        fb.url = Some(format!("http://127.0.0.1:{}/b.onnx", server.port));
+        let (_tmp, engine) = engine_with(vec![fa, fb]);
         let dir = engine.pack.dir.clone();
         std::fs::write(dir.join("a.onnx"), &a).unwrap();
         std::fs::write(dir.join("b.onnx"), &b).unwrap();
         engine.kv_set(FAILED_KEY, &serde_json::to_string(&check_failure_for(&engine, APP_VERSION)).unwrap()).unwrap();
-        let pelli = crate::testing::fake_pelli(move |_| {
-            let port = server.port;
-            (
-                200,
-                serde_json::json!({ "files": [
-                    { "file": "a.onnx", "url": format!("http://127.0.0.1:{port}/a.onnx") },
-                    { "file": "b.onnx", "url": format!("http://127.0.0.1:{port}/b.onnx") },
-                ] }),
-            )
-        });
-        with_plus_account(&engine, &pelli);
         engine.download_model_pack().unwrap();
         if let Some(h) = engine.pack.worker.lock().take() {
             let _ = h.join();
         }
         assert_eq!(std::fs::read(dir.join("b.onnx")).unwrap(), b, "downloaded again");
-        assert_eq!(pelli.requests().len(), 1, "only b.onnx was missing");
         assert_eq!(engine.kv_get(FAILED_KEY).unwrap(), None, "forgotten until the next check");
     }
 
@@ -1404,8 +1313,6 @@ mod tests {
     #[test]
     fn an_older_pack_waits_for_the_photographer_and_stays_on_disk() {
         let (_tmp, engine, _) = older_pack(20_000);
-        let pelli = crate::testing::fake_pelli(|_| (500, serde_json::json!({})));
-        with_plus_account(&engine, &pelli);
         engine.settings.write().precision = cull_types::Precision::Maximum;
         engine.init_model_pack();
         match engine.model_pack().state {
@@ -1416,31 +1323,25 @@ mod tests {
             other => panic!("{other:?}"),
         }
         engine.start_services();
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(100));
         assert!(engine.pack.worker.lock().is_none(), "nothing downloads on its own");
-        assert!(pelli.requests().iter().all(|r| r.path != "/api/cull/models"), "Pelli not even asked");
         assert!(engine.pack.dir.join(OLD_DINO).is_file(), "the older pack is kept");
     }
 
     #[test]
     fn a_failed_update_keeps_the_older_pack() {
-        // Pelli without the new file.
-        let (_tmp, engine, _) = older_pack(20_000);
-        let pelli = crate::testing::fake_pelli(|_| {
-            (200, serde_json::json!({ "files": [{ "file": "a.onnx", "url": "http://127.0.0.1:9/a" }] }))
-        });
-        with_plus_account(&engine, &pelli);
+        // Missing URL for the new file.
+        let a = data(30_000, 1);
+        let mut b_no_url = pack_file("b.onnx", &data(20_000, 2));
+        b_no_url.url = None;
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), b_no_url]);
+        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
+        std::fs::write(engine.pack.dir.join(OLD_DINO), b"1.1.0").unwrap();
         engine.init_model_pack();
         assert_eq!(engine.download_model_pack().unwrap_err().code(), "unsupported");
         assert!(engine.pack.dir.join(OLD_DINO).is_file());
-        // Offline.
-        *engine.api_url.write() = "http://127.0.0.1:9".into();
-        assert_eq!(engine.download_model_pack().unwrap_err().code(), "offline");
-        assert!(engine.pack.dir.join(OLD_DINO).is_file());
-        assert!(engine.pack.worker.lock().is_none());
         // Disk full.
         let (_tmp, engine, _) = older_pack(u64::MAX / 4);
-        with_plus_account(&engine, &pelli);
         engine.init_model_pack();
         assert_eq!(engine.download_model_pack().unwrap_err().code(), "diskFull");
         assert!(engine.pack.dir.join(OLD_DINO).is_file());
@@ -1448,15 +1349,11 @@ mod tests {
         // Downloaded, but its preparation fails (not a real pack): still kept.
         let b = data(20_000, 2);
         let server = serve(vec![("b.onnx", b.clone())], None, None, Duration::ZERO);
-        let (_tmp, engine, _) = older_pack(20_000);
-        let port = server.port;
-        let pelli = crate::testing::fake_pelli(move |_| {
-            (
-                200,
-                serde_json::json!({ "files": [{ "file": "b.onnx", "url": format!("http://127.0.0.1:{port}/b.onnx") }] }),
-            )
-        });
-        with_plus_account(&engine, &pelli);
+        let mut fb = pack_file("b.onnx", &b);
+        fb.url = Some(format!("http://127.0.0.1:{}/b.onnx", server.port));
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), fb]);
+        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
+        std::fs::write(engine.pack.dir.join(OLD_DINO), b"1.1.0").unwrap();
         engine.init_model_pack();
         engine.download_model_pack().unwrap();
         if let Some(h) = engine.pack.worker.lock().take() {
@@ -1503,18 +1400,8 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        engine.kv_set("pelli.token", "pro").unwrap();
-        let account = crate::pelli::Account { plus: true, ..Default::default() };
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
-        engine.pack_failed_on("prepare", "nonsense", Some("not-a-model"), "x".into());
-        let payloads = sender.payloads();
-        assert_eq!(
-            payloads[0]["props"],
-            serde_json::json!({ "stage": "download", "code": "internal", "model": "a.onnx" })
-        );
-        assert_eq!(payloads[1]["props"], serde_json::json!({ "stage": "prepare", "code": "internal", "model": null }));
-        assert!(payloads.iter().all(|p| p.get("license").is_none()));
-        assert_eq!(sender.bearers(), [None, None], "anonymous even with Plus");
+        // No telemetry sent on model pack failure in selo.
+        assert!(sender.payloads().is_empty());
 
         // Restored at launch: a failure an earlier build stored raw.
         let (a, b) = (data(1000, 1), data(2000, 2));

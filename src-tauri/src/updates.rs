@@ -124,19 +124,17 @@ fn progress(downloaded: u64, total: Option<u64>) -> Option<f64> {
     total.filter(|total| *total > 0).map(|total| (downloaded as f64 / total as f64).min(1.0))
 }
 
-/// Keeps track of updates and, in release builds, checks for them in the
-/// background.
+/// Keeps track of updates. Disabled by default in selo until a signed selo
+/// release endpoint is configured (`SELO_ENABLE_UPDATER=1`).
 pub fn start(app: &AppHandle) {
+    let enabled = disabled_by(std::env::var("SELO_ENABLE_UPDATER").ok().as_deref());
     let switched_off = disabled_by(std::env::var("PELLI_INSTANT_DISABLE_UPDATER").ok().as_deref());
-    let disabled = cfg!(debug_assertions) || switched_off;
+    let disabled = !enabled || cfg!(debug_assertions) || switched_off;
     app.manage(Updates {
         status: Mutex::new(if disabled { UpdateStatus::Disabled } else { UpdateStatus::Idle }),
         pending: Mutex::new(None),
     });
     if disabled {
-        if switched_off {
-            log::info!("Updates are turned off (PELLI_INSTANT_DISABLE_UPDATER)");
-        }
         return;
     }
     let app = app.clone();

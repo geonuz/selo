@@ -50,8 +50,8 @@ export interface AppState {
   refreshAccount: () => Promise<void>
   /** show the welcome tour again (from the settings) */
   startOnboarding: () => void
-  /** end of the welcome: never shown again on its own; `telemetry` is the choice of its last step */
-  finishOnboarding: (telemetry: boolean) => void
+  /** end of the welcome: never shown again on its own */
+  finishOnboarding: (telemetry?: boolean) => void
   /** the home screen plays its arrival (orb from afar, sound): on launch and after the tour */
   homeIntro: boolean
   consumeHomeIntro: () => void
@@ -116,9 +116,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       await usePlusStore.getState().load()
       set({ appInfo, settings, auth, phase: 'ready', screen, homeIntro: screen === 'home' })
       void get().refreshProjects()
-      // A cached Pelli account works offline; online, check that its token is
-      // still valid and refresh its plan (whether it includes Plus).
-      if (auth.status === 'signedIn') void get().refreshAccount()
     } catch (error) {
       set({ phase: 'error', bootError: toCullError(error).message })
     }
@@ -135,7 +132,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const settings = await api().setSettings(patch)
       set({ settings })
-      if (patch.language) void usePlusStore.getState().loadOffer()
     } catch (error) {
       if (prev) set({ settings: prev })
       if (prev && patch.language) useI18nStore.getState().setLanguage(prev.language)
@@ -172,10 +168,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   homeIntro: false,
   consumeHomeIntro: () => set({ homeIntro: false }),
 
-  finishOnboarding: (telemetry) => {
+  finishOnboarding: () => {
     const settings = get().settings
-    // One change: the engine counts the install only when telemetry stays on.
-    if (settings && (!settings.onboarded || settings.telemetry !== telemetry)) void get().updateSettings({ onboarded: true, telemetry })
+    if (settings && !settings.onboarded) void get().updateSettings({ onboarded: true, telemetry: false })
     set({ screen: 'home', homeIntro: true })
     void get().refreshProjects()
   },

@@ -113,20 +113,19 @@ describe('Plus store', () => {
     expect(usePlusStore.getState().status).toMatchObject({ active: true, source: 'account' })
   })
 
-  it('Maximum and AI search open the Plus dialog for the free version', async () => {
-    setup('mockPlus=none')
+  it('Maximum precision and AI search work without paywall in selo', async () => {
+    setup('')
     await usePackStore.getState().load()
     await usePackStore.getState().choose('maximum')
-    expect(usePlusStore.getState()).toMatchObject({ dialogOpen: true, reason: 'precision' })
-    expect(useAppStore.getState().settings?.precision).toBe('standard')
+    expect(usePlusStore.getState().dialogOpen).toBe(false)
+    expect(useAppStore.getState().settings?.precision).toBe('maximum')
 
-    usePlusStore.getState().closeDialog()
-    const api = setup('mockPlus=none')
+    const api = setup('')
     useReviewStore.getState().reset()
     useReviewStore.getState().load(await api.getProject('prj-lea-thomas'))
     await useReviewStore.getState().runSearch('mariée')
-    expect(usePlusStore.getState()).toMatchObject({ dialogOpen: true, reason: 'search' })
-    expect(useReviewStore.getState().search.status).toBe('idle')
+    expect(usePlusStore.getState().dialogOpen).toBe(false)
+    expect(useReviewStore.getState().search.hits).not.toBeNull()
   })
 })
 

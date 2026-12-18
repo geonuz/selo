@@ -400,21 +400,8 @@ impl Engine {
         Ok(engine)
     }
 
-    /// What a host starts once the engine is open: telemetry, today's
-    /// `app_opened`, and the daily check of the Plus licence, in the
-    /// background. An engine never started (the CLI's batch analysis, tests)
-    /// sends nothing to Pelli.
-    pub fn start_services(self: &Arc<Self>) {
-        self.start_telemetry();
-        let engine = self.clone();
-        let spawned = std::thread::Builder::new().name("services".into()).spawn(move || {
-            engine.app_opened();
-            engine.verify_license_if_due();
-        });
-        if let Err(e) = spawned {
-            log::warn!("cannot start the background services: {e}");
-        }
-    }
+    /// selo runs 100% locally with no background telemetry or remote licence check.
+    pub fn start_services(self: &Arc<Self>) {}
 
     /// ONNX Runtime options from the settings.
     pub(crate) fn ml_options(&self) -> cull_ml::RuntimeOptions {
@@ -844,9 +831,6 @@ impl Engine {
     /// Maximum: their embeddings are not comparable), and only photos
     /// analysed by that model are ranked.
     pub fn search(&self, project_id: &str, query: &str) -> Result<Vec<SearchHit>> {
-        if !self.plus_active() {
-            return Err(EngineError::PlusRequired);
-        }
         let prompt = query::to_clip_prompt(query);
         let maximum = self.project_row(project_id)?.precision == Some(cull_types::Precision::Maximum);
         let q = if maximum {

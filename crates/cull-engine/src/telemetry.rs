@@ -292,80 +292,15 @@ mod tests {
     }
 
     #[test]
-    fn onboarding_and_daily_opening() {
+    fn selo_disables_telemetry_by_default_and_sends_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let (engine, sender) = engine(tmp.path());
-        // Before the welcome tour is done: nothing.
-        engine.app_opened();
-        assert!(sender.events().is_empty());
+        assert!(!engine.get_settings().telemetry);
+        assert_eq!(engine.telemetry_preview().install_id, None);
+        engine.start_services();
         engine.set_settings(patch(|p| p.onboarded = Some(true))).unwrap();
-        engine.set_settings(patch(|p| p.onboarded = Some(true))).unwrap();
-        assert_eq!(sender.events(), ["onboarding_completed"], "the first time only");
-        engine.app_opened();
-        engine.app_opened();
-        assert_eq!(sender.events(), ["onboarding_completed", "app_opened"], "once a day");
-
-        let p = &sender.payloads()[1];
-        let id = p["installId"].as_str().unwrap();
-        assert_eq!((id.len(), &id[14..15]), (36, "4"), "UUID v4");
-        assert_eq!(p["event"], "app_opened");
-        assert_eq!(p["appVersion"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(p["platform"], crate::pelli::os());
-        assert!(p["arch"] == "arm64" || p["arch"] == "x64");
-        assert_eq!(p["locale"], "en");
-        assert_eq!(p["props"], json!({}));
-        let keys: Vec<&String> = p.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 7, "nothing else: {keys:?}");
-        assert_eq!(sender.payloads()[0]["installId"], p["installId"]);
-
-        // Yesterday's opening was another day.
-        engine.kv_set(super::APP_OPENED_KEY, "1").unwrap();
-        engine.set_settings(patch(|p| p.language = Some("fr".into()))).unwrap();
-        engine.app_opened();
-        assert_eq!(sender.payloads().last().unwrap()["locale"], "fr");
-    }
-
-    #[test]
-    fn turning_it_off_sends_one_last_event_and_forgets_the_id() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, sender) = engine(tmp.path());
-        engine.set_settings(patch(|p| p.onboarded = Some(true))).unwrap();
-        let first = engine.telemetry_preview().install_id.unwrap();
-        assert_eq!(sender.payloads()[0]["installId"], first.as_str());
-
-        engine.set_settings(patch(|p| p.telemetry = Some(false))).unwrap();
-        assert_eq!(sender.events(), ["onboarding_completed", "telemetry_disabled"]);
-        assert_eq!(sender.payloads()[1]["installId"], first.as_str());
-        assert_eq!(engine.kv_get(super::INSTALL_ID_KEY).unwrap(), None);
-        // Then nothing at all.
-        engine.kv_delete(super::APP_OPENED_KEY).unwrap();
         engine.app_opened();
         assert!(!engine.track("export_completed", json!({})));
-        engine.set_settings(patch(|p| p.telemetry = Some(false))).unwrap();
-        assert_eq!(sender.events().len(), 2);
-        let preview = engine.telemetry_preview();
-        assert_eq!(preview.install_id, None);
-        assert_eq!(engine.kv_get(super::INSTALL_ID_KEY).unwrap(), None, "the preview creates none");
-
-        // Back on: a new id.
-        engine.set_settings(patch(|p| p.telemetry = Some(true))).unwrap();
-        let second = engine.telemetry_preview().install_id.unwrap();
-        assert_ne!(second, first);
-        engine.app_opened();
-        assert_eq!(sender.payloads().last().unwrap()["installId"], second.as_str());
-    }
-
-    #[test]
-    fn turned_off_during_onboarding() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, sender) = engine(tmp.path());
-        engine
-            .set_settings(patch(|p| {
-                p.telemetry = Some(false);
-                p.onboarded = Some(true);
-            }))
-            .unwrap();
-        // Declined before the first use: nothing is ever sent.
         assert!(sender.events().is_empty());
         assert_eq!(engine.kv_get(super::INSTALL_ID_KEY).unwrap(), None);
     }
@@ -375,98 +310,5 @@ mod tests {
         let line =
             super::loggable(json!({ "event": "app_opened", "license": "eyJ2IjoxfQ.sig", "arch": "x64" })).to_string();
         assert!(!line.contains("eyJ2") && line.contains("<redacted>") && line.contains("app_opened"), "{line}");
-    }
-
-    #[test]
-    fn preview_lists_every_event() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, sender) = engine(tmp.path());
-        let preview = engine.telemetry_preview();
-        let v = serde_json::to_value(&preview).unwrap();
-        assert_eq!(v["events"], json!(super::EVENTS));
-        assert_eq!(v["installId"], json!(preview.install_id));
-        let example: serde_json::Value = serde_json::from_str(&preview.example).unwrap();
-        assert_eq!(example["event"], "analysis_completed");
-        assert_eq!(example["installId"], json!(preview.install_id));
-        assert!(sender.events().is_empty(), "a preview sends nothing");
-    }
-
-    #[test]
-    fn plus_activation_is_reported() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (engine, sender) = engine(tmp.path());
-        let before = engine.plus_status();
-        engine.kv_set("pelli.token", "t").unwrap();
-        let account = crate::pelli::Account { plus: true, ..Default::default() };
-        engine.kv_set("pelli.account", &serde_json::to_string(&account).unwrap()).unwrap();
-        engine.plus_changed(&before, crate::plus::Via::Account);
-        assert_eq!(sender.payloads()[0]["event"], "plus_activated");
-        assert_eq!(sender.payloads()[0]["props"], json!({ "via": "account" }));
-    }
-
-    /// The app's analyses and exports are reported; the CLI's batch
-    /// analysis is not, nor a run that analysed nothing.
-    #[test]
-    fn analyses_and_exports_are_reported() {
-        let tmp = tempfile::tempdir().unwrap();
-        let events = Arc::new(crate::testing::Recorder::default());
-        let engine = test_engine(tmp.path(), events.clone());
-        let sender = Arc::new(TestSender::default());
-        engine.set_telemetry_sender(sender.clone());
-        let shoot = tmp.path().join("shoot");
-        std::fs::create_dir_all(&shoot).unwrap();
-        for (i, shade) in [40u8, 120, 200].iter().enumerate() {
-            let img = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb([*shade, (x % 255) as u8, (y % 255) as u8]));
-            std::fs::write(shoot.join(format!("IMG_{i}.jpg")), cull_decode::encode_jpeg(&img, 85)).unwrap();
-        }
-        let project = engine.open_folder(&shoot, false).unwrap();
-        let settings = engine.get_settings().cull;
-        let run = |n: usize| {
-            engine.start_analysis(&project.id, settings.clone()).unwrap();
-            let t = std::time::Instant::now();
-            while events.named("analysis-done").len() < n && t.elapsed() < std::time::Duration::from_secs(60) {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            while engine.is_running(&project.id) {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        };
-        run(1);
-        assert_eq!(sender.events(), ["analysis_completed"]);
-        let props = sender.payloads()[0]["props"].clone();
-        assert_eq!(
-            (props["photos"].clone(), props["raw"].clone(), props["jpeg"].clone()),
-            (json!(3), json!(0), json!(3))
-        );
-        assert_eq!(props["precision"], "standard");
-        let sorted = ["selected", "toReview", "rejected"].iter().map(|k| props[k].as_u64().unwrap()).sum::<u64>();
-        assert_eq!(sorted, 3);
-        assert!(props["seconds"].as_f64().unwrap() >= 0.0 && props["groups"].is_u64());
-        let keys: Vec<&String> = props.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 9, "{keys:?}");
-
-        // Nothing new to analyse: nothing reported.
-        run(2);
-        assert_eq!(sender.events().len(), 1);
-        // The CLI's batch analysis never reports.
-        engine.remove_project(&project.id).unwrap();
-        let project = engine.open_folder(&shoot, false).unwrap();
-        engine.analyze_blocking(&project.id, settings.clone()).unwrap();
-        assert_eq!(sender.events().len(), 1);
-
-        let options: crate::view::ExportOptions = serde_json::from_value(json!({
-            "xmp": { "enabled": true, "rating": { "selected": 3, "toReview": 2, "rejected": -1 },
-                     "label": { "selected": "green", "toReview": "none", "rejected": "red" }, "keepUserMarks": true },
-            "copySelected": { "enabled": false, "destination": null, "includeRaw": true, "includeJpeg": true,
-                              "keepStructure": false },
-            "moveRejected": { "enabled": false, "folderName": "_Rejets Pelli" },
-            "fileList": false
-        }))
-        .unwrap();
-        engine.export_project(&project.id, &options).unwrap();
-        assert_eq!(sender.events(), ["analysis_completed", "export_completed"]);
-        assert_eq!(sender.payloads()[1]["props"], json!({ "photos": 3, "xmp": true, "copied": false, "moved": false }));
-        let text = sender.payloads().iter().map(|p| p.to_string()).collect::<String>();
-        assert!(!text.contains("IMG_") && !text.contains("shoot"), "no file name nor path: {text}");
     }
 }

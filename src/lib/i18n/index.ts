@@ -5,6 +5,7 @@ import { en } from './locales/en'
 import { es } from './locales/es'
 import { fr } from './locales/fr'
 import { it } from './locales/it'
+import { ko } from './locales/ko'
 import { nl } from './locales/nl'
 import { pl } from './locales/pl'
 import { pt } from './locales/pt'
@@ -15,12 +16,13 @@ export type Messages = Catalogue<typeof fr>
 export type TKey = MessageKey<typeof fr>
 export type Translate = (key: TKey, vars?: Vars) => string
 
-export const CATALOGUES: Record<Language, Messages> = { en, fr, es, de, it, pt, nl, pl, sv }
-/** The languages of Pelli, in Pelli's order. */
-export const LANGUAGES: Language[] = ['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv']
+export const CATALOGUES: Record<Language, Messages> = { ko, en, fr, es, de, it, pt, nl, pl, sv }
+/** Languages supported by selo (Korean & English first). */
+export const LANGUAGES: Language[] = ['ko', 'en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv']
 
 /** Each language in its own words, for the language menu. */
 export const LANGUAGE_NAMES: Record<Language, string> = {
+  ko: '한국어',
   en: 'English',
   fr: 'Français',
   es: 'Español',
@@ -33,6 +35,7 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
 }
 
 const LOCALES: Record<Language, string> = {
+  ko: 'ko-KR',
   en: 'en-GB',
   fr: 'fr-FR',
   es: 'es-ES',

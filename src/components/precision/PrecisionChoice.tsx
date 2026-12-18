@@ -1,12 +1,11 @@
-import { Microscope, Zap, type LucideIcon } from 'lucide-react'
-import { PlusBadge } from '@/components/plus/PlusBadge'
+import { Cpu, Microscope, Zap, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import type { Precision } from '@/lib/contract'
 import { formatBytes } from '@/lib/format'
+import { assessHardware } from '@/lib/hardware'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
 import { usePackStore } from '@/store/pack-store'
-import { usePlusStore } from '@/store/plus-store'
 import { PackBar, PackStatus } from './PackStatus'
 
 export const PRECISIONS: { value: Precision; icon: LucideIcon }[] = [
@@ -24,24 +23,29 @@ export function usePrecision() {
 }
 
 /**
- * Settings version of the precision: Standard (shipped with the app, free)
- * or Maximum (an optional download of bigger models, part of Plus: without
- * it the card opens the Plus dialog), then where its download stands.
- * Hidden when the engine has no Maximum pack.
+ * Settings version of the precision: Standard (shipped with the app) or
+ * Maximum (optional high-precision open-source pack). All tiers are unlocked;
+ * selo inspects local hardware and recommends the best fit while always
+ * allowing the user to pick Maximum.
  */
 export function PrecisionChoice() {
   const t = useT()
   const precision = usePrecision()
-  const plus = usePlusStore((s) => s.status.active)
+  const appInfo = useAppStore((s) => s.appInfo)
   if (!precision?.pack) return null
   const { current, pack, choose } = precision
+  const hw = assessHardware(appInfo)
+  const specSummary =
+    hw.memoryGb !== null
+      ? t('settings.analysis.precision.hardwareSpec', { memory: hw.memoryGb, cores: hw.cpuCores })
+      : t('settings.analysis.precision.hardwareCores', { cores: hw.cpuCores })
   return (
     <div>
       <div role="radiogroup" aria-label={t('settings.analysis.precision.title')} className="grid grid-cols-2 gap-2.5">
         {PRECISIONS.map(({ value, icon: Icon }) => {
-          // Maximum chosen but Plus gone: Standard is what runs.
-          const active = plus ? current === value : value === 'standard'
+          const active = current === value
           const maximum = value === 'maximum'
+          const isRecommended = hw.recommended === value
           return (
             <button
               key={value}
@@ -56,19 +60,28 @@ export function PrecisionChoice() {
                   <Icon className="size-3.5" />
                 </span>
                 <span className="text-[13px] font-semibold text-foreground">{t(`settings.analysis.precision.${value}.title`)}</span>
-                {maximum && !plus && <PlusBadge />}
+                {isRecommended && (
+                  <span className="rounded-full bg-[#5840f0]/20 px-2 py-0.5 text-[10px] font-semibold text-[#a599f5]">
+                    {t('settings.analysis.precision.recommended')}
+                  </span>
+                )}
                 <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-default-500">
-                  {maximum ? formatBytes(pack.sizeBytes) : t('settings.analysis.precision.free')}
+                  {maximum ? formatBytes(pack.sizeBytes) : t('settings.analysis.precision.included')}
                 </span>
               </span>
               <span className="mt-2 block text-pretty text-xs leading-snug text-default-500">{t(`settings.analysis.precision.${value}.body`)}</span>
-              {maximum && plus && <PackBar state={pack.state} className="mt-3" />}
+              {maximum && <PackBar state={pack.state} className="mt-3" />}
             </button>
           )
         })}
       </div>
-      {/* Without Plus an installed pack stays on disk, unused: it can still be deleted. */}
-      {(plus || pack.state.status === 'ready') && <PackStatus pack={pack} wanted={plus && current === 'maximum'} removable />}
+      <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] leading-snug text-default-400">
+        <Cpu className="size-3.5 shrink-0 text-[#a599f5]" aria-hidden />
+        <span>
+          <span className="font-medium text-default-500">{specSummary}</span> · {t(`settings.analysis.precision.hardwareAdvice.${hw.tier}`)}
+        </span>
+      </p>
+      <PackStatus pack={pack} wanted={current === 'maximum'} removable />
     </div>
   )
 }

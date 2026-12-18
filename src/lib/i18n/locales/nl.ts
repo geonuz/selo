@@ -340,6 +340,8 @@ export const nl: Catalogue<typeof fr> = {
   export: {
     title: 'Selectie exporteren',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Beoordelingen voor Lightroom',
       xmpBody: 'Sterren, kleurlabels en vlaggen in een .xmp-bestand naast elk RAW-bestand. Je foto’s worden nooit aangepast.',
       copy: { one: 'De geselecteerde foto kopiëren', other: 'De {count} geselecteerde foto’s kopiëren' },
@@ -466,6 +468,13 @@ export const nl: Catalogue<typeof fr> = {
         ready: 'Geïnstalleerd',
         standard: { title: 'Standaard', body: 'Snel, en al heel nauwkeurig. Inbegrepen in de app.' },
         maximum: { title: 'Maximaal', body: 'Grotere modellen voor de fijnste keuzes: groepsfoto’s, series, onderwerpen zonder gezicht. De analyse is trager.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} te downloaden',
         downloading: 'Downloaden · {received} van {total}',
         left: 'nog {time}',
@@ -525,6 +534,10 @@ export const nl: Catalogue<typeof fr> = {
       telemetry: 'Gebruiksstatistieken delen',
       telemetryHint: 'Het aantal gesorteerde foto’s, hoe lang het duurt en de app-versie helpen ons Pelli Instant te verbeteren.',
       never: 'Nooit verzonden: geen foto, geen bestandsnaam, geen pad.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: 'Wat wordt er verstuurd?',
       events: {
         onboarding_completed: 'Einde van de eerste start',

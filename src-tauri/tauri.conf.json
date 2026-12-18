@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pelli Instant",
-  "mainBinaryName": "Pelli Instant",
-  "version": "1.1.2",
-  "identifier": "io.pelli.instant",
+  "productName": "selo",
+  "mainBinaryName": "selo",
+  "version": "0.1.0",
+  "identifier": "app.selo.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm build",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Pelli Instant",
+        "title": "selo",
         "width": 1440,
         "height": 900,
         "minWidth": 1080,
@@ -44,11 +44,11 @@
       "nsis"
     ],
     "category": "Photography",
-    "shortDescription": "AI photo culling, on your computer",
-    "longDescription": "Pelli Instant sorts a photo shoot in minutes: blurry photos, closed eyes, bad exposure, duplicates and bursts. The analysis runs on your computer.",
-    "publisher": "Pelli",
-    "copyright": "Copyright © 2026 Synapsr",
-    "homepage": "https://pelli.io",
+    "shortDescription": "Local AI photo selector for event & retouching picks",
+    "longDescription": "selo helps you select your best wedding, birthday, and event photos for retouching — 100% locally on your computer with open-source AI.",
+    "publisher": "selo",
+    "copyright": "Copyright © 2026 selo contributors & Synapsr (MIT)",
+    "homepage": "https://github.com/geonuz/selo",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -84,8 +84,9 @@
         "installMode": "currentUser",
         "sidebarImage": "installer/nsis-sidebar.bmp",
         "languages": [
-          "French",
+          "Korean",
           "English",
+          "French",
           "Spanish",
           "German",
           "Italian",
@@ -96,18 +97,6 @@
         "displayLanguageSelector": false
       }
     },
-    "createUpdaterArtifacts": true
-  },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/Synapsr/Pelli-Instant/releases/latest/download/latest.json"
-      ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJBNEZCNzQ2QkU5OEY2OUIKUldTYjlwaStScmRQdW12Y3AvSk9XWlFheTNSNVJlbmZTL3VxSk9sMGN1S1BRUWdQOW1rMjJTaU4K",
-      "requireSignedVersion": true,
-      "windows": {
-        "installMode": "passive"
-      }
-    }
+    "createUpdaterArtifacts": false
   }
 }

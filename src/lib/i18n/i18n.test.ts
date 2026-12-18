@@ -30,7 +30,7 @@ describe('i18n', () => {
   })
 
   it('is a real translation, not a copy of English', () => {
-    for (const language of ['es', 'de', 'it', 'pt', 'nl', 'pl', 'sv'] as const) {
+    for (const language of ['ko', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv'] as const) {
       expect(translate(language, 'review.tabs.selected')).not.toBe(translate('en', 'review.tabs.selected'))
       expect(translate(language, 'plus.headline')).not.toBe(translate('en', 'plus.headline'))
     }
@@ -56,6 +56,7 @@ describe('i18n', () => {
   })
 
   it('picks the computer language the app speaks, else English', () => {
+    expect(detectLanguage(['ko-KR', 'en-US'])).toBe('ko')
     expect(detectLanguage(['pl-PL', 'en-US'])).toBe('pl')
     expect(detectLanguage(['pt-BR'])).toBe('pt')
     expect(detectLanguage(['ja-JP', 'sv-SE'])).toBe('sv')

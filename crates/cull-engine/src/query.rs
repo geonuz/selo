@@ -386,6 +386,173 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("schnee", "snow"),
     ("notte", "night"),
     ("neve", "snow"),
+    // ---- Korean (wedding, doljanchi / 1st birthday, family events) --------
+    ("신부대기실", "bride in bridal waiting room"),
+    ("신부 대기실", "bride in bridal waiting room"),
+    ("신부 입장", "bride walking down the aisle"),
+    ("신랑 입장", "groom walking down the aisle"),
+    ("신랑 신부", "bride and groom"),
+    ("신랑신부", "bride and groom"),
+    ("결혼 반지", "wedding ring"),
+    ("결혼반지", "wedding ring"),
+    ("반지 교환", "exchange of wedding rings"),
+    ("반지교환", "exchange of wedding rings"),
+    ("부케 던지기", "bouquet toss"),
+    ("부케던지기", "bouquet toss"),
+    ("플라워 샤워", "flower petal toss"),
+    ("플라워샤워", "flower petal toss"),
+    ("웨딩 드레스", "wedding dress"),
+    ("웨딩드레스", "wedding dress"),
+    ("웨딩 케이크", "wedding cake"),
+    ("웨딩케이크", "wedding cake"),
+    ("원판 사진", "formal group photo"),
+    ("원판사진", "formal group photo"),
+    ("원판", "formal group photo"),
+    ("단체 사진", "group photo"),
+    ("단체사진", "group photo"),
+    ("가족 사진", "family photo"),
+    ("가족사진", "family photo"),
+    ("커플 사진", "couple portrait"),
+    ("커플사진", "couple portrait"),
+    ("나비 넥타이", "bow tie"),
+    ("나비넥타이", "bow tie"),
+    ("흑백 사진", "black and white"),
+    ("촛불 끄기", "blowing out birthday candles"),
+    ("웃는 얼굴", "smiling face"),
+    ("신부", "bride"),
+    ("신랑", "groom"),
+    ("커플", "couple"),
+    ("부부", "couple"),
+    ("혼주", "parents in traditional hanbok"),
+    ("부모님", "parents"),
+    ("아버지", "father"),
+    ("어머니", "mother"),
+    ("아빠", "father"),
+    ("엄마", "mother"),
+    ("할아버지", "grandfather"),
+    ("할머니", "grandmother"),
+    ("가족", "family"),
+    ("아기", "baby"),
+    ("아가", "baby"),
+    ("아이", "child"),
+    ("아이들", "children"),
+    ("어린이", "child"),
+    ("하객", "wedding guests"),
+    ("친구", "friends"),
+    ("친구들", "friends"),
+    ("들러리", "bridesmaids"),
+    ("주례", "officiant"),
+    ("축가", "wedding singer"),
+    ("남자", "man"),
+    ("여자", "woman"),
+    ("강아지", "dog"),
+    ("반려견", "dog"),
+    ("고양이", "cat"),
+    ("부케", "bouquet of flowers"),
+    ("꽃다발", "bouquet of flowers"),
+    ("꽃잎", "flower petals"),
+    ("꽃", "flowers"),
+    ("반지", "ring"),
+    ("케이크", "cake"),
+    ("샴페인", "champagne"),
+    ("건배", "toast"),
+    ("촛불", "candles"),
+    ("초", "candle"),
+    ("테이블", "table"),
+    ("자동차", "car"),
+    ("메이크업", "makeup"),
+    ("화장", "makeup"),
+    ("헤어", "hairstyle"),
+    ("드레스", "dress"),
+    ("베일", "veil"),
+    ("면사포", "veil"),
+    ("턱시도", "tuxedo"),
+    ("정장", "suit"),
+    ("수트", "suit"),
+    ("한복", "traditional korean hanbok"),
+    ("구두", "shoes"),
+    ("신발", "shoes"),
+    ("셔츠", "shirt"),
+    ("자켓", "jacket"),
+    ("코트", "coat"),
+    ("모자", "hat"),
+    ("넥타이", "tie"),
+    ("안경", "glasses"),
+    ("선글라스", "sunglasses"),
+    ("돌잡이", "korean first birthday doljabi ceremony"),
+    ("돌상", "korean first birthday table"),
+    ("돌잔치", "first birthday party"),
+    ("백일", "baby hundred day celebration"),
+    ("본식", "wedding ceremony"),
+    ("결혼식", "wedding ceremony"),
+    ("예식장", "wedding hall"),
+    ("연회장", "banquet hall"),
+    ("피로연", "wedding reception"),
+    ("교회", "church"),
+    ("성당", "church"),
+    ("야외", "outdoors"),
+    ("정원", "garden"),
+    ("공원", "park"),
+    ("바다", "sea"),
+    ("해변", "beach"),
+    ("산", "mountain"),
+    ("숲", "forest"),
+    ("노을", "sunset"),
+    ("일몰", "sunset"),
+    ("입장", "walking down the aisle"),
+    ("행진", "wedding recessional"),
+    ("축배", "toast"),
+    ("뽀뽀", "kiss"),
+    ("키스", "kiss"),
+    ("포옹", "hug"),
+    ("미소", "smiling"),
+    ("웃음", "laughing"),
+    ("눈물", "tears"),
+    ("감동", "emotional moment"),
+    ("연설", "speech"),
+    ("축사", "speech"),
+    ("춤", "dancing"),
+    ("뒷모습", "from behind"),
+    ("실루엣", "silhouette"),
+    ("역광", "backlit"),
+    ("흑백", "black and white"),
+    ("밤", "night"),
+    ("비", "rain"),
+    ("눈", "snow"),
+    // Korean colours (placed before their noun)
+    ("빨간", "red"),
+    ("빨강", "red"),
+    ("빨간색", "red"),
+    ("파란", "blue"),
+    ("파랑", "blue"),
+    ("파란색", "blue"),
+    ("초록", "green"),
+    ("초록색", "green"),
+    ("녹색", "green"),
+    ("노란", "yellow"),
+    ("노랑", "yellow"),
+    ("노란색", "yellow"),
+    ("검은", "black"),
+    ("검정", "black"),
+    ("검은색", "black"),
+    ("하얀", "white"),
+    ("하양", "white"),
+    ("흰", "white"),
+    ("흰색", "white"),
+    ("분홍", "pink"),
+    ("분홍색", "pink"),
+    ("핑크", "pink"),
+    ("보라", "purple"),
+    ("보라색", "purple"),
+    ("주황", "orange"),
+    ("주황색", "orange"),
+    ("회색", "gray"),
+    ("갈색", "brown"),
+    ("금색", "gold"),
+    ("골드", "gold"),
+    ("은색", "silver"),
+    ("실버", "silver"),
+    ("베이지", "beige"),
 ];
 
 /// French/Spanish/German/Italian little words that carry no meaning for CLIP.
@@ -402,10 +569,30 @@ const COLOURS: &[&str] = &[
     "gold", "silver", "beige",
 ];
 
-/// German colours come before their noun ("rotes Kleid"); French, Spanish
-/// and Italian ones after it ("robe rouge").
-const COLOURS_BEFORE: &[&str] =
-    &["rot", "blau", "grun", "gelb", "schwarz", "weiss", "grau", "braun", "silber", "silbern"];
+/// German and Korean colours come before their noun ("rotes Kleid", "빨간 한복");
+/// French, Spanish and Italian ones after it ("robe rouge").
+const COLOURS_BEFORE: &[&str] = &[
+    "rot", "blau", "grun", "gelb", "schwarz", "weiss", "grau", "braun", "silber", "silbern",
+    "빨간", "빨강", "빨간색", "파란", "파랑", "파란색", "초록", "초록색", "녹색", "노란", "노랑", "노란색",
+    "검은", "검정", "검은색", "하얀", "하양", "흰", "흰색", "분홍", "분홍색", "핑크", "보라", "보라색",
+    "주황", "주황색", "회색", "갈색", "금색", "골드", "은색", "실버", "베이지",
+];
+
+/// Strip common trailing Korean postpositions (조사) so "신부가" or "부케를"
+/// resolves to "신부" / "부케" in the glossary.
+fn korean_stem(word: &str) -> Option<(&'static str, &'static str)> {
+    const PARTICLES: &[&str] = &["에서", "으로", "이랑", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "랑", "로"];
+    if !word.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)) {
+        return None;
+    }
+    PARTICLES.iter().find_map(|p| {
+        let stem = word.strip_suffix(p)?;
+        if stem.chars().count() < 1 {
+            return None;
+        }
+        GLOSSARY.iter().copied().find(|&(key, _)| key == stem)
+    })
+}
 
 fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -503,7 +690,10 @@ pub fn to_clip_prompt(query: &str) -> String {
                 continue;
             }
             let entry = GLOSSARY.iter().copied().find(|&(key, _)| key == phrase);
-            if let Some((key, en)) = entry.or_else(|| inflected_colour(&phrase)) {
+            let matched = entry
+                .or_else(|| inflected_colour(&phrase))
+                .or_else(|| if n == 1 { korean_stem(&phrase) } else { None });
+            if let Some((key, en)) = matched {
                 items.push(en.to_string(), COLOURS_BEFORE.contains(&key));
                 translated = true;
                 i += n;
@@ -570,6 +760,17 @@ mod tests {
             assert_eq!(&super::fold(key), key, "{key}");
             assert!(seen.insert(key), "duplicate key {key}");
         }
+    }
+
+    #[test]
+    fn translates_korean_event_queries() {
+        assert_eq!(to_clip_prompt("신부 부케"), "a photo of bride, bouquet of flowers");
+        assert_eq!(to_clip_prompt("신부대기실"), "a photo of bride in bridal waiting room");
+        assert_eq!(to_clip_prompt("빨간 한복"), "a photo of red traditional korean hanbok");
+        assert_eq!(to_clip_prompt("돌잡이 아기"), "a photo of korean first birthday doljabi ceremony, baby");
+        assert_eq!(to_clip_prompt("원판사진"), "a photo of formal group photo");
+        assert_eq!(to_clip_prompt("신부가 부케를"), "a photo of bride, bouquet of flowers");
+        assert_eq!(to_clip_prompt("하얀 웨딩드레스 뒷모습"), "a photo of white wedding dress, from behind");
     }
 
     #[test]

@@ -11,6 +11,7 @@ type Color = Exclude<ColorLabel, 'none'>
  * `crates/cull-types/src/lib.rs`.
  */
 export const LABEL_NAMES: Record<Language, Record<Color, string>> = {
+  ko: { red: '빨강', yellow: '노랑', green: '초록', blue: '파랑', purple: '보라' },
   en: { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' },
   fr: { red: 'Rouge', yellow: 'Jaune', green: 'Vert', blue: 'Bleu', purple: 'Violet' },
   es: { red: 'Rojo', yellow: 'Amarillo', green: 'Verde', blue: 'Azul', purple: 'Morado' },

@@ -340,6 +340,8 @@ export const es: Catalogue<typeof fr> = {
   export: {
     title: 'Exportar la selección',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Valoraciones para Lightroom',
       xmpBody: 'Estrellas, colores e indicadores en un archivo .xmp junto a cada RAW. Tus fotos nunca se modifican.',
       copy: { one: 'Copiar la foto seleccionada', other: 'Copiar las {count} seleccionadas' },
@@ -466,6 +468,13 @@ export const es: Catalogue<typeof fr> = {
         ready: 'Instalada',
         standard: { title: 'Estándar', body: 'Rápida, y ya muy fina. Incluida en la app.' },
         maximum: { title: 'Máxima', body: 'Modelos más grandes para las elecciones más finas: fotos de grupo, ráfagas, sujetos sin rostro. El análisis es más lento.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} para descargar',
         downloading: 'Descargando · {received} de {total}',
         left: 'quedan {time}',
@@ -525,6 +534,10 @@ export const es: Catalogue<typeof fr> = {
       telemetry: 'Compartir estadísticas de uso',
       telemetryHint: 'El número de fotos clasificadas, la duración de cada clasificación y la versión de la app nos ayudan a mejorar Pelli Instant.',
       never: 'Nunca se envía: ninguna foto, ningún nombre de archivo, ninguna ruta.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: '¿Qué se envía?',
       events: {
         onboarding_completed: 'Fin del primer inicio',

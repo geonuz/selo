@@ -5,6 +5,15 @@ import { WEDDING_SCENES } from './shoot'
 const DAY = 86_400_000
 
 export const SCENE_LABELS: Partial<Record<Language, Record<SceneKind, string>>> & { en: Record<SceneKind, string> } = {
+  ko: {
+    prep: '신부대기실',
+    ceremony: '본식',
+    groups: '원판·단체사진',
+    couple: '커플 스냅',
+    cocktail: '리셉션',
+    dinner: '연회장',
+    party: '피로연',
+  },
   fr: {
     prep: 'Préparatifs',
     ceremony: 'Cérémonie',

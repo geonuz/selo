@@ -340,6 +340,8 @@ export const pt: Catalogue<typeof fr> = {
   export: {
     title: 'Exportar a seleção',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Classificações para o Lightroom',
       xmpBody: 'Estrelas, cores e sinalizadores em um arquivo .xmp ao lado de cada RAW. Suas fotos nunca são modificadas.',
       copy: { one: 'Copiar a foto selecionada', other: 'Copiar as {count} selecionadas' },
@@ -466,6 +468,13 @@ export const pt: Catalogue<typeof fr> = {
         ready: 'Instalada',
         standard: { title: 'Padrão', body: 'Rápida, e já muito fina. Incluída no app.' },
         maximum: { title: 'Máxima', body: 'Modelos maiores para as escolhas mais finas: fotos de grupo, sequências, assuntos sem rosto. A análise é mais lenta.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} para baixar',
         downloading: 'Baixando · {received} de {total}',
         left: 'faltam {time}',
@@ -525,6 +534,10 @@ export const pt: Catalogue<typeof fr> = {
       telemetry: 'Compartilhar estatísticas de uso',
       telemetryHint: 'O número de fotos analisadas, a duração e a versão do app nos ajudam a melhorar o Pelli Instant.',
       never: 'Nunca enviado: nenhuma foto, nenhum nome de arquivo, nenhum caminho.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: 'O que é enviado?',
       events: {
         onboarding_completed: 'Fim da primeira abertura',

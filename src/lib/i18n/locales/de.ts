@@ -340,6 +340,8 @@ export const de: Catalogue<typeof fr> = {
   export: {
     title: 'Auswahl exportieren',
     cards: {
+      fileList: { one: 'Save selected file name ({count})', other: 'Save selected file names ({count})' },
+      fileListBody: 'Writes selected.txt in the original folder for retouching selection.',
       xmp: 'Bewertungen für Lightroom',
       xmpBody: 'Sterne, Farben und Markierungen in einer .xmp-Datei neben jedem RAW. Ihre Fotos werden nie verändert.',
       copy: { one: 'Ausgewähltes Foto kopieren', other: 'Die {count} ausgewählten kopieren' },
@@ -466,6 +468,13 @@ export const de: Catalogue<typeof fr> = {
         ready: 'Installiert',
         standard: { title: 'Standard', body: 'Schnell und schon sehr genau. In der App enthalten.' },
         maximum: { title: 'Maximal', body: 'Größere Modelle für die feinsten Entscheidungen: Gruppenfotos, Serien, Motive ohne Gesicht. Die Analyse ist langsamer.' },
+        hardwareSpec: 'PC: {memory} GB RAM · {cores} threads',
+        hardwareCores: 'PC: {cores} threads',
+        hardwareAdvice: {
+          high: 'Your machine can run Maximum precision comfortably.',
+          medium: 'Standard is fastest. Maximum is also available, though slower.',
+          low: 'Standard is recommended. Maximum is still allowed with background mode.',
+        },
         toDownload: '{size} zum Herunterladen',
         downloading: 'Download · {received} von {total}',
         left: 'noch {time}',
@@ -525,6 +534,10 @@ export const de: Catalogue<typeof fr> = {
       telemetry: 'Nutzungsstatistiken teilen',
       telemetryHint: 'Die Zahl sortierter Fotos, die Dauer und die App-Version helfen uns, Pelli Instant zu verbessern.',
       never: 'Nie gesendet: kein Foto, kein Dateiname, kein Pfad.',
+      noTelemetryTitle: 'Zero telemetry · No account',
+      noTelemetryBody: 'selo runs 100% locally with no sign-in and no analytics.',
+      localOnlyTitle: 'Offline AI analysis',
+      localOnlyBody: 'All AI models execute locally via ONNX Runtime.',
       what: 'Was wird gesendet?',
       events: {
         onboarding_completed: 'Ende des ersten Starts',

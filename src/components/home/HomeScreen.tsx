@@ -3,13 +3,10 @@ import { ArrowRight, ChartColumn, Settings } from 'lucide-react'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { useFolderDrop } from '@/hooks/use-folder-drop'
-import { PlusPill } from '@/components/plus/PlusPill'
-import { PelliHomePromo } from '@/components/promo/PelliPromo'
 import { StatsView } from '@/components/stats/StatsView'
 import { InstantLogo } from '@/components/ui/Logo'
 import { Backdrop } from '@/components/ui/Backdrop'
 import { WindowBar } from '@/components/ui/WindowBar'
-import { UploadPill } from '@/components/export/UploadPill'
 import { UpdateNotice } from '@/components/update/UpdateNotice'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -66,10 +63,8 @@ export function HomeScreen() {
       <WindowBar>
         <InstantLogo size="sm" className="text-white" />
         <div className="ml-auto flex items-center gap-1.5">
-          <UploadPill className="mr-1" />
           <UpdateNotice className="mr-1" />
           {(sorted || view === 'stats') && <StatsButton active={view === 'stats'} onPress={() => show(view === 'stats' ? 'home' : 'stats')} />}
-          <PlusPill className="mr-1" />
           <Tooltip content={t('settings.title')} delay={400} closeDelay={0}>
             <Button isIconOnly variant="light" size="sm" radius="full" aria-label={t('settings.title')} onPress={() => openDialog('settings', 'general')} className="h-10 w-10 min-w-10 text-white/60 hover:text-white">
               <Settings className="size-[18px]" strokeWidth={1.8} />
@@ -162,21 +157,7 @@ function HomeContent({ over, intro, returning, onSeeAll }: { over: boolean; intr
               <ProjectCard key={p.id} project={p} index={i} delay={after} appear={returning ? 'none' : 'rise'} exitFade />
             ))}
           </div>
-          <motion.div
-            className="mt-4 flex justify-center px-8 short:hidden"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: QUICK }}
-            transition={{ duration: 0.3, delay: returning ? 0.12 : 0 }}
-          >
-            <PelliHomePromo delay={returning ? 0 : 0.7 + after} />
-          </motion.div>
         </section>
-      )}
-      {recent.length === 0 && (
-        <div className="flex justify-center px-8 pb-8">
-          <PelliHomePromo delay={0.7 + after} />
-        </div>
       )}
     </motion.div>
   )
