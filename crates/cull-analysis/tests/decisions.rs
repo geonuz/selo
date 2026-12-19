@@ -85,7 +85,6 @@ fn face(area: f32, sharpness: f32, eyes_open: f32) -> FaceObservation {
         expression: None,
         skin_luma: None,
         skin_clipped: None,
-        body_hash: None,
     }
 }
 

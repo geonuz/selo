@@ -298,7 +298,6 @@ pub fn analyze_image_with_detail(
                 face.skin_luma = Some(median);
                 face.skin_clipped = Some(clipped);
             }
-            face.body_hash = cull_analysis::body_hash(img, face);
         }
     }
     (metrics, ml, warning)

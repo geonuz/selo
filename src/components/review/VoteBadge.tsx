@@ -1,19 +1,18 @@
 import { cn } from '@/lib/cn'
 import type { UserMark } from '@/lib/contract'
 import { useT } from '@/lib/i18n'
-import { resolveReviewerNames } from '@/lib/review/decision'
+import { resolveReviewerNames, reviewerInitials } from '@/lib/review/decision'
 import { useReviewStore } from '@/store/review-store'
 
 export function hasVotes(mark: UserMark): boolean {
   return mark.voteA !== 'none' || mark.voteB !== 'none'
 }
 
-/** Both reviewers' votes: the first `letters` of their names, ✓ or ✕ (green when both picked). */
-export function VoteBadge({ mark, letters, className }: { mark: UserMark; letters: number; className?: string }) {
+export function VoteBadge({ mark, className }: { mark: UserMark; className?: string }) {
   const t = useT()
   const project = useReviewStore((s) => s.project)
   if (!hasVotes(mark)) return null
-  const names = resolveReviewerNames(project, t)
+  const names = reviewerInitials(resolveReviewerNames(project, t))
   const mutual = mark.voteA === 'pick' && mark.voteB === 'pick'
   const votes = [
     { key: 'a', vote: mark.voteA, name: names.a, tone: 'text-[#f5d7a3]' },
@@ -31,7 +30,7 @@ export function VoteBadge({ mark, letters, className }: { mark: UserMark; letter
         ({ key, vote, name, tone }) =>
           vote !== 'none' && (
             <span key={key} className={vote === 'pick' ? (mutual ? 'text-[#052110]' : tone) : 'text-rose-300 line-through'}>
-              {name.slice(0, letters)}
+              {name}
               {vote === 'pick' ? '✓' : '✕'}
             </span>
           ),

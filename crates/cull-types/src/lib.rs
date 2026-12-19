@@ -242,11 +242,6 @@ pub struct FaceObservation {
     pub skin_luma: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_clipped: Option<f32>,
-    /// 64-bit gradient hash of the person around this face (head, shoulders,
-    /// arms), anchored on the face: two frames of the same pose share it, a
-    /// hand moved to the hair or the pockets changes it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body_hash: Option<u64>,
 }
 
 /// Head orientation in degrees (0 = facing the camera, upright) and mouth

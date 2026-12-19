@@ -384,7 +384,6 @@ fn hand_face(r: &[f32; 4]) -> cull_types::FaceObservation {
         expression: None,
         skin_luma: None,
         skin_clipped: None,
-        body_hash: None,
     }
 }
 
@@ -469,10 +468,9 @@ fn bench(sources: &[(String, RgbImage)]) {
     for _ in 0..200 {
         std::hint::black_box(cull_analysis::eye_sharpness(&big, &hand));
         std::hint::black_box(cull_analysis::skin_exposure(&big, &hand));
-        std::hint::black_box(cull_analysis::body_hash(&big, &hand));
     }
     println!(
-        "  eye_sharpness + skin_exposure + body_hash, 300×300 face: {:.3} ms",
+        "  eye_sharpness + skin_exposure, 300×300 face: {:.3} ms",
         t.elapsed().as_secs_f64() * 1000.0 / 200.0
     );
 

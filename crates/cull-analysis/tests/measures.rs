@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use cull_analysis::internals::{focus_debug, hamming};
-use cull_analysis::{body_hash, compute_metrics, eye_sharpness, region_sharpness, skin_exposure, UNKNOWN_FOCUS};
+use cull_analysis::{compute_metrics, eye_sharpness, region_sharpness, skin_exposure, UNKNOWN_FOCUS};
 use cull_types::{FaceObservation, NormPoint, NormRect};
 use image::{Rgb, RgbImage};
 
@@ -321,7 +321,6 @@ fn face_at(bbox: NormRect) -> FaceObservation {
         expression: None,
         skin_luma: None,
         skin_clipped: None,
-        body_hash: None,
     }
 }
 
@@ -390,40 +389,4 @@ fn skin_exposure_reads_the_face_core_whatever_the_glasses() {
     let white = RgbImage::from_fn(w, h, |x, _| if x > 300 { Rgb([255, 255, 255]) } else { Rgb([60, 60, 60]) });
     let (luma, clipped) = skin_exposure(&white, &face_at(bbox)).unwrap();
     assert!(luma > 0.99 && clipped > 0.99);
-}
-
-#[test]
-fn body_hash_follows_the_subject_and_sees_the_arms() {
-    // A person on a soft background: face, torso, arms down or raised.
-    let wall = gaussian_blur(&scene(1400, 900, 47), 15.0);
-    let person = |dx: i32, arm_up: bool| {
-        RgbImage::from_fn(1200, 800, |x, y| {
-            let (x, y) = (x as i32 - dx, y as i32);
-            let face = (x - 600).pow(2) + (y - 200).pow(2) < 45 * 45;
-            let torso = (530..670).contains(&x) && (250..600).contains(&y);
-            // Both hands in the hair, or both arms down along the body.
-            let side = (x - 600).abs();
-            let arm = if arm_up {
-                (50..130).contains(&side) && (90..300).contains(&y)
-            } else {
-                (70..150).contains(&side) && (260..560).contains(&y)
-            };
-            if face {
-                Rgb([210, 170, 150])
-            } else if torso || arm {
-                Rgb([40, 60, 120])
-            } else {
-                *wall.get_pixel((x + 100).clamp(0, 1399) as u32, y.clamp(0, 899) as u32)
-            }
-        })
-    };
-    let face = |dx: i32| {
-        let b = NormRect { x: (555 + dx) as f32 / 1200.0, y: 155.0 / 800.0, w: 90.0 / 1200.0, h: 90.0 / 800.0 };
-        FaceObservation { area_ratio: b.w * b.h, bbox: b, ..face_at(b) }
-    };
-    let down = body_hash(&person(0, false), &face(0)).unwrap();
-    let moved = body_hash(&person(-120, false), &face(-120)).unwrap();
-    let up = body_hash(&person(0, true), &face(0)).unwrap();
-    assert!(hamming(down, moved) <= 8, "the crop follows the face: {}", hamming(down, moved));
-    assert!(hamming(down, up) >= 10, "a raised arm changes it: {}", hamming(down, up));
 }

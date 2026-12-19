@@ -499,7 +499,6 @@ impl ModelSet {
                     pose: r.and_then(|r| r.pose),
                     skin_luma: None,
                     skin_clipped: None,
-                    body_hash: None,
                 }
             })
             .collect();

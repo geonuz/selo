@@ -49,7 +49,7 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
         <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={pending} size={12} />
       </span>
       <span aria-hidden>
-        <VoteBadge mark={photo.mark} letters={1} className="absolute left-1 top-1 h-[18px] text-[9px] shadow-sm" />
+        <VoteBadge mark={photo.mark} className="absolute left-1 top-1 h-[18px] text-[9px] shadow-sm" />
       </span>
       {groupSize > 1 && (
         <span

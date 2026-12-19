@@ -110,3 +110,11 @@ export function resolveReviewerNames(
     b: project?.reviewerB?.trim() || t('selo.joint.defaults.generalB'),
   }
 }
+
+export function reviewerInitials(names: { a: string; b: string }): { a: string; b: string } {
+  const a = Array.from(names.a)
+  const b = Array.from(names.b)
+  const startAlike = a.slice(0, 2).join('') === b.slice(0, 2).join('')
+  const short = (name: string[]) => (startAlike ? [name[0], name.at(-1)] : name.slice(0, 2)).join('')
+  return { a: short(a), b: short(b) }
+}

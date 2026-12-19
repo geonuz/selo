@@ -287,56 +287,6 @@ pub fn skin_exposure(img: &RgbImage, face: &FaceObservation) -> Option<(f32, f32
     Some((median.clamp(0.0, 1.0), clipped))
 }
 
-/// Size of the person around a face, in face-box units: from `BODY_LEFT`
-/// to `BODY_RIGHT` box widths around its centre, `BODY_UP` box heights
-/// above its top to `BODY_DOWN` below its bottom (head, shoulders, arms,
-/// hands at the waist).
-const BODY_HALF_W: f32 = 2.0;
-const BODY_UP: f32 = 0.4;
-const BODY_DOWN: f32 = 3.5;
-/// Canonical size of the person crop before hashing.
-const BODY_W: usize = 27;
-const BODY_H: usize = 36;
-
-/// 64-bit gradient hash of the person around `face` (see
-/// `FaceObservation::body_hash`). The crop is anchored on the face, so it
-/// follows the subject when the framing moves; the part outside the photo
-/// is filled with the crop's mean. `None` for a degenerate face box.
-pub fn body_hash(img: &RgbImage, face: &FaceObservation) -> Option<u64> {
-    let (iw, ih) = (img.width() as f32, img.height() as f32);
-    let b = face.bbox;
-    let (fw, fh) = (b.w * iw, b.h * ih);
-    if !(fw.is_finite() && fh.is_finite()) || fw < 4.0 || fh < 4.0 {
-        return None;
-    }
-    let cx = (b.x + b.w / 2.0) * iw;
-    let (rx0, rx1) = (cx - BODY_HALF_W * fw, cx + BODY_HALF_W * fw);
-    let (ry0, ry1) = (b.y * ih - BODY_UP * fh, (b.y + b.h) * ih + BODY_DOWN * fh);
-    let (cx0, cx1) = (rx0.max(0.0).floor(), rx1.min(iw).ceil());
-    let (cy0, cy1) = (ry0.max(0.0).floor(), ry1.min(ih).ceil());
-    if cx1 - cx0 < 2.0 || cy1 - cy0 < 2.0 {
-        return None;
-    }
-    // Inside part at the canonical scale, then placed on the canvas.
-    let (sx, sy) = (BODY_W as f32 / (rx1 - rx0), BODY_H as f32 / (ry1 - ry0));
-    let dw = (((cx1 - cx0) * sx).round() as usize).clamp(1, BODY_W);
-    let dh = (((cy1 - cy0) * sy).round() as usize).clamp(1, BODY_H);
-    let (x0, y0, x1, y1) = (cx0 as usize, cy0 as usize, cx1 as usize, cy1 as usize);
-    let inner = prep::luma_rect(img, x0, y0, x1, y1, 4 * dw.max(dh));
-    let inner = prep::resize_exact(&inner, dw, dh);
-    if inner.is_empty() {
-        return None;
-    }
-    let mean = inner.px.iter().sum::<f32>() / inner.px.len() as f32;
-    let ox = (((cx0 - rx0) * sx).round() as usize).min(BODY_W - dw);
-    let oy = (((cy0 - ry0) * sy).round() as usize).min(BODY_H - dh);
-    let mut px = vec![mean; BODY_W * BODY_H];
-    for y in 0..dh {
-        px[(oy + y) * BODY_W + ox..(oy + y) * BODY_W + ox + dw].copy_from_slice(&inner.px[y * dw..(y + 1) * dw]);
-    }
-    Some(hash::dhash(&prep::Gray { w: BODY_W, h: BODY_H, px }))
-}
-
 // ---------------------------------------------------------------------------
 // Subject region (a person without a usable face, an animal)
 // ---------------------------------------------------------------------------

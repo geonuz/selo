@@ -165,7 +165,7 @@ export const PhotoCard = memo(function PhotoCard({
         {(hasVotes(photo.mark) || groupFaces) && (
           <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-end gap-1">
             <div className="flex shrink-0 items-center gap-1">
-              <VoteBadge mark={photo.mark} letters={2} className="h-5 text-[10px] shadow-md" />
+              <VoteBadge mark={photo.mark} className="h-5 text-[10px] shadow-md" />
               {groupFaces && (
                 <button
                   type="button"
