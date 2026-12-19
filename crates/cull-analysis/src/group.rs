@@ -385,6 +385,7 @@ pub(crate) fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
                 start_ms: Some(t),
                 end_ms: Some(t),
                 photo_ids: vec![id.to_string()],
+                label: None,
             }),
         }
     }
@@ -396,6 +397,7 @@ pub(crate) fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
             start_ms: None,
             end_ms: None,
             photo_ids: untimed.into_iter().map(str::to_string).collect(),
+            label: None,
         });
     }
     scenes

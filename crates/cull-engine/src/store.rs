@@ -6,14 +6,14 @@
 use crate::EngineError;
 use cull_types::{
     ColorLabel, CullSettings, EventType, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SelectionStage,
-    SourceFile, SubjectObservation, TechnicalMetrics, UserMark,
+    SourceFile, SubjectObservation, TechnicalMetrics, UserMark, Vote,
 };
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Version of [`SCHEMA`], kept in `kv.schema_version`.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS project (
@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS project (
     precision       TEXT,
     target_count    INTEGER,
     reserve_count   INTEGER NOT NULL DEFAULT 0,
-    event_type      TEXT NOT NULL DEFAULT 'general'
+    event_type      TEXT NOT NULL DEFAULT 'general',
+    reviewer_a      TEXT NOT NULL DEFAULT '',
+    reviewer_b      TEXT NOT NULL DEFAULT '',
+    scene_labels_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS photo (
     project_id      TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
@@ -69,6 +72,8 @@ CREATE TABLE IF NOT EXISTS mark (
     label           TEXT NOT NULL,
     stage           TEXT NOT NULL DEFAULT 'none',
     retouch_note    TEXT NOT NULL DEFAULT '',
+    vote_a          TEXT NOT NULL DEFAULT 'none',
+    vote_b          TEXT NOT NULL DEFAULT 'none',
     updated_at      INTEGER NOT NULL,
     PRIMARY KEY (project_id, photo_id),
     FOREIGN KEY (project_id, photo_id) REFERENCES photo(project_id, id) ON DELETE CASCADE
@@ -119,6 +124,12 @@ pub struct ProjectRow {
     pub reserve_count: u32,
     /// Event preset (`general` | `wedding` | `doljanchi`).
     pub event_type: EventType,
+    /// Custom Reviewer A display name (empty = preset default).
+    pub reviewer_a: String,
+    /// Custom Reviewer B display name (empty = preset default).
+    pub reviewer_b: String,
+    /// Custom chapter/scene labels keyed by scene id.
+    pub scene_labels: BTreeMap<u32, String>,
 }
 
 /// Everything stored about one analysed photo.
@@ -222,6 +233,53 @@ fn parse_stage(s: &str) -> SelectionStage {
     }
 }
 
+fn vote_str(v: Vote) -> &'static str {
+    match v {
+        Vote::None => "none",
+        Vote::Pick => "pick",
+        Vote::Veto => "veto",
+    }
+}
+
+fn parse_vote(s: &str) -> Vote {
+    match s {
+        "pick" => Vote::Pick,
+        "veto" => Vote::Veto,
+        _ => Vote::None,
+    }
+}
+
+fn parse_scene_labels(json: &str) -> BTreeMap<u32, String> {
+    serde_json::from_str::<BTreeMap<String, String>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let id = k.parse::<u32>().ok()?;
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some((id, trimmed.to_string()))
+            }
+        })
+        .collect()
+}
+
+fn serialize_scene_labels(labels: &BTreeMap<u32, String>) -> Result<String, EngineError> {
+    let map: BTreeMap<String, &str> = labels
+        .iter()
+        .filter_map(|(k, v)| {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some((k.to_string(), trimmed))
+            }
+        })
+        .collect();
+    Ok(serde_json::to_string(&map)?)
+}
+
 fn embedding_to_blob(e: &[f32]) -> Vec<u8> {
     e.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
@@ -257,7 +315,7 @@ impl Store {
         Ok(Store { conn })
     }
 
-    /// Idempotently adds columns introduced in schema v2 to existing libraries.
+    /// Idempotently adds columns introduced in schema v2/v3 to existing libraries.
     fn migrate(conn: &Connection) -> Result<(), EngineError> {
         let has_col = |table: &str, col: &str| -> Result<bool, EngineError> {
             let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -273,11 +331,26 @@ impl Store {
         if !has_col("project", "event_type")? {
             conn.execute("ALTER TABLE project ADD COLUMN event_type TEXT NOT NULL DEFAULT 'general'", [])?;
         }
+        if !has_col("project", "reviewer_a")? {
+            conn.execute("ALTER TABLE project ADD COLUMN reviewer_a TEXT NOT NULL DEFAULT ''", [])?;
+        }
+        if !has_col("project", "reviewer_b")? {
+            conn.execute("ALTER TABLE project ADD COLUMN reviewer_b TEXT NOT NULL DEFAULT ''", [])?;
+        }
+        if !has_col("project", "scene_labels_json")? {
+            conn.execute("ALTER TABLE project ADD COLUMN scene_labels_json TEXT NOT NULL DEFAULT '{}'", [])?;
+        }
         if !has_col("mark", "stage")? {
             conn.execute("ALTER TABLE mark ADD COLUMN stage TEXT NOT NULL DEFAULT 'none'", [])?;
         }
         if !has_col("mark", "retouch_note")? {
             conn.execute("ALTER TABLE mark ADD COLUMN retouch_note TEXT NOT NULL DEFAULT ''", [])?;
+        }
+        if !has_col("mark", "vote_a")? {
+            conn.execute("ALTER TABLE mark ADD COLUMN vote_a TEXT NOT NULL DEFAULT 'none'", [])?;
+        }
+        if !has_col("mark", "vote_b")? {
+            conn.execute("ALTER TABLE mark ADD COLUMN vote_b TEXT NOT NULL DEFAULT 'none'", [])?;
         }
         Ok(())
     }
@@ -310,6 +383,9 @@ impl Store {
         let target_count: Option<i64> = r.get(9)?;
         let reserve_count: i64 = r.get(10)?;
         let event_type: String = r.get(11)?;
+        let reviewer_a: String = r.get(12)?;
+        let reviewer_b: String = r.get(13)?;
+        let scene_labels_json: String = r.get(14)?;
         Ok(ProjectRow {
             id: r.get(0)?,
             root_path: PathBuf::from(r.get::<_, String>(1)?),
@@ -323,11 +399,15 @@ impl Store {
             target_count: target_count.and_then(|n| u32::try_from(n).ok()).filter(|&n| n > 0),
             reserve_count: u32::try_from(reserve_count.max(0)).unwrap_or(0),
             event_type: parse_event_type(&event_type),
+            reviewer_a,
+            reviewer_b,
+            scene_labels: parse_scene_labels(&scene_labels_json),
         })
     }
 
     const PROJECT_COLS: &'static str = "id, root_path, name, recursive, created_at, \
-        last_opened_at, analyzed_at, settings_json, precision, target_count, reserve_count, event_type";
+        last_opened_at, analyzed_at, settings_json, precision, target_count, reserve_count, event_type, \
+        reviewer_a, reviewer_b, scene_labels_json";
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>, EngineError> {
         let mut st =
@@ -350,14 +430,16 @@ impl Store {
     pub fn upsert_project(&self, p: &ProjectRow) -> Result<(), EngineError> {
         self.conn.execute(
             "INSERT INTO project (id, root_path, name, recursive, created_at, last_opened_at,
-                                  analyzed_at, settings_json, precision, target_count, reserve_count, event_type)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                                  analyzed_at, settings_json, precision, target_count, reserve_count, event_type,
+                                  reviewer_a, reviewer_b, scene_labels_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, recursive = excluded.recursive,
                 last_opened_at = excluded.last_opened_at, analyzed_at = excluded.analyzed_at,
                 settings_json = excluded.settings_json, precision = excluded.precision,
                 target_count = excluded.target_count, reserve_count = excluded.reserve_count,
-                event_type = excluded.event_type",
+                event_type = excluded.event_type, reviewer_a = excluded.reviewer_a,
+                reviewer_b = excluded.reviewer_b, scene_labels_json = excluded.scene_labels_json",
             params![
                 p.id,
                 p.root_path.to_string_lossy(),
@@ -371,6 +453,9 @@ impl Store {
                 p.target_count.map(|n| n as i64),
                 p.reserve_count as i64,
                 event_type_str(p.event_type),
+                p.reviewer_a,
+                p.reviewer_b,
+                serialize_scene_labels(&p.scene_labels)?,
             ],
         )?;
         Ok(())
@@ -584,9 +669,9 @@ impl Store {
     // -- marks -------------------------------------------------------------
 
     pub fn marks(&self, project_id: &str) -> Result<Vec<(String, UserMark)>, EngineError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT photo_id, flag, rating, label, stage, retouch_note FROM mark WHERE project_id = ?1")?;
+        let mut st = self.conn.prepare(
+            "SELECT photo_id, flag, rating, label, stage, retouch_note, vote_a, vote_b FROM mark WHERE project_id = ?1",
+        )?;
         let rows = st.query_map(params![project_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -596,6 +681,8 @@ impl Store {
                     label: parse_label(&r.get::<_, String>(3)?),
                     stage: parse_stage(&r.get::<_, String>(4)?),
                     retouch_note: r.get::<_, String>(5)?,
+                    vote_a: parse_vote(&r.get::<_, String>(6)?),
+                    vote_b: parse_vote(&r.get::<_, String>(7)?),
                 },
             ))
         })?;
@@ -612,8 +699,8 @@ impl Store {
         let tx = self.conn.transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, stage, retouch_note, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, stage, retouch_note, vote_a, vote_b, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             for (id, m) in marks {
                 st.execute(params![
@@ -624,6 +711,8 @@ impl Store {
                     label_str(m.label),
                     stage_str(m.stage),
                     m.retouch_note,
+                    vote_str(m.vote_a),
+                    vote_str(m.vote_b),
                     now
                 ])?;
             }
@@ -737,6 +826,9 @@ mod tests {
             target_count: Some(60),
             reserve_count: 5,
             event_type: EventType::Wedding,
+            reviewer_a: "민지".into(),
+            reviewer_b: "준호".into(),
+            scene_labels: BTreeMap::from([(1, "신부대기실".into())]),
         };
         s.upsert_project(&p).unwrap();
         s.sync_photos("p", &[asset("a", "IMG_10.jpg"), asset("b", "IMG_2.jpg")]).unwrap();
@@ -772,17 +864,24 @@ mod tests {
         assert_eq!(s.project("p").unwrap().unwrap().target_count, Some(60));
         assert_eq!(s.project("p").unwrap().unwrap().reserve_count, 5);
         assert_eq!(s.project("p").unwrap().unwrap().event_type, EventType::Wedding);
+        assert_eq!(s.project("p").unwrap().unwrap().reviewer_a, "민지");
+        assert_eq!(s.project("p").unwrap().unwrap().reviewer_b, "준호");
+        assert_eq!(s.project("p").unwrap().unwrap().scene_labels.get(&1).map(String::as_str), Some("신부대기실"));
         let mark_with_note = UserMark {
             flag: Flag::Pick,
             rating: 4,
             label: ColorLabel::Green,
             stage: SelectionStage::Final,
             retouch_note: "팔뚝 정리".into(),
+            vote_a: Vote::Pick,
+            vote_b: Vote::Veto,
         };
         s.save_marks("p", &[("a".into(), mark_with_note.clone())], 9).unwrap();
         assert_eq!(s.marks("p").unwrap()[0].1.rating, 4);
         assert_eq!(s.marks("p").unwrap()[0].1.stage, SelectionStage::Final);
         assert_eq!(s.marks("p").unwrap()[0].1.retouch_note, "팔뚝 정리");
+        assert_eq!(s.marks("p").unwrap()[0].1.vote_a, Vote::Pick);
+        assert_eq!(s.marks("p").unwrap()[0].1.vote_b, Vote::Veto);
         // Analysed again: the photographer's mark stays.
         assert!(s.save_analyses("p", &[row], |_| true, 8).unwrap().is_empty());
         assert_eq!(s.marks("p").unwrap()[0].1, mark_with_note);
@@ -805,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v1_schema_to_v2() {
+    fn migrates_v1_schema_to_v3() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("legacy.sqlite");
         {
@@ -835,15 +934,20 @@ mod tests {
             .unwrap();
         }
         let store = Store::open(&db).unwrap();
-        assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("2"));
+        assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("3"));
         let p = store.project("p1").unwrap().unwrap();
         assert_eq!(p.target_count, None);
         assert_eq!(p.reserve_count, 0);
         assert_eq!(p.event_type, EventType::General);
+        assert_eq!(p.reviewer_a, "");
+        assert_eq!(p.reviewer_b, "");
+        assert!(p.scene_labels.is_empty());
         let marks = store.marks("p1").unwrap();
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].1.flag, Flag::Pick);
         assert_eq!(marks[0].1.stage, SelectionStage::None);
         assert_eq!(marks[0].1.retouch_note, "");
+        assert_eq!(marks[0].1.vote_a, Vote::None);
+        assert_eq!(marks[0].1.vote_b, Vote::None);
     }
 }

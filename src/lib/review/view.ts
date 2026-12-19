@@ -4,6 +4,8 @@ export type FilterTab = 'selected' | 'toReview' | 'rejected' | 'all' | 'duplicat
 export type SortKey = 'date' | 'score' | 'name' | 'relevance'
 /** 3-stage selection funnel filter: all photos -> 1st pass shortlist -> final picks. */
 export type FunnelFilter = 'all' | 'shortlist' | 'final'
+/** 2-person joint selection consensus filter. */
+export type ConsensusFilter = 'all' | 'bothPick' | 'onePick' | 'vetoed'
 
 export const TABS: FilterTab[] = ['selected', 'toReview', 'rejected', 'all', 'duplicates']
 
@@ -25,6 +27,7 @@ export interface ViewFilters {
   sceneId: number | null
   camera: string | null
   funnel: FunnelFilter
+  consensus: ConsensusFilter
   stackGroups: boolean
   expanded: Readonly<Record<number, true>>
 }
@@ -46,6 +49,7 @@ export const DEFAULT_FILTERS: ViewFilters = {
   sceneId: null,
   camera: null,
   funnel: 'all',
+  consensus: 'all',
   stackGroups: true,
   expanded: {},
 }
@@ -69,7 +73,42 @@ export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits
   if (filters.reason !== null && !hasReason(photo, filters.reason)) return false
   if (filters.funnel === 'shortlist' && (photo.decision === 'rejected' || (photo.mark.stage !== 'shortlist' && photo.mark.stage !== 'final'))) return false
   if (filters.funnel === 'final' && (photo.decision === 'rejected' || photo.mark.stage !== 'final')) return false
+  if (filters.consensus === 'bothPick' && !(photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick')) return false
+  if (filters.consensus === 'onePick' && (photo.mark.voteA === 'pick') === (photo.mark.voteB === 'pick')) return false
+  if (filters.consensus === 'vetoed' && photo.mark.voteA !== 'veto' && photo.mark.voteB !== 'veto') return false
   return true
+}
+
+export interface ConsensusCounts {
+  bothPick: number
+  onePick: number
+  vetoed: number
+  votedA: number
+  votedB: number
+  promotableMutual: number
+}
+
+export function computeConsensusCounts(photos: Readonly<Record<string, PhotoView>>): ConsensusCounts {
+  let bothPick = 0
+  let onePick = 0
+  let vetoed = 0
+  let votedA = 0
+  let votedB = 0
+  let promotableMutual = 0
+  for (const p of Object.values(photos)) {
+    const a = p.mark.voteA
+    const b = p.mark.voteB
+    if (a !== 'none') votedA += 1
+    if (b !== 'none') votedB += 1
+    if (a === 'pick' && b === 'pick') {
+      bothPick += 1
+      if (p.decision !== 'rejected' && p.mark.stage !== 'final') promotableMutual += 1
+    } else if (a === 'pick' || b === 'pick') {
+      onePick += 1
+    }
+    if (a === 'veto' || b === 'veto') vetoed += 1
+  }
+  return { bothPick, onePick, vetoed, votedA, votedB, promotableMutual }
 }
 
 export interface StageCounts {

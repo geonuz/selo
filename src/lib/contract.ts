@@ -42,6 +42,8 @@ export type FinalDecision = 'selected' | 'toReview' | 'rejected'
 export type EventType = 'general' | 'wedding' | 'doljanchi'
 /** 3-stage selection funnel: none -> shortlist (찜) -> final (최종 확정). */
 export type SelectionStage = 'none' | 'shortlist' | 'final'
+/** Independent reviewer vote in 2-person joint selection mode. */
+export type Vote = 'none' | 'pick' | 'veto'
 /** Which subset of photos to include in studio delivery exports. */
 export type ExportScope = 'selected' | 'finalOnly' | 'shortlistAndFinal'
 /** `loading`: the Maximum pack's models load, before the first photo. */
@@ -137,6 +139,10 @@ export interface UserMark {
   stage: SelectionStage
   /** per-photo retouching note for the studio/photographer */
   retouchNote: string
+  /** Reviewer A independent vote in 2-person joint selection mode */
+  voteA: Vote
+  /** Reviewer B independent vote in 2-person joint selection mode */
+  voteB: Vote
 }
 
 export interface SimilarGroup {
@@ -247,12 +253,21 @@ export interface ProjectSummary {
   reserveCount: number
   /** event preset (`general`, `wedding`, `doljanchi`) */
   eventType: EventType
+  /** custom Reviewer A display name (empty = localized preset default) */
+  reviewerA: string
+  /** custom Reviewer B display name (empty = localized preset default) */
+  reviewerB: string
+  /** custom chapter/scene labels keyed by scene id */
+  sceneLabels: Record<string, string>
 }
 
 export interface ProjectMetaPatch {
   targetCount?: number | null
   reserveCount?: number
   eventType?: EventType
+  reviewerA?: string
+  reviewerB?: string
+  sceneLabels?: Record<string, string>
 }
 
 export interface ProjectData {
@@ -335,12 +350,6 @@ export interface ShootStats {
   photos: number
   counts: DecisionCounts
   precision: Precision | null
-}
-
-export interface ProjectMetaPatch {
-  targetCount?: number | null
-  reserveCount?: number
-  eventType?: EventType
 }
 
 export interface StatsDetail {

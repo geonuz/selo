@@ -338,4 +338,75 @@ describe('review store', () => {
     expect(persisted.project.targetCount).toBe(60)
     expect(persisted.project.eventType).toBe('doljanchi')
   })
+
+  it('supports 2-person joint mode voting, consensus filters, mutual promotion, and custom chapter labels', async () => {
+    const { mock } = await setup()
+    const [a, b, c] = useReviewStore.getState().visibleIds
+    useReviewStore.getState().setJointMode(true)
+    useReviewStore.getState().setActiveReviewer('a')
+    await useReviewStore.getState().vote('pick', { ids: [a], advance: false })
+    await useReviewStore.getState().vote('pick', { ids: [b], advance: false })
+    await useReviewStore.getState().vote('veto', { ids: [c], advance: false })
+
+    useReviewStore.getState().setActiveReviewer('b')
+    await useReviewStore.getState().vote('pick', { ids: [a], advance: false })
+
+    const s = useReviewStore.getState()
+    expect(s.consensusCounts).toMatchObject({ bothPick: 1, onePick: 1, vetoed: 1, votedA: 3, votedB: 1, promotableMutual: 1 })
+
+    s.setConsensus('bothPick')
+    expect(useReviewStore.getState().visibleIds).toEqual([a])
+    s.setConsensus('onePick')
+    expect(useReviewStore.getState().visibleIds).toEqual([b])
+    s.setConsensus('vetoed')
+    expect(useReviewStore.getState().visibleIds).toEqual([c])
+
+    const promoted = await useReviewStore.getState().promoteMutualPicksToFinal()
+    expect(promoted).toBe(1)
+    expect(useReviewStore.getState().photos[a].mark.stage).toBe('final')
+    expect(useReviewStore.getState().consensusCounts.promotableMutual).toBe(0)
+
+    // Turning joint mode off clears any active consensus filter so photos are not hidden.
+    useReviewStore.getState().setJointMode(false)
+    expect(useReviewStore.getState().filters.consensus).toBe('all')
+
+    // Custom reviewer names and chapter labels persist via updateProjectMeta.
+    const firstSceneId = useReviewStore.getState().scenes[0]?.id
+    expect(firstSceneId).toBeDefined()
+    await useReviewStore.getState().updateProjectMeta({
+      reviewerA: '민지',
+      reviewerB: '준호',
+      sceneLabels: { [String(firstSceneId)]: '신부대기실' },
+    })
+    expect(useReviewStore.getState().project?.reviewerA).toBe('민지')
+    expect(useReviewStore.getState().project?.reviewerB).toBe('준호')
+    expect(useReviewStore.getState().scenes[0].label).toBe('신부대기실')
+    const persisted = await mock.getProject(PROJECT)
+    expect(persisted.project.reviewerA).toBe('민지')
+    expect(persisted.scenes[0].label).toBe('신부대기실')
+  })
+
+  it('auto-advances through bursts in Burst World-Cup mode and exits cleanly after the last burst', async () => {
+    await setup()
+    const bursts = useReviewStore.getState().groupList.filter((g) => g.photoIds.length >= 2)
+    expect(bursts.length).toBeGreaterThanOrEqual(2)
+    const queue = [bursts[0].id, bursts[1].id]
+    useWorkspaceStore.getState().reset()
+    useWorkspaceStore.getState().startWorldCup(queue, bursts[0].photoIds, 0)
+    expect(useWorkspaceStore.getState().worldCup).toBe(true)
+    expect(useWorkspaceStore.getState().worldCupIndex).toBe(0)
+
+    pickCompareWinner(0)
+    await flush()
+    // Stayed in compare view and jumped directly to burst 2.
+    expect(useWorkspaceStore.getState().mode).toBe('compare')
+    expect(useWorkspaceStore.getState().worldCupIndex).toBe(1)
+    expect(useWorkspaceStore.getState().compareIds).toEqual(bursts[1].photoIds)
+
+    pickCompareWinner(0)
+    await flush()
+    // Finished the queue: returned to grid.
+    expect(useWorkspaceStore.getState().mode).toBe('grid')
+    expect(useWorkspaceStore.getState().worldCup).toBe(false)
+  })
 })

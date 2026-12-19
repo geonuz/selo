@@ -870,6 +870,7 @@ mod tests {
             label: ColorLabel::Green,
             stage: SelectionStage::Final,
             retouch_note: "팔뚝 정리, 배경 사람 제거".into(),
+            ..Default::default()
         };
         let entry = (a, FinalDecision::Selected, mark, None, None);
         let list = [&entry];

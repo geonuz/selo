@@ -201,7 +201,15 @@ describe('mock engine', () => {
     const rejected = data.photos.find((p) => p.decision === 'rejected' && p.mark.flag === 'none')!
     const [updated] = await api.setMarks('prj-lea-thomas', [rejected.id], { flag: 'pick', rating: 5 })
     expect(updated.decision).toBe('selected')
-    expect(updated.mark).toEqual({ flag: 'pick', rating: 5, label: 'none', stage: 'none', retouchNote: '' })
+    expect(updated.mark).toEqual({
+      flag: 'pick',
+      rating: 5,
+      label: 'none',
+      stage: 'none',
+      retouchNote: '',
+      voteA: 'none',
+      voteB: 'none',
+    })
     const strict = await api.recompute('prj-lea-thomas', { ...DEFAULT_SETTINGS, sensitivity: 'strict' })
     expect(strict.photos.find((p) => p.id === rejected.id)?.decision).toBe('selected')
   })

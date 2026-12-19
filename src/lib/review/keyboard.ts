@@ -9,6 +9,8 @@ export type ShortcutAction =
   | { type: 'groupMove'; delta: -1 | 1 }
   | { type: 'flag'; flag: Flag }
   | { type: 'stage'; stage: 'shortlist' | 'final' }
+  | { type: 'vote'; vote: 'pick' | 'veto' }
+  | { type: 'switchReviewer' }
   /** keep this photo, reject the other selected photos of its burst */
   | { type: 'choose' }
   /** photo only, the window in full screen (F, like Lightroom) */
@@ -99,6 +101,9 @@ export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutActio
   if (key === 'u') return { type: 'flag', flag: 'none' }
   if (key === 'h') return { type: 'stage', stage: 'shortlist' }
   if (key === 'k') return { type: 'stage', stage: 'final' }
+  if (key === 'y') return { type: 'vote', vote: 'pick' }
+  if (key === 'v') return { type: 'vote', vote: 'veto' }
+  if (key === 'w') return { type: 'switchReviewer' }
   if (key === 's') return { type: 'choose' }
   if (key === 'f') return { type: 'fullscreen' }
   if (key === 'c') return { type: 'compare' }

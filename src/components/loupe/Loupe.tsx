@@ -12,6 +12,7 @@ import { effectiveSort, framePosition, groupOrder, isBest } from '@/lib/review/v
 import { usePrefsStore } from '@/store/prefs-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
+import { FaceAuditModal } from './FaceAuditModal'
 import { Filmstrip } from './Filmstrip'
 import { Inspector } from './Inspector'
 import { MarkControls } from './MarkControls'
@@ -81,6 +82,8 @@ export function Loupe() {
   const close = useWorkspaceStore((s) => s.closeOverlay)
   const fullscreen = useWorkspaceStore((s) => s.fullscreen)
   const toggleFullscreen = useWorkspaceStore((s) => s.toggleFullscreen)
+  const faceAuditOpen = useWorkspaceStore((s) => s.faceAuditOpen)
+  const setFaceAuditOpen = useWorkspaceStore((s) => s.setFaceAuditOpen)
   const inspectorOpen = usePrefsStore((s) => s.inspectorOpen)
   const toggleInspector = usePrefsStore((s) => s.toggleInspector)
   const [hoverFace, setHoverFace] = useState<number | null>(null)
@@ -241,6 +244,13 @@ export function Loupe() {
           onFocusFace={(face) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 })}
         />
       )}
+      <FaceAuditModal
+        isOpen={faceAuditOpen && photo.faces.length > 0}
+        onClose={() => setFaceAuditOpen(false)}
+        photo={photo}
+        previewUrl={url}
+        onFocusFace={(face) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 })}
+      />
     </div>
   )
 }

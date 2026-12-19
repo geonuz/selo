@@ -1,10 +1,10 @@
 import { Button } from '@heroui/react'
-import { Award, ChevronLeft, ChevronRight, ImageIcon, LayoutGrid, Link2 } from 'lucide-react'
+import { Award, ChevronLeft, ChevronRight, ImageIcon, LayoutGrid, Link2, ScanFace, SkipForward, Trophy } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { ZoomableImage } from '@/components/loupe/ZoomableImage'
 import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
-import { pickCompareWinner } from '@/hooks/use-workspace-keyboard'
+import { advanceWorldCupBurst, pickCompareWinner, zoomTarget } from '@/hooks/use-workspace-keyboard'
 import { useLargePreview } from '@/hooks/use-large-preview'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
@@ -67,18 +67,48 @@ export function CompareView() {
   const ids = useWorkspaceStore((s) => s.compareIds)
   const page = useWorkspaceStore((s) => s.comparePage)
   const setPage = useWorkspaceStore((s) => s.setComparePage)
+  const worldCup = useWorkspaceStore((s) => s.worldCup)
+  const worldCupQueue = useWorkspaceStore((s) => s.worldCupQueue)
+  const worldCupIndex = useWorkspaceStore((s) => s.worldCupIndex)
+  const setWorldCup = useWorkspaceStore((s) => s.setWorldCup)
+  const zoom = useWorkspaceStore((s) => s.zoom)
+  const setZoom = useWorkspaceStore((s) => s.setZoom)
   const close = useWorkspaceStore((s) => s.closeOverlay)
   const fromLoupe = useWorkspaceStore((s) => s.compareFrom === 'loupe')
   const photos = useReviewStore((s) => s.photos)
+  const groupList = useReviewStore((s) => s.groupList)
   const pages = Math.max(1, Math.ceil(ids.length / COMPARE_PAGE_SIZE))
   const pageIds = ids.slice(page * COMPARE_PAGE_SIZE, page * COMPARE_PAGE_SIZE + COMPARE_PAGE_SIZE)
   const bestId = useMemo(() => ids.reduce<string | null>((best, id) => ((photos[id]?.assessment?.score ?? -1) > (best ? (photos[best]?.assessment?.score ?? -1) : -1) ? id : best), null), [ids, photos])
   const cols = pageIds.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
   const rows = pageIds.length === 4 ? 'grid-rows-2' : 'grid-rows-1'
+  const burstGroups = useMemo(() => groupList.filter((g) => g.photoIds.length >= 2), [groupList])
+  const hasFace = pageIds.some((id) => (photos[id]?.faces.length ?? 0) > 0)
+
+  const toggleWorldCup = () => {
+    if (worldCup) {
+      setWorldCup(false)
+      return
+    }
+    if (!burstGroups.length) return
+    const queue = burstGroups.map((g) => g.id)
+    const currentGid = photos[ids[0]]?.assessment?.groupId
+    const idx = currentGid !== null && currentGid !== undefined ? queue.indexOf(currentGid) : 0
+    setWorldCup(true, queue, idx >= 0 ? idx : 0)
+  }
+
+  const toggleFaceZoom = () => {
+    if (zoom.active) {
+      setZoom({ active: false })
+      return
+    }
+    const targetId = pageIds.find((id) => (photos[id]?.faces.length ?? 0) > 0) ?? pageIds[0] ?? null
+    setZoom({ active: true, ...zoomTarget(targetId) })
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-fade-in">
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-default-200/60 px-3 dark:border-white/[0.06]">
+      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-default-200/60 px-3 dark:border-white/[0.06]">
         <Button
           size="sm"
           variant="light"
@@ -92,11 +122,64 @@ export function CompareView() {
         </Button>
         <h2 className="text-[13px] font-semibold text-foreground">{t('compare.title')}</h2>
         <span className="text-xs text-default-400">{t('common.photos', { count: ids.length })}</span>
-        <span className="inline-flex items-center gap-1 text-xs text-default-400">
+        <span className="hidden items-center gap-1 text-xs text-default-400 sm:inline-flex">
           <Link2 className="size-3.5" aria-hidden />
           {t('compare.syncedZoom')}
         </span>
-        <p className="mx-auto hidden text-xs text-default-400 lg:block">{t('compare.hint')}</p>
+
+        {hasFace && (
+          <button
+            type="button"
+            aria-pressed={zoom.active}
+            onClick={toggleFaceZoom}
+            className={cn(
+              'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ring-1 transition-colors',
+              zoom.active
+                ? 'bg-white text-[#141414] ring-white'
+                : 'bg-white/[0.04] text-default-400 ring-white/[0.08] hover:bg-white/[0.09] hover:text-foreground',
+            )}
+          >
+            <ScanFace className="size-3.5" aria-hidden />
+            {t('selo.worldcup.faceZoom')}
+          </button>
+        )}
+
+        {burstGroups.length > 0 && (
+          <button
+            type="button"
+            aria-pressed={worldCup}
+            onClick={toggleWorldCup}
+            className={cn(
+              'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ring-1 transition-colors',
+              worldCup
+                ? 'bg-[#5840f0]/30 text-[#e0d9ff] ring-[#8d7df5]/55'
+                : 'bg-white/[0.04] text-default-400 ring-white/[0.08] hover:bg-white/[0.09] hover:text-foreground',
+            )}
+          >
+            <Trophy className="size-3.5" aria-hidden />
+            <span>{t('selo.worldcup.toggle')}</span>
+            {worldCup && worldCupQueue.length > 0 && (
+              <span className="tabular rounded-full bg-black/30 px-1.5 py-px text-[10px]">
+                {t('selo.worldcup.progress', { current: formatNumber(worldCupIndex + 1), total: formatNumber(worldCupQueue.length) })}
+              </span>
+            )}
+          </button>
+        )}
+
+        {worldCup && (
+          <Button
+            size="sm"
+            variant="light"
+            radius="full"
+            className="h-7 min-w-0 gap-1 px-2.5 text-xs text-default-400 hover:text-foreground"
+            endContent={<SkipForward className="size-3.5" />}
+            onPress={advanceWorldCupBurst}
+          >
+            {t('selo.worldcup.skipBurst')}
+          </Button>
+        )}
+
+        <p className="mx-auto hidden text-xs text-default-400 xl:block">{worldCup ? t('selo.worldcup.autoNextHint') : t('compare.hint')}</p>
         {pages > 1 && (
           <div className="flex items-center gap-1">
             <Button isIconOnly size="sm" variant="light" radius="lg" className="h-8 w-8 min-w-8" aria-label={t('compare.previousPage')} isDisabled={page === 0} onPress={() => setPage(page - 1)}>

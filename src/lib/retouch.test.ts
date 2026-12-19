@@ -34,8 +34,10 @@ describe('retouch helpers', () => {
   })
 
   it('formats selection filename lists with options', () => {
-    const a = { ...photo('IMG_0001'), mark: { flag: 'pick' as const, rating: 5, label: 'none' as const, stage: 'final' as const, retouchNote: '팔뚝 정리' } }
-    const b = { ...photo('IMG_0002'), mark: { flag: 'pick' as const, rating: 4, label: 'none' as const, stage: 'shortlist' as const, retouchNote: '' } }
+    const p1 = photo('IMG_0001')
+    const p2 = photo('IMG_0002')
+    const a = { ...p1, mark: { ...p1.mark, flag: 'pick' as const, rating: 5, stage: 'final' as const, retouchNote: '팔뚝 정리' } }
+    const b = { ...p2, mark: { ...p2.mark, flag: 'pick' as const, rating: 4, stage: 'shortlist' as const, retouchNote: '' } }
     expect(stripExtension('IMG_0001.CR3')).toBe('IMG_0001')
     expect(formatSelectionList([a, b], { separator: 'comma', withExtension: false, includeNotes: false })).toBe('IMG_0001, IMG_0002')
     expect(formatSelectionList([a, b], { separator: 'newline', withExtension: true, includeNotes: true })).toBe(

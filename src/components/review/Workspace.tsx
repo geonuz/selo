@@ -5,6 +5,7 @@ import { useWorkspaceKeyboard } from '@/hooks/use-workspace-keyboard'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
+import { ChapterBar } from './ChapterBar'
 import { EmptyGrid } from './EmptyGrid'
 import { MarkFlash } from './MarkFlash'
 import { PhotoGrid } from './PhotoGrid'
@@ -43,6 +44,7 @@ export function Workspace() {
   useWindowFullscreen()
   const mode = useWorkspaceStore((s) => s.mode)
   const fullscreen = useWorkspaceStore((s) => s.fullscreen)
+  const chaptersOpen = useWorkspaceStore((s) => s.chaptersOpen)
 
   return (
     <div className="flex h-full flex-col bg-[#121212] animate-fade-in">
@@ -51,6 +53,7 @@ export function Workspace() {
         {mode === 'grid' ? (
           <>
             <SelectionBar />
+            {chaptersOpen && <ChapterBar />}
             <ReasonChips />
             <div className="relative min-h-0 flex-1">
               <GridArea />

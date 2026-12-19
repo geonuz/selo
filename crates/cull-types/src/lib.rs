@@ -472,6 +472,9 @@ pub struct Scene {
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
     pub photo_ids: Vec<String>,
+    /// Optional chapter name (custom user label or event-type preset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -719,6 +722,16 @@ pub enum SelectionStage {
     Final,
 }
 
+/// Independent reviewer vote in 2-person joint selection mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Vote {
+    #[default]
+    None,
+    Pick,
+    Veto,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UserMark {
@@ -732,6 +745,12 @@ pub struct UserMark {
     /// Per-photo retouching note sent to the studio/photographer.
     #[serde(default)]
     pub retouch_note: String,
+    /// Reviewer A independent vote in 2-person joint selection mode.
+    #[serde(default)]
+    pub vote_a: Vote,
+    /// Reviewer B independent vote in 2-person joint selection mode.
+    #[serde(default)]
+    pub vote_b: Vote,
 }
 
 /// Final state of a photo after the photographer's review: their flag wins

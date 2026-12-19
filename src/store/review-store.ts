@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CullSettings, DecisionCounts, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark } from '@/lib/contract'
+import type { CullSettings, DecisionCounts, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote } from '@/lib/contract'
 import { api, toCullError } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -22,6 +22,7 @@ import {
   burstFrames,
   captureOrder,
   computeCameraCounts,
+  computeConsensusCounts,
   computeGroupRows,
   computeReasonCounts,
   computeStageCounts,
@@ -31,6 +32,8 @@ import {
   groupIdOf,
   isStackClosed,
   sameIds,
+  type ConsensusCounts,
+  type ConsensusFilter,
   type FilterTab,
   type FunnelFilter,
   type GroupRow,
@@ -85,6 +88,7 @@ interface Derived {
   groupRows: GroupRow[]
   tabCounts: TabCounts
   stageCounts: StageCounts
+  consensusCounts: ConsensusCounts
 }
 
 export interface ReviewState extends Derived {
@@ -113,6 +117,10 @@ export interface ReviewState extends Derived {
   recomputing: boolean
   /** last mark of a single photo (multi-selection marks get a toast instead) */
   flash: MarkFlash | null
+  /** 2-person joint selection mode active */
+  jointMode: boolean
+  /** active voter in joint mode ('a' = Reviewer A, 'b' = Reviewer B) */
+  activeReviewer: 'a' | 'b'
 
   load: (data: ProjectData, options?: { keepView?: boolean }) => void
   reset: () => void
@@ -123,10 +131,15 @@ export interface ReviewState extends Derived {
   setScene: (sceneId: number | null) => void
   setCamera: (camera: string | null) => void
   setFunnel: (funnel: FunnelFilter) => void
+  setConsensus: (consensus: ConsensusFilter) => void
+  setJointMode: (enabled: boolean) => void
+  setActiveReviewer: (reviewer: 'a' | 'b') => void
   setStackGroups: (stack: boolean) => void
   toggleGroup: (groupId: number) => void
   clearFilters: () => void
   toggleStage: (stage: Exclude<SelectionStage, 'none'>, options?: MarkOptions) => Promise<void>
+  vote: (value: Vote, options?: MarkOptions) => Promise<void>
+  promoteMutualPicksToFinal: () => Promise<number>
   updateProjectMeta: (patch: ProjectMetaPatch) => Promise<void>
   setColumns: (columns: number) => void
   focus: (id: string | null) => void
@@ -162,6 +175,7 @@ function derive(s: Base): Derived {
     groupRows,
     tabCounts: computeTabCounts(data, s.filters, hits),
     stageCounts: computeStageCounts(s.photos),
+    consensusCounts: computeConsensusCounts(s.photos),
   }
 }
 
@@ -228,6 +242,7 @@ const initial = {
   groupRows: [],
   tabCounts: { selected: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
   stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
+  consensusCounts: { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 },
   reasonCounts: {},
   cameraCounts: [],
   focusId: null,
@@ -240,6 +255,8 @@ const initial = {
   undoStack: [],
   recomputing: false,
   flash: null,
+  jointMode: false,
+  activeReviewer: 'a' as const,
 } satisfies Partial<ReviewState>
 
 export const useReviewStore = create<ReviewState>((set, get) => {
@@ -330,7 +347,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         update({ ...base, filters })
         return
       }
-      const fresh = { ...base, filters: DEFAULT_FILTERS, search: EMPTY_SEARCH, selection: {}, anchorId: null, undoStack: [], visibleIds: [], groupRows: [] }
+      const fresh = { ...base, filters: DEFAULT_FILTERS, search: EMPTY_SEARCH, selection: {}, anchorId: null, undoStack: [], visibleIds: [], groupRows: [], jointMode: false, activeReviewer: 'a' as const }
       const derived = derive(fresh)
       const focusId = derived.visibleIds[0] ?? null
       set({ ...fresh, ...derived, focusId, focusSlot: focusId, walkGroupId: null, selectionCount: 0 })
@@ -366,6 +383,18 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       if (funnel !== 'all') setFilters({ funnel, tab: 'all' })
       else setFilters({ funnel })
     },
+    setConsensus: (consensus) => {
+      if (consensus !== 'all') setFilters({ consensus, tab: 'all' })
+      else setFilters({ consensus })
+    },
+    setJointMode: (enabled) => {
+      if (!enabled && get().filters.consensus !== 'all') {
+        update({ jointMode: false, filters: { ...get().filters, consensus: 'all' } })
+      } else {
+        set({ jointMode: enabled })
+      }
+    },
+    setActiveReviewer: (activeReviewer) => set({ activeReviewer }),
     setStackGroups: (stackGroups) => setFilters({ stackGroups }),
     toggleGroup: (groupId) => {
       const expanded = { ...get().filters.expanded }
@@ -374,7 +403,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       setFilters({ expanded })
     },
     clearFilters: () => {
-      setFilters({ reason: null, sceneId: null, camera: null, funnel: 'all' })
+      setFilters({ reason: null, sceneId: null, camera: null, funnel: 'all', consensus: 'all' })
       if (get().search.hits) get().clearSearch()
     },
     toggleStage: async (stage, options = {}) => {
@@ -386,22 +415,62 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const patch: Partial<UserMark> = nextStage === 'none' ? { stage: 'none' } : { stage: nextStage, flag: 'pick' }
       await get().mark(patch, { ...options, ids, advance: options.advance ?? false })
     },
+    vote: async (value, options = {}) => {
+      const s = get()
+      const ids = options.ids ?? markTargets(s, s.visibleIds)
+      if (!ids.length) return
+      const field = s.activeReviewer === 'a' ? 'voteA' : 'voteB'
+      const already = value !== 'none' && ids.every((id) => s.photos[id]?.mark[field] === value)
+      const nextVote: Vote = already ? 'none' : value
+      const patch: Partial<UserMark> = field === 'voteA' ? { voteA: nextVote } : { voteB: nextVote }
+      await get().mark(patch, { ...options, ids })
+    },
+    promoteMutualPicksToFinal: async () => {
+      const s = get()
+      if (!s.projectId) return 0
+      const ids = Object.values(s.photos)
+        .filter((p) => p.decision !== 'rejected' && p.mark.voteA === 'pick' && p.mark.voteB === 'pick' && p.mark.stage !== 'final')
+        .map((p) => p.id)
+      if (!ids.length) return 0
+      await get().markMany([{ ids, patch: { flag: 'pick', stage: 'final' } }])
+      return ids.length
+    },
     updateProjectMeta: async (patch) => {
       const s = get()
       if (!s.projectId || !s.project) return
       const prev = s.project
+      const nextSceneLabels = { ...prev.sceneLabels }
+      if (patch.sceneLabels) {
+        for (const [k, v] of Object.entries(patch.sceneLabels)) {
+          const trimmed = v.trim()
+          if (trimmed) nextSceneLabels[k] = trimmed
+          else delete nextSceneLabels[k]
+        }
+      }
       const optimistic: ProjectSummary = {
         ...prev,
         targetCount: 'targetCount' in patch ? (patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null) : prev.targetCount,
         reserveCount: patch.reserveCount !== undefined ? Math.max(0, patch.reserveCount) : prev.reserveCount,
         eventType: patch.eventType ?? prev.eventType,
+        reviewerA: patch.reviewerA !== undefined ? patch.reviewerA.trim() : prev.reviewerA,
+        reviewerB: patch.reviewerB !== undefined ? patch.reviewerB.trim() : prev.reviewerB,
+        sceneLabels: nextSceneLabels,
       }
-      set({ project: optimistic })
+      const nextScenes =
+        patch.sceneLabels
+          ? s.scenes.map((sc) => {
+              const key = String(sc.id)
+              if (!(key in patch.sceneLabels!)) return sc
+              const trimmed = patch.sceneLabels![key].trim()
+              return { ...sc, label: trimmed || null }
+            })
+          : s.scenes
+      set({ project: optimistic, scenes: nextScenes })
       try {
         const saved = await api().updateProjectMeta(s.projectId, patch)
         if (get().projectId === s.projectId) set({ project: saved })
       } catch {
-        if (get().projectId === s.projectId) set({ project: prev })
+        if (get().projectId === s.projectId) set({ project: prev, scenes: s.scenes })
         notify({ title: t('errors.generic'), tone: 'danger' })
       }
     },

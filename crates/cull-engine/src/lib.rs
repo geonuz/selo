@@ -233,6 +233,43 @@ pub const THUMB_EDGE: u32 = 480;
 /// Minimum long edge decoded for the analysis.
 pub const ANALYSIS_EDGE: u32 = 1440;
 
+/// Attaches user-defined or event-preset chapter labels to time-split scenes.
+pub(crate) fn apply_scene_labels(
+    scenes: &[Scene],
+    custom: &std::collections::BTreeMap<u32, String>,
+    event_type: cull_types::EventType,
+    ko: bool,
+) -> Vec<Scene> {
+    let presets: &[&str] = match (event_type, ko) {
+        (cull_types::EventType::Wedding, true) => {
+            &["신부대기실", "혼주인사", "입장 · 본식", "원판 · 가족", "연회장 · 피로연"]
+        }
+        (cull_types::EventType::Wedding, false) => {
+            &["Getting Ready", "Greeting", "Ceremony", "Family Portraits", "Reception"]
+        }
+        (cull_types::EventType::Doljanchi, true) => &["스냅 · 준비", "아기 독사진", "돌잡이", "가족 · 하객"],
+        (cull_types::EventType::Doljanchi, false) => &["Preparation", "Baby Solo", "Doljabi", "Family & Guests"],
+        (cull_types::EventType::General, _) => &[],
+    };
+    let mut timed_idx = 0usize;
+    scenes
+        .iter()
+        .map(|s| {
+            let mut out = s.clone();
+            if let Some(name) = custom.get(&s.id).filter(|v| !v.trim().is_empty()) {
+                out.label = Some(name.clone());
+                if s.start_ms.is_some() {
+                    timed_idx += 1;
+                }
+            } else if s.start_ms.is_some() {
+                out.label = presets.get(timed_idx).map(|&p| p.to_string());
+                timed_idx += 1;
+            }
+            out
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // In-memory state of an open project
 // ---------------------------------------------------------------------------
@@ -259,6 +296,23 @@ mod tests {
             Some("OLYMPUS E-M1MarkII")
         );
         assert_eq!(camera_name(None, None), None);
+    }
+
+    #[test]
+    fn scene_labels_apply_custom_and_presets() {
+        use super::apply_scene_labels;
+        use cull_types::{EventType, Scene};
+        use std::collections::BTreeMap;
+        let scenes = vec![
+            Scene { id: 1, start_ms: Some(1000), end_ms: Some(2000), photo_ids: vec!["a".into()], label: None },
+            Scene { id: 2, start_ms: Some(9_000_000), end_ms: Some(9_500_000), photo_ids: vec!["b".into()], label: None },
+            Scene { id: 3, start_ms: None, end_ms: None, photo_ids: vec!["c".into()], label: None },
+        ];
+        let custom = BTreeMap::from([(2, "본식 입장".into())]);
+        let labeled = apply_scene_labels(&scenes, &custom, EventType::Wedding, true);
+        assert_eq!(labeled[0].label.as_deref(), Some("신부대기실"));
+        assert_eq!(labeled[1].label.as_deref(), Some("본식 입장"));
+        assert_eq!(labeled[2].label, None);
     }
 
     #[test]
@@ -533,6 +587,9 @@ impl Engine {
                 target_count: existing.as_ref().and_then(|e| e.target_count),
                 reserve_count: existing.as_ref().map(|e| e.reserve_count).unwrap_or(0),
                 event_type: existing.as_ref().map(|e| e.event_type).unwrap_or_default(),
+                reviewer_a: existing.as_ref().map(|e| e.reviewer_a.clone()).unwrap_or_default(),
+                reviewer_b: existing.as_ref().map(|e| e.reviewer_b.clone()).unwrap_or_default(),
+                scene_labels: existing.as_ref().map(|e| e.scene_labels.clone()).unwrap_or_default(),
                 settings: existing.map(|e| e.settings).unwrap_or_else(|| defaults.clone()),
             };
             store.upsert_project(&row)?;
@@ -615,10 +672,14 @@ impl Engine {
             target_count: p.target_count,
             reserve_count: p.reserve_count,
             event_type: p.event_type,
+            reviewer_a: p.reviewer_a.clone(),
+            reviewer_b: p.reviewer_b.clone(),
+            scene_labels: p.scene_labels.clone(),
         })
     }
 
-    /// Update project-level goal metadata (target quota, reserve count, event preset).
+    /// Update project-level goal metadata (target quota, reserve count, event preset,
+    /// reviewer names, and custom chapter/scene labels).
     pub fn update_project_meta(&self, project_id: &str, patch: ProjectMetaPatch) -> Result<ProjectSummary> {
         let mut row = self.project_row(project_id)?;
         if let Some(target) = patch.target_count {
@@ -630,6 +691,22 @@ impl Engine {
         if let Some(event_type) = patch.event_type {
             row.event_type = event_type;
         }
+        if let Some(reviewer_a) = patch.reviewer_a {
+            row.reviewer_a = reviewer_a.trim().to_string();
+        }
+        if let Some(reviewer_b) = patch.reviewer_b {
+            row.reviewer_b = reviewer_b.trim().to_string();
+        }
+        if let Some(scene_labels) = patch.scene_labels {
+            for (scene_id, label) in scene_labels {
+                let trimmed = label.trim();
+                if trimmed.is_empty() {
+                    row.scene_labels.remove(&scene_id);
+                } else {
+                    row.scene_labels.insert(scene_id, trimmed.to_string());
+                }
+            }
+        }
         self.store.lock().upsert_project(&row)?;
         self.summary(&row)
     }
@@ -640,7 +717,9 @@ impl Engine {
         let state = self.state(project_id)?;
         let st = state.lock();
         let photos = st.assets.iter().map(|a| self.photo_view(&st, a)).collect();
-        Ok(ProjectData { project: summary, photos, groups: st.groups.clone(), scenes: st.scenes.clone() })
+        let ko = self.language() == "ko";
+        let scenes = apply_scene_labels(&st.scenes, &row.scene_labels, row.event_type, ko);
+        Ok(ProjectData { project: summary, photos, groups: st.groups.clone(), scenes })
     }
 
     pub(crate) fn photo_view(&self, st: &ProjectState, a: &PhotoAsset) -> PhotoView {

@@ -1,14 +1,63 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { BadgeCheck, Check, FlagOff, Heart, Star, X } from 'lucide-react'
+import { BadgeCheck, Ban, Check, FlagOff, Heart, Star, ThumbsUp, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LABEL_COLOR } from '@/components/ui/Marks'
+import { resolveReviewerNames } from '@/lib/chapters'
 import type { UserMark } from '@/lib/contract'
 import { useT, type Translate } from '@/lib/i18n'
 import { useReviewStore, type MarkFlash as Flash } from '@/store/review-store'
 
 const SHOWN_MS = 800
 
-function content(t: Translate, patch: Partial<UserMark>): ReactNode {
+function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string; b: string }): ReactNode {
+  if (patch.voteA !== undefined) {
+    if (patch.voteA === 'pick') {
+      return (
+        <>
+          <ThumbsUp className="size-[18px] text-emerald-400" strokeWidth={2.4} aria-hidden />
+          {t('selo.joint.votePicked', { name: reviewers.a })}
+        </>
+      )
+    }
+    if (patch.voteA === 'veto') {
+      return (
+        <>
+          <Ban className="size-[18px] text-rose-400" strokeWidth={2.4} aria-hidden />
+          {t('selo.joint.voteVetoed', { name: reviewers.a })}
+        </>
+      )
+    }
+    return (
+      <>
+        <FlagOff className="size-4 text-white/60" aria-hidden />
+        {t('selo.joint.voteCleared', { name: reviewers.a })}
+      </>
+    )
+  }
+  if (patch.voteB !== undefined) {
+    if (patch.voteB === 'pick') {
+      return (
+        <>
+          <ThumbsUp className="size-[18px] text-sky-400" strokeWidth={2.4} aria-hidden />
+          {t('selo.joint.votePicked', { name: reviewers.b })}
+        </>
+      )
+    }
+    if (patch.voteB === 'veto') {
+      return (
+        <>
+          <Ban className="size-[18px] text-rose-400" strokeWidth={2.4} aria-hidden />
+          {t('selo.joint.voteVetoed', { name: reviewers.b })}
+        </>
+      )
+    }
+    return (
+      <>
+        <FlagOff className="size-4 text-white/60" aria-hidden />
+        {t('selo.joint.voteCleared', { name: reviewers.b })}
+      </>
+    )
+  }
   if (patch.stage === 'final') {
     return (
       <>
@@ -89,6 +138,7 @@ function content(t: Translate, patch: Partial<UserMark>): ReactNode {
  */
 export function MarkFlash() {
   const t = useT()
+  const project = useReviewStore((s) => s.project)
   const flash = useReviewStore((s) => s.flash)
   const reduce = useReducedMotion()
   const [shown, setShown] = useState<Flash | null>(null)
@@ -102,7 +152,15 @@ export function MarkFlash() {
     return () => window.clearTimeout(timer)
   }, [flash])
 
-  const body = shown ? content(t, shown.patch) : null
+  const reviewers = resolveReviewerNames(project, {
+    weddingA: t('selo.joint.defaults.weddingA'),
+    weddingB: t('selo.joint.defaults.weddingB'),
+    doljanchiA: t('selo.joint.defaults.doljanchiA'),
+    doljanchiB: t('selo.joint.defaults.doljanchiB'),
+    generalA: t('selo.joint.defaults.generalA'),
+    generalB: t('selo.joint.defaults.generalB'),
+  })
+  const body = shown ? content(t, shown.patch, reviewers) : null
 
   return (
     <div role="status" className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">

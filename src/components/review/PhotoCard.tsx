@@ -1,8 +1,9 @@
-import { Award, BadgeCheck, Check, Flag, Heart, Layers, StickyNote } from 'lucide-react'
+import { Award, BadgeCheck, Check, Flag, Heart, Layers, ScanFace, StickyNote } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
 import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
 import { LabelSwatch, StarsBadge } from '@/components/ui/Marks'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
+import { resolveReviewerNames } from '@/lib/chapters'
 import type { PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
@@ -55,6 +56,8 @@ export const PhotoCard = memo(function PhotoCard({
   const inDuplicates = useReviewStore((s) => s.filters.tab === 'duplicates')
   const stacked = useReviewStore((s) => s.filters.stackGroups) && !inDuplicates
   const walking = useReviewStore((s) => focused && group !== undefined && s.walkGroupId === group.id)
+  const jointMode = useReviewStore((s) => s.jointMode)
+  const project = useReviewStore((s) => s.project)
   // Place in the burst, in the grid's order (not its rank: the best is `photoIds[0]`).
   const position = useReviewStore((s) => framePosition(group, shownId, s.filters.sort, s.search.hits, s))
 
@@ -64,6 +67,20 @@ export const PhotoCard = memo(function PhotoCard({
   const reasons = photo.assessment?.reasons ?? []
   const retouchability = assessRetouchability(reasons)
   const hasNote = photo.mark.retouchNote.trim().length > 0
+  const hasVotes = photo.mark.voteA !== 'none' || photo.mark.voteB !== 'none'
+  const mutualPick = photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick'
+  const groupFaces = photo.faces.length >= 3
+  const closedFaceCount = photo.faces.filter((f) => f.eyesClosed === true).length
+  const reviewers = hasVotes || jointMode
+    ? resolveReviewerNames(project, {
+        weddingA: t('selo.joint.defaults.weddingA'),
+        weddingB: t('selo.joint.defaults.weddingB'),
+        doljanchiA: t('selo.joint.defaults.doljanchiA'),
+        doljanchiB: t('selo.joint.defaults.doljanchiB'),
+        generalA: t('selo.joint.defaults.generalA'),
+        generalB: t('selo.joint.defaults.generalB'),
+      })
+    : null
   const groupSize = group?.photoIds.length ?? 0
   const closed = stacked && !expanded
   const best = isBest(group, shownId)
@@ -81,6 +98,12 @@ export const PhotoCard = memo(function PhotoCard({
     if (!group) return
     if (stacked && e.altKey) useReviewStore.getState().toggleGroup(group.id)
     else useWorkspaceStore.getState().openCompare(group.photoIds)
+  }
+  const onFaceAuditBadge = (e: MouseEvent) => {
+    e.stopPropagation()
+    useReviewStore.getState().focus(shownId)
+    useWorkspaceStore.getState().openLoupe()
+    useWorkspaceStore.getState().setFaceAuditOpen(true)
   }
 
   return (
@@ -151,6 +174,46 @@ export const PhotoCard = memo(function PhotoCard({
             {photo.mark.stage === 'final' ? <BadgeCheck className="size-3" aria-hidden /> : <Heart className="size-3 fill-current" aria-hidden />}
             {t(photo.mark.stage === 'final' ? 'selo.funnel.stageFinal' : 'selo.funnel.stageShortlist')}
           </span>
+        )}
+        {(hasVotes || groupFaces) && (
+          <div className="absolute bottom-2 right-2 flex items-center gap-1">
+            {hasVotes && reviewers && (
+              <div
+                className={cn(
+                  'pointer-events-none inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
+                  mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
+                )}
+              >
+                {photo.mark.voteA !== 'none' && (
+                  <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
+                    {reviewers.a.slice(0, 2)}
+                    {photo.mark.voteA === 'pick' ? '✓' : '✕'}
+                  </span>
+                )}
+                {photo.mark.voteB !== 'none' && (
+                  <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
+                    {reviewers.b.slice(0, 2)}
+                    {photo.mark.voteB === 'pick' ? '✓' : '✕'}
+                  </span>
+                )}
+              </div>
+            )}
+            {groupFaces && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={onFaceAuditBadge}
+                title={t('selo.faceAudit.openBtn', { count: photo.faces.length })}
+                className={cn(
+                  'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md transition-colors',
+                  closedFaceCount > 0 ? 'bg-rose-600/90 text-white hover:bg-rose-500' : 'bg-black/65 text-white/90 hover:bg-black/85',
+                )}
+              >
+                <ScanFace className="size-3" aria-hidden />
+                <span className="tabular">{t('selo.faceAudit.cardBadge', { count: formatNumber(photo.faces.length) })}</span>
+              </button>
+            )}
+          </div>
         )}
         {inDuplicates && best && (
           <span className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-[#5840f0] px-2 text-[11px] font-semibold text-white shadow-md shadow-[#5840f0]/30">

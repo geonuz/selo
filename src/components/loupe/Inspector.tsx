@@ -1,6 +1,6 @@
 import { Button, Tooltip } from '@heroui/react'
 import { useReducedMotion } from 'framer-motion'
-import { Award, CircleCheck, Columns2, Info, Loader, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
+import { Award, CircleCheck, Columns2, Info, Loader, ScanFace, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecisionDot, DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
@@ -192,6 +192,18 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
 
       <Section title={t('inspector.closeUps')} aside={photo.faces.length > 0 && <span className="tabular text-xs text-default-400">{photo.faces.length}</span>}>
         <CloseUps faces={photo.faces} src={previewUrl ?? photo.thumbUrl} aspect={aspect} onFocusFace={onFocusFace} onHover={onHoverFace} />
+        {photo.faces.length >= 2 && (
+          <Button
+            size="sm"
+            variant="flat"
+            radius="lg"
+            className="mt-3 w-full bg-[#5840f0]/12 text-xs font-semibold text-[#5840f0] hover:bg-[#5840f0]/20 dark:bg-[#5840f0]/20 dark:text-[#c3b9fa]"
+            startContent={<ScanFace className="size-3.5" />}
+            onPress={() => useWorkspaceStore.getState().setFaceAuditOpen(true)}
+          >
+            {t('selo.faceAudit.openBtn', { count: formatNumber(photo.faces.length) })}
+          </Button>
+        )}
       </Section>
 
       {group && group.photoIds.length > 1 && (

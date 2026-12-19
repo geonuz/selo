@@ -19,6 +19,9 @@ function project(id: string, name: string, lastOpenedAt: number, rootPath = `/Ph
     targetCount: null,
     reserveCount: 0,
     eventType: 'general',
+    reviewerA: '',
+    reviewerB: '',
+    sceneLabels: {},
   }
 }
 

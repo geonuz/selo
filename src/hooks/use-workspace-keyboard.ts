@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { t } from '@/lib/i18n'
+import { notify } from '@/lib/notify'
 import { isTypingTarget, leftToControl, resolveShortcut, type KeyTarget, type ShortcutAction } from '@/lib/review/keyboard'
 import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
@@ -25,10 +27,27 @@ export function zoomTarget(photoId: string | null): { x: number; y: number } {
   return face ? { x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h * 0.45 } : { x: 0.5, y: 0.5 }
 }
 
+/** Advances to the next valid burst in Burst World-Cup mode, or finishes cleanly. */
+export function advanceWorldCupBurst(): void {
+  const ws = useWorkspaceStore.getState()
+  const review = useReviewStore.getState()
+  for (let i = ws.worldCupIndex + 1; i < ws.worldCupQueue.length; i++) {
+    const gid = ws.worldCupQueue[i]
+    const group = review.groups[gid]
+    if (group && group.photoIds.length >= 2) {
+      ws.advanceWorldCup(i, group.photoIds)
+      return
+    }
+  }
+  ws.closeOverlay()
+  notify({ title: t('selo.worldcup.finished'), tone: 'success' })
+}
+
 /**
  * Choose (1–4) in the compare view, the same rule as S: keeps that photo,
  * rejects the others shown on this page and the other selected photos of the
  * comparison; to-review photos of other pages, never seen, don't move.
+ * In Burst World-Cup mode, jumps straight to the next burst group.
  */
 export function pickCompareWinner(index: number): void {
   const ws = useWorkspaceStore.getState()
@@ -36,7 +55,8 @@ export function pickCompareWinner(index: number): void {
   const winner = page[index]
   if (!winner) return
   void useReviewStore.getState().choose({ id: winner, seen: page, pool: ws.compareIds, advance: false })
-  ws.closeOverlay()
+  if (ws.worldCup) advanceWorldCupBurst()
+  else ws.closeOverlay()
 }
 
 function run(action: ShortcutAction): void {
@@ -58,6 +78,12 @@ function run(action: ShortcutAction): void {
     case 'stage':
       void review.toggleStage(action.stage)
       break
+    case 'vote':
+      if (review.jointMode) void review.vote(action.vote)
+      break
+    case 'switchReviewer':
+      if (review.jointMode) review.setActiveReviewer(review.activeReviewer === 'a' ? 'b' : 'a')
+      break
     case 'choose':
       void review.choose()
       break
@@ -75,8 +101,9 @@ function run(action: ShortcutAction): void {
       if (review.focusId) ws.toggleLoupe()
       break
     case 'escape':
-      // Full screen first; Esc again leaves the loupe.
-      if (ws.fullscreen) ws.exitFullscreen()
+      // Face audit modal or full screen first; Esc again leaves the loupe.
+      if (ws.faceAuditOpen) ws.setFaceAuditOpen(false)
+      else if (ws.fullscreen) ws.exitFullscreen()
       else if (ws.mode !== 'grid') ws.closeOverlay()
       else if (review.selectionCount) review.clearSelection()
       else if (review.search.hits) review.clearSearch()

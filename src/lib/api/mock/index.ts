@@ -102,6 +102,9 @@ interface ProjectState {
   targetCount: number | null
   reserveCount: number
   eventType: EventType
+  reviewerA: string
+  reviewerB: string
+  sceneLabels: Record<string, string>
   settings: CullSettings
   groups: SimilarGroup[]
   scenes: Scene[]
@@ -388,6 +391,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       targetCount: def.scenes.includes('ceremony') ? 50 : null,
       reserveCount: 0,
       eventType: def.scenes.includes('ceremony') ? 'wedding' : 'general',
+      reviewerA: '',
+      reviewerB: '',
+      sceneLabels: {},
       // Like the engine: a project never analysed starts from the defaults.
       settings: def.analyzed ? { ...DEFAULT_SETTINGS } : { ...settings.cull },
       groups: [],
@@ -525,16 +531,23 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       targetCount: ps.targetCount,
       reserveCount: ps.reserveCount,
       eventType: ps.eventType,
+      reviewerA: ps.reviewerA,
+      reviewerB: ps.reviewerB,
+      sceneLabels: { ...ps.sceneLabels },
     }
   }
 
   function data(ps: ProjectState): ProjectData {
     const records = ensureRecords(ps)
+    const scenes = ps.scenes.map((sc) => ({
+      ...sc,
+      label: ps.sceneLabels[String(sc.id)] || sc.label,
+    }))
     return {
       project: summary(ps),
       photos: records.map((r) => view(ps, r)),
       groups: ps.groups,
-      scenes: ps.scenes,
+      scenes,
     }
   }
 
@@ -1023,6 +1036,15 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         if ('targetCount' in patch) ps.targetCount = patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null
         if (patch.reserveCount !== undefined) ps.reserveCount = Math.max(0, patch.reserveCount)
         if (patch.eventType !== undefined) ps.eventType = patch.eventType
+        if (patch.reviewerA !== undefined) ps.reviewerA = patch.reviewerA.trim()
+        if (patch.reviewerB !== undefined) ps.reviewerB = patch.reviewerB.trim()
+        if (patch.sceneLabels) {
+          for (const [k, v] of Object.entries(patch.sceneLabels)) {
+            const trimmed = v.trim()
+            if (trimmed) ps.sceneLabels[k] = trimmed
+            else delete ps.sceneLabels[k]
+          }
+        }
         return summary(ps)
       }, 40),
 

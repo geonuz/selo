@@ -3,7 +3,7 @@
 
 use cull_types::{
     Assessment, ColorLabel, CullSettings, EventType, FileKind, FinalDecision, LabelLanguage, NormRect, Precision,
-    Reason, Scene, SelectionStage, SimilarGroup, UserMark,
+    Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -115,6 +115,15 @@ pub struct ProjectSummary {
     /// Event preset (`general`, `wedding`, `doljanchi`).
     #[serde(default)]
     pub event_type: EventType,
+    /// Custom display name for Reviewer A (empty = localized preset default).
+    #[serde(default)]
+    pub reviewer_a: String,
+    /// Custom display name for Reviewer B (empty = localized preset default).
+    #[serde(default)]
+    pub reviewer_b: String,
+    /// Custom scene/chapter labels keyed by scene id.
+    #[serde(default)]
+    pub scene_labels: BTreeMap<u32, String>,
 }
 
 /// Partial update of project-level selection goal / event metadata.
@@ -125,6 +134,12 @@ pub struct ProjectMetaPatch {
     pub target_count: Option<Option<u32>>,
     pub reserve_count: Option<u32>,
     pub event_type: Option<EventType>,
+    #[serde(default)]
+    pub reviewer_a: Option<String>,
+    #[serde(default)]
+    pub reviewer_b: Option<String>,
+    #[serde(default)]
+    pub scene_labels: Option<BTreeMap<u32, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -173,6 +188,10 @@ pub struct MarkPatch {
     pub stage: Option<SelectionStage>,
     #[serde(default)]
     pub retouch_note: Option<String>,
+    #[serde(default)]
+    pub vote_a: Option<Vote>,
+    #[serde(default)]
+    pub vote_b: Option<Vote>,
 }
 
 impl MarkPatch {
@@ -195,6 +214,12 @@ impl MarkPatch {
         }
         if let Some(ref note) = self.retouch_note {
             mark.retouch_note = note.trim().to_string();
+        }
+        if let Some(v) = self.vote_a {
+            mark.vote_a = v;
+        }
+        if let Some(v) = self.vote_b {
+            mark.vote_b = v;
         }
     }
 }

@@ -21,7 +21,15 @@ export function countDecisions(photos: Iterable<PhotoView>): DecisionCounts {
   return counts
 }
 
-export const EMPTY_MARK: UserMark = { flag: 'none', rating: 0, label: 'none', stage: 'none', retouchNote: '' }
+export const EMPTY_MARK: UserMark = {
+  flag: 'none',
+  rating: 0,
+  label: 'none',
+  stage: 'none',
+  retouchNote: '',
+  voteA: 'none',
+  voteB: 'none',
+}
 
 export interface MarkChange {
   ids: string[]

@@ -13,7 +13,12 @@ export function EmptyGrid() {
   const search = useReviewStore((s) => s.search)
   const clearFilters = useReviewStore((s) => s.clearFilters)
   const running = useAnalysisStore((s) => s.running)
-  const filtered = filters.sceneId !== null || filters.reason !== null || filters.camera !== null
+  const filtered =
+    filters.sceneId !== null ||
+    filters.reason !== null ||
+    filters.camera !== null ||
+    filters.funnel !== 'all' ||
+    filters.consensus !== 'all'
 
   const content = (() => {
     if (search.hits) return { icon: SearchX, title: t('review.search.none', { query: search.query }), body: undefined }
