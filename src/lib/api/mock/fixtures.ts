@@ -62,13 +62,13 @@ export interface MockProjectDef {
   analyzed: { daysAgo: number } | null
 }
 
-const ROOT = '/Users/camille/Photos/2026'
+const ROOT = 'D:/사진/2026'
 
 export const MOCK_PROJECTS: MockProjectDef[] = [
   {
     id: 'prj-lea-thomas',
-    name: 'Mariage Léa & Thomas',
-    rootPath: `${ROOT}/2026-10-24 Mariage Léa & Thomas`,
+    name: '서연 · 민준 결혼식',
+    rootPath: `${ROOT}/2026-10-24 서연 · 민준 결혼식`,
     count: 1284,
     seed: 7,
     scenes: WEDDING_SCENES,
@@ -79,8 +79,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-ines-karim',
-    name: 'Mariage Inès & Karim',
-    rootPath: `${ROOT}/2026-09-12 Mariage Inès & Karim – Domaine de Kerlann`,
+    name: '지우 · 도윤 결혼식',
+    rootPath: `${ROOT}/2026-09-12 지우 · 도윤 결혼식`,
     count: 2136,
     seed: 21,
     scenes: WEDDING_SCENES,
@@ -91,8 +91,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-manon-hugo',
-    name: 'Séance couple Manon & Hugo',
-    rootPath: `${ROOT}/2026-10-05 Séance couple Manon & Hugo`,
+    name: '하은 · 시우 커플 스냅',
+    rootPath: `${ROOT}/2026-10-05 하은 · 시우 커플 스냅`,
     count: 214,
     seed: 33,
     scenes: ['couple', 'cocktail'],
@@ -103,8 +103,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-bapteme-jules',
-    name: 'Baptême de Jules',
-    rootPath: `${ROOT}/2026-10-19 Baptême de Jules`,
+    name: '이준이 돌잔치',
+    rootPath: `${ROOT}/2026-10-19 이준이 돌잔치`,
     count: 356,
     seed: 48,
     scenes: ['ceremony', 'groups', 'cocktail', 'dinner'],
@@ -115,8 +115,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-emma-grossesse',
-    name: 'Séance grossesse Emma',
-    rootPath: `${ROOT}/2026-09-28 Séance grossesse Emma`,
+    name: '수빈 만삭 사진',
+    rootPath: `${ROOT}/2026-09-28 수빈 만삭 사진`,
     count: 168,
     seed: 57,
     scenes: ['couple'],
@@ -127,8 +127,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-sarah-paul',
-    name: 'Mariage Sarah & Paul',
-    rootPath: `${ROOT}/2026-09-05 Mariage Sarah & Paul`,
+    name: '유진 · 현우 결혼식',
+    rootPath: `${ROOT}/2026-09-05 유진 · 현우 결혼식`,
     count: 1642,
     seed: 55,
     scenes: WEDDING_SCENES,
@@ -139,8 +139,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-le-gall',
-    name: 'Famille Le Gall',
-    rootPath: `${ROOT}/2026-08-30 Famille Le Gall`,
+    name: '김씨네 가족사진',
+    rootPath: `${ROOT}/2026-08-30 김씨네 가족사진`,
     count: 236,
     seed: 64,
     scenes: ['groups', 'couple'],
@@ -151,8 +151,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-clara-evjf',
-    name: 'EVJF Clara',
-    rootPath: `${ROOT}/2026-08-16 EVJF Clara`,
+    name: '채원 브라이덜 샤워',
+    rootPath: `${ROOT}/2026-08-16 채원 브라이덜 샤워`,
     count: 412,
     seed: 72,
     scenes: ['cocktail', 'party'],
@@ -163,8 +163,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-camille-antoine',
-    name: 'Mariage Camille & Antoine',
-    rootPath: `${ROOT}/2026-07-25 Mariage Camille & Antoine – Manoir de Kerbiquet`,
+    name: '예린 · 지호 결혼식',
+    rootPath: `${ROOT}/2026-07-25 예린 · 지호 결혼식`,
     count: 1928,
     seed: 81,
     scenes: WEDDING_SCENES,
@@ -175,8 +175,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-lou-naissance',
-    name: 'Naissance de Lou',
-    rootPath: `${ROOT}/2026-07-11 Naissance de Lou`,
+    name: '아윤이 신생아 사진',
+    rootPath: `${ROOT}/2026-07-11 아윤이 신생아 사진`,
     count: 142,
     seed: 86,
     scenes: ['prep', 'couple'],
@@ -187,8 +187,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-helix-corporate',
-    name: 'Portraits corporate Helix',
-    rootPath: `${ROOT}/2026-06-24 Portraits corporate Helix`,
+    name: '회사 창립 행사',
+    rootPath: `${ROOT}/2026-06-24 회사 창립 행사`,
     count: 318,
     seed: 93,
     scenes: ['groups'],
@@ -199,8 +199,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-julie-mathis',
-    name: 'Mariage Julie & Mathis',
-    rootPath: `${ROOT}/2026-06-13 Mariage Julie & Mathis`,
+    name: '다은 · 준서 결혼식',
+    rootPath: `${ROOT}/2026-06-13 다은 · 준서 결혼식`,
     count: 1374,
     seed: 104,
     scenes: WEDDING_SCENES,
@@ -211,8 +211,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-alba-bapteme',
-    name: 'Baptême d’Alba',
-    rootPath: `${ROOT}/2026-05-31 Baptême d’Alba`,
+    name: '서아 돌잔치',
+    rootPath: `${ROOT}/2026-05-31 서아 돌잔치`,
     count: 274,
     seed: 117,
     scenes: ['ceremony', 'groups', 'dinner'],
@@ -224,8 +224,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
 ]
 
 export const NEW_FOLDER = {
-  name: '2026-11-01 Mariage Chloé & Maxime',
-  rootPath: `${ROOT}/2026-11-01 Mariage Chloé & Maxime`,
+  name: '2026-11-01 나윤 · 건우 결혼식',
+  rootPath: `${ROOT}/2026-11-01 나윤 · 건우 결혼식`,
   count: 1186,
   seed: 91,
 }

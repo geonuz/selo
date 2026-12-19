@@ -22,7 +22,7 @@ env:
 
 jobs:
   frontend:
-    name: Frontend (typecheck, test, build)
+    name: Frontend (lint, typecheck, test, build)
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -35,6 +35,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
@@ -62,6 +63,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
 
       - name: cargo test
         run: cargo test --workspace

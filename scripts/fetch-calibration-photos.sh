@@ -15,7 +15,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dest="${1:-$here/../samples/photos}"
 mkdir -p "$dest"
-ua="PelliInstantCalibration/0.1 (+https://pelli.io; contact@pelli.io)"
+ua="selo-calibration/0.1"
 
 # name <TAB> url <TAB> license <TAB> version <TAB> author <TAB> source page
 photos=$(cat <<'TABLE'

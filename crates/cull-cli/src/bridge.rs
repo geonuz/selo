@@ -83,7 +83,7 @@ pub fn serve(args: &Args) {
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
-        log::info!("Pelli Instant dev bridge on http://127.0.0.1:{port}");
+        log::info!("selo dev bridge on http://127.0.0.1:{port}");
         axum::serve(listener, app).await.expect("server");
     });
 }

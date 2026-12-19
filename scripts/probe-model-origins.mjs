@@ -1,75 +1,30 @@
 #!/usr/bin/env node
-// node scripts/probe-model-origins.mjs [--urls]: is every model still downloadable from its origin?
+// node scripts/probe-model-origins.mjs: is every model still downloadable from its origin?
 
 import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const manifest = JSON.parse(readFileSync(path.join(root, 'models', 'manifest.json'), 'utf8'))
-
-const HF_CLIP = 'https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/c307790166907339eed5a9a53a249af534102536/onnx'
-const HF_DINO = 'https://huggingface.co/onnx-community/dinov2-base-ONNX/resolve/9a1732c724ef0847dcedf00d3d5a93f61dea0370/onnx'
-const S3 = 'https://pelli.s3.fr-par.scw.cloud/pelli-instant/models'
-
-export const MAXIMUM_ORIGINS = {
-  'clip-vit-l14-vision-int8.onnx': `${HF_CLIP}/vision_model_int8.onnx`,
-  'clip-vit-l14-text-fp16.onnx': `${HF_CLIP}/text_model_fp16.onnx`,
-  'dinov2-base-fp32.onnx': `${HF_DINO}/model.onnx`,
-  'rfdetr-seg-small-384-w16.onnx': `${S3}/rfdetr-seg-small-384-w16.onnx`,
-  'retinaface-r50-w16.onnx': `${S3}/retinaface-r50-w16.onnx`,
-}
-const RETIRED = { file: 'dinov2-base-int8.onnx', url: `${HF_DINO}/model_int8.onnx`, size: 90948899 }
-
-function origins() {
-  const list = []
-  for (const m of manifest.models) {
-    if (m.bundle === 'maximum') {
-      const url = MAXIMUM_ORIGINS[m.file]
-      if (!url) throw new Error(`no public origin listed for ${m.file} (scripts/probe-model-origins.mjs)`)
-      list.push({ file: m.file, url, size: m.size })
-    } else {
-      list.push({ file: m.file, url: m.url, size: m.archive?.size ?? m.size })
-    }
-  }
-  list.push(RETIRED)
-  return list
-}
+const { models } = JSON.parse(readFileSync(new URL('../models/manifest.json', import.meta.url), 'utf8'))
+const ATTEMPTS = 3
 
 async function probe({ file, url, size }) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, { method: 'HEAD', redirect: 'follow', headers: { 'User-Agent': 'PelliInstantCI/1.0' } })
+      const res = await fetch(url, { method: 'HEAD', redirect: 'follow', headers: { 'User-Agent': 'selo-model-probe/1.0' } })
       const length = Number(res.headers.get('content-length') ?? res.headers.get('x-linked-size') ?? NaN)
       if (res.status === 200 && length === size) return { ok: true, line: `ok      ${file} (${size} bytes)` }
-      const why = res.status !== 200 ? `HTTP ${res.status}` : `${length} bytes instead of ${size}`
-      if (attempt === 3 || res.status === 404) return { ok: false, line: `FAILED  ${file}: ${why} at ${new URL(url).origin}` }
+      const why = res.status === 200 ? `${length} bytes instead of ${size}` : `HTTP ${res.status}`
+      if (attempt === ATTEMPTS || res.status === 404) return { ok: false, line: `FAILED  ${file}: ${why} at ${new URL(url).origin}` }
     } catch (e) {
-      if (attempt === 3) return { ok: false, line: `FAILED  ${file}: ${e.message}` }
+      if (attempt === ATTEMPTS) return { ok: false, line: `FAILED  ${file}: ${e.message}` }
     }
-    await new Promise((r) => setTimeout(r, 2000 * attempt))
+    await new Promise((resolve) => setTimeout(resolve, 2000 * attempt))
   }
 }
 
-async function main() {
-  const list = origins()
-  if (process.argv.includes('--urls')) {
-    for (const o of list.filter((o) => o.file in MAXIMUM_ORIGINS || o.file === RETIRED.file)) console.log(`${o.file} ${o.url}`)
-    return
-  }
-  let failed = 0
-  for (const o of list) {
-    const r = await probe(o)
-    console.log(r.line)
-    if (!r.ok) failed++
-  }
-  if (failed) {
-    console.error(`${failed} origin(s) unavailable`)
-    process.exit(1)
-  }
+const results = await Promise.all(models.map((m) => probe({ file: m.file, url: m.url, size: m.archive?.size ?? m.size })))
+for (const { line } of results) console.log(line)
+const failed = results.filter((r) => !r.ok).length
+if (failed > 0) {
+  console.error(`${failed} origin(s) unavailable`)
+  process.exitCode = 1
 }
-
-main().catch((e) => {
-  console.error(e.message)
-  process.exit(1)
-})

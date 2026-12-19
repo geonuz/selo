@@ -53,7 +53,7 @@ fn takes_value(flag: &str) -> bool {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]\n                     [--precision standard|maximum] [--threads N] [--background]\n      local batch analysis, never talks to Pelli\n  pelli-cull serve [--port 4317]\n      HTTP dev bridge for the UI (telemetry and Plus like the app)\n\noptions: --data-dir <dir> --models-dir <dir> --maximum-dir <dir>"
+        "usage:\n  pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]\n                     [--precision standard|maximum] [--threads N] [--background]\n      batch analysis in the terminal\n  pelli-cull serve [--port 4317]\n      HTTP dev bridge for the UI\n\noptions: --data-dir <dir> --models-dir <dir> --maximum-dir <dir>"
     );
     std::process::exit(2)
 }

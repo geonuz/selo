@@ -15,7 +15,7 @@ export const ko: Catalogue<typeof en> = {
   },
   home: {
     dropTitle: '원본 사진 폴더를 여기에 놓으세요',
-    dropSubtitle: '또는 클릭해서 폴더 선택 · JPEG 및 모든 카메라 RAW 지원',
+    dropSubtitle: '또는 클릭해서 폴더 선택 · JPEG 및 주요 카메라 RAW 지원',
     dropActive: '놓으면 AI 정리를 시작합니다',
     or: '또는',
     chooseFolder: '폴더 선택',
@@ -349,7 +349,7 @@ export const ko: Catalogue<typeof en> = {
     title: '선택 사진 내보내기',
     cards: {
       fileList: { one: '선택 사진 파일명 목록 저장 ({count}장)', other: '선택 사진 파일명 목록 저장 ({count}장)' },
-      fileListBody: '스튜디오 보정 의뢰용 파일명 목록(selected.txt)을 원본 폴더에 저장합니다.',
+      fileListBody: '스튜디오 보정 의뢰용 파일명 목록(selo-selection.txt)을 원본 폴더에 저장합니다.',
       xmp: 'Lightroom용 별점·라벨 (.xmp)',
       xmpBody: '각 RAW 파일 옆에 .xmp 메타데이터를 저장합니다. 원본 사진은 수정되지 않습니다.',
       copy: { one: '선택한 사진 폴더로 복사 ({count}장)', other: '선택한 사진 폴더로 복사 ({count}장)' },
@@ -383,7 +383,7 @@ export const ko: Catalogue<typeof en> = {
     reportXmp: { one: 'XMP 파일 {count}개 저장됨', other: 'XMP 파일 {count}개 저장됨' },
     reportCopied: { one: '{count}개 파일 복사됨', other: '{count}개 파일 복사됨' },
     reportMoved: { one: '{count}장 이동됨', other: '{count}장 이동됨' },
-    reportList: '선택 사진 파일명 목록(selected.txt) 저장됨',
+    reportList: '선택 사진 파일명 목록(selo-selection.txt) 저장됨',
     reportErrors: { one: '오류 {count}건', other: '오류 {count}건' },
     lightroomHint: 'Lightroom에서 사진을 선택한 뒤 Metadata › Read Metadata from Files를 실행하면 별점·라벨이 반영됩니다.',
   },
@@ -391,7 +391,6 @@ export const ko: Catalogue<typeof en> = {
     title: '설정',
     nav: {
       general: '일반',
-      plus: '고급 기능',
       analysis: 'AI 분석',
       privacy: '개인정보 보호',
       appearance: '화면',
@@ -403,7 +402,6 @@ export const ko: Catalogue<typeof en> = {
         title: 'AI 분석 정밀도',
         recommended: '이 PC 추천',
         included: '기본 내장',
-        free: '무료',
         ready: '설치됨',
         standard: { title: '표준 (빠름)', body: '가볍고 빠르며 일상적인 행사 사진에 충분합니다. 앱에 기본 포함됩니다.' },
         maximum: { title: '최고 정밀도', body: '단체·원판사진 작은 얼굴 감지(RetinaFace), 정밀 연사 구분(DINOv2), 뒷모습 인식(RF-DETR)을 추가합니다.' },
@@ -513,7 +511,7 @@ export const ko: Catalogue<typeof en> = {
     rejections: {
       title: '사진 제외 사유',
       byYou: '직접 제외함',
-      other: '종합 점수 낮음',
+      lowScore: '종합 점수 낮음',
       none: '아직 제외된 사진이 없습니다.',
     },
     ai: {
@@ -560,16 +558,16 @@ export const ko: Catalogue<typeof en> = {
       dark: '어두움',
     },
     keys: {
-      title: '키보드 하나로 빠르게 선택·제외.',
-      body: '크게 보기에서 ↑ 키로 선택, ↓ 키로 제외, ← → 키로 이동할 수 있습니다. 한 손으로 편하게 골라 보세요.',
-      try: '직접 눌러보세요: ↑ 또는 ↓',
-      tried: '좋아요! P(선택), X(제외), U(해제) 키도 어디서나 쓸 수 있습니다.',
+      title: '왼손 네 키로 빠르게 분류.',
+      body: 'Q 제외, W 보류, E 후보, R 선택. ← → 키는 사진을 넘길 때만 씁니다. 어느 화면에서나 같은 키입니다.',
+      try: '직접 눌러보세요: Q · W · E · R',
+      tried: '좋아요! 잘못 골랐다면 U 키로 해제할 수 있습니다.',
       prev: '이전',
       next: '다음',
     },
     export: {
       title: '스튜디오 보정 의뢰도 한 번에.',
-      body: '선택한 사진의 파일명 목록(selected.txt) 저장, 선택본 폴더 복사, Lightroom XMP 내보내기까지 원본을 건드리지 않고 처리합니다.',
+      body: '선택한 사진의 파일명 목록(selo-selection.txt) 저장, 선택본 폴더 복사, Lightroom XMP 내보내기까지 원본을 건드리지 않고 처리합니다.',
       window: '결혼식 본식 스냅',
       done: '내보내기 완료',
     },

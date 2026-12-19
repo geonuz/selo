@@ -111,7 +111,7 @@ function Rejections({ detail }: { detail: StatsDetail }) {
   const byYou = rows.find((r) => r.key === 'byYou')
   const max = Math.max(...rows.map((r) => r.count))
   const total = detail.counts.rejected
-  const label = (key: RejectionKey) => (key === 'byYou' ? t('stats.rejections.byYou') : key === 'other' ? t('stats.rejections.other') : t(`reasonPlural.${key}`))
+  const label = (key: RejectionKey) => (key === 'byYou' ? t('stats.rejections.byYou') : key === 'other' ? t('stats.rejections.lowScore') : t(`reasonPlural.${key}`))
   const icon = (key: RejectionKey): LucideIcon => (key === 'byYou' ? UserRound : key === 'other' ? TrendingDown : REASON_ICON[key])
   return (
     <ul className="flex flex-col gap-2.5">

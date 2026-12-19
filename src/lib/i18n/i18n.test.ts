@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CATALOGUES, detectLanguage, LANGUAGES, translate } from './index'
 import type { MessageTree } from './types'
@@ -14,6 +15,16 @@ function leaves(tree: MessageTree, prefix = ''): Map<string, string> {
   return out
 }
 
+const SRC = new URL('../../', import.meta.url)
+
+function componentCode(): string {
+  return readdirSync(SRC, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.') && !file.includes('i18n/locales/'))
+    .map((file) => readFileSync(new URL(file, SRC), 'utf8'))
+    .join('\n')
+}
+
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
 
 describe('i18n', () => {
@@ -27,6 +38,22 @@ describe('i18n', () => {
       expect(translated, `${language}: ${key}`).toBeTruthy()
       if (!key.includes('#zero') && !key.includes('#one')) expect(placeholders(translated as string), `${language}: ${key}`).toEqual(placeholders(text))
     }
+  })
+
+  it('has no message that no screen shows', () => {
+    const code = componentCode()
+    const built = [...code.matchAll(/`([\w.]+\.)\$\{[^}]+\}([\w.]*)`/g)].map((m) => [m[1], m[2]])
+    const unused = [...new Set([...reference.keys()].map((key) => key.split('#')[0]))].filter(
+      (key) => !code.includes(`'${key}'`) && !built.some(([start, end]) => key.startsWith(start) && key.endsWith(end)),
+    )
+    expect(unused).toEqual([])
+  })
+
+  it.each(LANGUAGES)('%s names only files the export writes', (language) => {
+    const written = readFileSync(new URL('../crates/cull-engine/src/export.rs', SRC), 'utf8')
+    const named = [...leaves(CATALOGUES[language] as unknown as MessageTree).values()].flatMap((text) => text.match(/[\w-]+\.(?:txt|csv|html|zip)\b/g) ?? [])
+    expect(named).toContain('selo-selection.txt')
+    for (const name of named) expect(written).toContain(`"${name}"`)
   })
 
   it('Korean is a real translation, not a copy of English', () => {

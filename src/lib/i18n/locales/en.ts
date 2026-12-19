@@ -14,7 +14,7 @@ export const en = {
   },
   home: {
     dropTitle: 'Drop your shoot here',
-    dropSubtitle: 'or click to choose a folder · RAW and JPEG from every camera',
+    dropSubtitle: 'or click to choose a folder · JPEG and RAW from major cameras',
     dropActive: 'Let go to start sorting',
     or: 'or',
     chooseFolder: 'Choose a folder',
@@ -348,7 +348,7 @@ export const en = {
     title: 'Export the cull',
     cards: {
       fileList: { one: 'Save the selected file name ({count})', other: 'Save selected file names ({count})' },
-      fileListBody: 'Writes selected.txt in the original folder so you can paste or send your picks for retouching.',
+      fileListBody: 'Writes selo-selection.txt in the original folder so you can paste or send your picks for retouching.',
       xmp: 'Ratings for Lightroom',
       xmpBody: 'Stars, colour labels and flags in an .xmp file next to each RAW. Your photos are never modified.',
       copy: { one: 'Copy the selected photo', other: 'Copy the {count} selected photos' },
@@ -390,7 +390,6 @@ export const en = {
     title: 'Settings',
     nav: {
       general: 'General',
-      plus: 'Pelli Instant Plus',
       analysis: 'Analysis',
       privacy: 'Privacy',
       appearance: 'Appearance',
@@ -402,7 +401,6 @@ export const en = {
         title: 'Precision',
         recommended: 'Recommended',
         included: 'Included',
-        free: 'Free',
         ready: 'Installed',
         standard: { title: 'Standard', body: 'Fast, and already very fine. Included in the app.' },
         maximum: { title: 'Maximum', body: 'Bigger models for the finest choices: group photos, bursts, subjects without a face. The analysis is slower.' },
@@ -433,7 +431,7 @@ export const en = {
         failedChecksum: 'A file arrived damaged. Try again.',
         failedUnavailable: 'The models are not available right now. Try again later.',
         failedCheck: 'The models downloaded but do not work correctly on this computer. Try again; if it happens again, contact us.',
-        failedUnsupported: 'Maximum precision is not available for this computer yet. Try again later or update Pelli Instant.',
+        failedUnsupported: 'Maximum precision is not available for this computer yet. Try again later or update selo.',
         updateRequired: 'Maximum pack update needed ({size})',
         update: 'Update',
         details: 'Details',
@@ -459,7 +457,7 @@ export const en = {
     appearance: {
       language: 'Language',
       autoAdvance: 'Move to the next photo after marking',
-      autoAdvanceHint: 'Keep (↑ or P), reject (↓ or X), stars and labels move on to the next photo.',
+      autoAdvanceHint: 'Sorting (Q, W, E, R), stars and labels move on to the next photo.',
     },
     cache: {
       location: 'Location',
@@ -512,7 +510,7 @@ export const en = {
     rejections: {
       title: 'Why photos are rejected',
       byYou: 'Rejected by you',
-      other: 'Overall score too low',
+      lowScore: 'Overall score too low',
       none: 'No rejected photo yet.',
     },
     ai: {
@@ -559,10 +557,10 @@ export const en = {
       dark: 'Too dark',
     },
     keys: {
-      title: 'Keep or reject, with one key.',
-      body: 'In the loupe, ↑ keeps a photo, ↓ rejects it, ← and → move from one to the next. One hand is enough.',
-      try: 'Try it: press ↑ or ↓',
-      tried: 'That’s it. P, X and U work too, as in Lightroom.',
+      title: 'Four keys under your left hand.',
+      body: 'Q rejects, W sets aside for review, E marks an alternative, R selects. ← and → only move. The same keys work in every view.',
+      try: 'Try it: press Q, W, E or R',
+      tried: 'That’s it. Press U to clear a choice.',
       prev: 'Previous',
       next: 'Next',
     },

@@ -143,7 +143,7 @@ export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSum
                 type="button"
                 disabled={recomputing || savingGoal}
                 onClick={() => void saveAndRefillAi()}
-                className="focus-ring flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-medium text-default-300 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.1] hover:text-foreground disabled:opacity-50"
+                className="focus-ring flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-medium text-default-600 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.1] hover:text-foreground disabled:opacity-50"
               >
                 <RefreshCw className={cn('size-3.5 text-[#dfa24e]', (recomputing || savingGoal) && 'animate-spin')} aria-hidden />
                 <span>{t('selo.goal.refillAi', { target: formatNumber(draftCount) })}</span>
