@@ -135,7 +135,8 @@ describe('visible photos', () => {
 
   it('counts tabs within the sidebar scope', () => {
     expect(computeTabCounts(fixture(), filters(), null)).toEqual({ selected: 2, alternative: 0, toReview: 1, rejected: 3, all: 7, duplicates: 1 })
-    expect(computeTabCounts(fixture(), filters({ sceneId: 2 }), null)).toEqual({ selected: 0, alternative: 0, toReview: 1, rejected: 2, all: 3, duplicates: 1 })
+    // Scene 2 contains only a single photo from group 1, matching computeGroupRows (0 multi-photo groups).
+    expect(computeTabCounts(fixture(), filters({ sceneId: 2 }), null)).toEqual({ selected: 0, alternative: 0, toReview: 1, rejected: 2, all: 3, duplicates: 0 })
   })
 
   it('counts reasons once per photo', () => {

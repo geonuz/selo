@@ -62,7 +62,7 @@ export function DecisionDot({
       className={cn(
         'shrink-0',
         DECISION_TEXT[decision],
-        user ? 'opacity-100 drop-shadow-[0_0_4px_rgba(0,0,0,0.45)]' : 'opacity-80',
+        user ? 'opacity-100' : 'opacity-80',
         className,
       )}
       style={{ width: iconSize, height: iconSize }}

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AppInfo, AppSettings, AuthState, CullSettings, ProjectMetaPatch, ProjectSummary } from '@/lib/contract'
 import { api, initApi, toCullError } from '@/lib/api'
+import { clearPreviewCaches } from '@/hooks/use-large-preview'
 import { detectLanguage, isLanguage, t, useI18nStore } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { useAnalysisStore } from './analysis-store'
@@ -167,6 +168,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearCache: async () => {
     try {
       const settings = await api().clearCache()
+      clearPreviewCaches()
       set({ settings })
       notify({ title: t('settings.cache.cleared'), tone: 'success' })
     } catch (error) {
@@ -266,6 +268,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ projects: remaining })
     try {
       await api().removeProject(projectId)
+      clearPreviewCaches()
       if (wasActive) {
         if (remaining.length > 0) await get().openProject(remaining[0])
         else get().goHome()

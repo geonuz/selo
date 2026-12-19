@@ -21,12 +21,10 @@ import {
 import {
   burstFrames,
   captureOrder,
+  computeAllCounts,
   computeCameraCounts,
-  computeConsensusCounts,
   computeGroupRows,
   computeReasonCounts,
-  computeStageCounts,
-  computeTabCounts,
   computeVisible,
   DEFAULT_FILTERS,
   groupIdOf,
@@ -92,6 +90,7 @@ interface Derived {
   tabCounts: TabCounts
   stageCounts: StageCounts
   consensusCounts: ConsensusCounts
+  tabReasonCounts: Partial<Record<Reason, number>>
 }
 
 export interface ReviewState extends Derived {
@@ -168,18 +167,23 @@ const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, previ
 
 type Base = Pick<ReviewState, 'photos' | 'dateOrder' | 'groups' | 'filters' | 'search' | 'visibleIds' | 'groupRows'>
 
-/** Recomputes the derived lists, keeping array identity when nothing moved. */
+/** Recomputes the derived lists in a single pass, keeping array identity when nothing moved. */
 function derive(s: Base): Derived {
   const data = { photos: s.photos, dateOrder: s.dateOrder, groups: s.groups }
   const hits = s.search.hits
-  const visible = computeVisible(data, s.filters, hits)
   const groupRows = s.filters.tab === 'duplicates' ? computeGroupRows(data, s.filters, hits) : []
+  const visible =
+    s.filters.tab === 'duplicates'
+      ? groupRows.flatMap((row) => row.ids)
+      : computeVisible(data, s.filters, hits)
+  const { tabCounts, stageCounts, consensusCounts, tabReasonCounts } = computeAllCounts(data, s.filters, hits)
   return {
     visibleIds: sameIds(visible, s.visibleIds) ? s.visibleIds : visible,
     groupRows,
-    tabCounts: computeTabCounts(data, s.filters, hits),
-    stageCounts: computeStageCounts(s.photos),
-    consensusCounts: computeConsensusCounts(s.photos),
+    tabCounts,
+    stageCounts,
+    consensusCounts,
+    tabReasonCounts,
   }
 }
 
@@ -247,6 +251,7 @@ const initial = {
   tabCounts: { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
   stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
   consensusCounts: { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 },
+  tabReasonCounts: {},
   reasonCounts: {},
   cameraCounts: [],
   focusId: null,
@@ -264,11 +269,11 @@ const initial = {
 } satisfies Partial<ReviewState>
 
 export const useReviewStore = create<ReviewState>((set, get) => {
-  /** Applies a state change, re-deriving lists and settling focus/selection. */
-  const update = (patch: Partial<ReviewState>, explicitFocus?: string | null) => {
+  /** Applies a state change, re-deriving lists (or reusing precomputed derived state) and settling focus/selection. */
+  const update = (patch: Partial<ReviewState>, explicitFocus?: string | null, precomputed?: Derived) => {
     const s = get()
     const next = { ...s, ...patch }
-    const derived = derive(next)
+    const derived = precomputed ?? derive(next)
     const wanted = explicitFocus !== undefined ? explicitFocus : next.focusId
     const focusId = wanted === null ? null : settleFocus(s.visibleIds, derived.visibleIds, wanted, burstOfState(next))
     const placed = placeFocus(next, derived.visibleIds, focusId, next.walkGroupId)
@@ -313,17 +318,20 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const results = await Promise.all(changes.filter((c) => c.ids.length).map((c) => api().setMarks(projectId, c.ids, c.patch)))
       if (get().projectId !== projectId) return
       const fresh = results.flat()
-      const photos = { ...get().photos }
-      let changed = false
+      const current = get().photos
+      let photos: Record<string, PhotoView> | null = null
       for (const p of fresh) {
-        const local = photos[p.id]
-        // Keep newer local edits; take the engine's view otherwise.
+        const local = current[p.id]
+        // Keep newer local edits; only update store if the engine changed decision/status/thumbUrl.
         if (local && JSON.stringify(local.mark) === JSON.stringify(p.mark)) {
-          photos[p.id] = { ...local, ...p, thumbUrl: p.thumbUrl ?? local.thumbUrl }
-          changed = true
+          const nextThumb = p.thumbUrl ?? local.thumbUrl
+          if (local.decision !== p.decision || local.status !== p.status || local.thumbUrl !== nextThumb) {
+            if (!photos) photos = { ...current }
+            photos[p.id] = { ...local, ...p, thumbUrl: nextThumb }
+          }
         }
       }
-      if (changed) update({ photos })
+      if (photos) update({ photos })
     } catch {
       if (get().projectId !== projectId) return
       const photos = { ...get().photos }
@@ -605,7 +613,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const focusId = single ? focusAfterMark(prevVisible, derived.visibleIds, ids[0], advance, burstOf, walk) : settleFocus(prevVisible, derived.visibleIds, s.focusId, burstOf)
       const flash = single ? { seq: (s.flash?.seq ?? 0) + 1, patch: finalPatch } : s.flash
       const undoId = ++undoSeq
-      update({ photos, undoStack: [...s.undoStack.slice(-49), { id: undoId, projectId, before }], flash }, focusId)
+      update({ photos, undoStack: [...s.undoStack.slice(-49), { id: undoId, projectId, before }], flash }, focusId, derived)
       if (!single) {
         notify({
           title: t('marks.applied', { count: ids.length }),

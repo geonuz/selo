@@ -15,6 +15,13 @@ const urlCache = new Map<string, Promise<string>>()
 const decodedCache = new Map<string, HTMLImageElement>()
 const inFlightDecodes = new Map<string, Promise<string>>()
 
+function releaseImage(img: HTMLImageElement | undefined): void {
+  if (!img) return
+  img.onload = null
+  img.onerror = null
+  img.src = ''
+}
+
 function touchDecoded(url: string, img: HTMLImageElement): void {
   decodedCache.delete(url)
   decodedCache.set(url, img)
@@ -23,8 +30,16 @@ function touchDecoded(url: string, img: HTMLImageElement): void {
     if (oldest === undefined) break
     const evicted = decodedCache.get(oldest)
     decodedCache.delete(oldest)
-    if (evicted) evicted.src = ''
+    releaseImage(evicted)
   }
+}
+
+/** Clears cached preview URLs and releases decoded image textures (e.g. after Clear Cache or project removal). */
+export function clearPreviewCaches(): void {
+  urlCache.clear()
+  inFlightDecodes.clear()
+  for (const img of decodedCache.values()) releaseImage(img)
+  decodedCache.clear()
 }
 
 export function isImageDecoded(url: string | null | undefined): boolean {
@@ -52,12 +67,21 @@ export function ensureImageDecoded(url: string): Promise<string> {
   pending = new Promise<string>((resolve, reject) => {
     const img = new Image()
     img.decoding = 'async'
+    let settled = false
     const finish = () => {
+      if (settled) return
+      settled = true
+      img.onload = null
+      img.onerror = null
       inFlightDecodes.delete(url)
       touchDecoded(url, img)
       resolve(url)
     }
     const fail = () => {
+      if (settled) return
+      settled = true
+      img.onload = null
+      img.onerror = null
       inFlightDecodes.delete(url)
       reject(new Error(`Failed to load preview: ${url}`))
     }
@@ -154,23 +178,24 @@ export function useLargePreview(
   preload: (string | null | undefined)[] = [],
   preloadDelayMs = 140,
 ): string | null {
-  const [state, setState] = useState<{ id: string | null; url: string | null }>({ id: null, url: null })
+  const cacheKey = projectId && photoId ? `${projectId}:${photoId}` : null
+  const [state, setState] = useState<{ key: string | null; url: string | null }>({ key: null, url: null })
 
   useEffect(() => {
-    if (!projectId || !photoId) return
+    if (!projectId || !photoId || !cacheKey) return
     let alive = true
     void loadLargePreview(projectId, photoId)
       .then((url) => {
         if (!alive) return
-        setState({ id: photoId, url: url || null })
+        setState({ key: cacheKey, url: url || null })
       })
-      .catch(() => alive && setState({ id: photoId, url: null }))
+      .catch(() => alive && setState({ key: cacheKey, url: null }))
     return () => {
       alive = false
     }
-  }, [projectId, photoId])
+  }, [projectId, photoId, cacheKey])
 
   usePreloadLargePreviews(projectId, preload, preloadDelayMs)
 
-  return state.id === photoId ? state.url : null
+  return state.key === cacheKey ? state.url : null
 }

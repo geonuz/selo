@@ -34,12 +34,11 @@
 //! JPEG twin, the camera JPEG itself.
 
 use crate::store::{AnalysisRow, ProjectRow};
-use crate::view::{reason_key, AnalysisSummary, DecisionCounts};
+use crate::view::{reason_key, AnalysisSummary, DecisionCounts, PhotoView};
 use crate::{now_ms, Engine, EngineError, ProjectState, Result, ANALYSIS_EDGE, THUMB_EDGE};
-use cull_analysis::{EmbeddingSpace, PhotoFacts};
 use cull_types::{
     final_decision, ExifInfo, FaceObservation, FileKind, FinalDecision, MlObservations, NormRect, PhotoAsset,
-    Precision, Progress, SourceFile, Stage, SubjectObservation, TechnicalMetrics,
+    Precision, Progress, SourceFile, Stage, TechnicalMetrics,
 };
 use serde::Serialize;
 use image::RgbImage;
@@ -76,50 +75,6 @@ fn move_priority(from: FinalDecision, to: FinalDecision) -> u8 {
         (Selected, _) => 2,
         (_, Alternative) => 3,
         _ => 4,
-    }
-}
-
-/// Owned copy of the facts the decision step needs.
-pub(crate) struct OwnedFacts {
-    pub(crate) id: String,
-    exif: ExifInfo,
-    metrics: TechnicalMetrics,
-    faces: Vec<FaceObservation>,
-    embedding: Option<Vec<f32>>,
-    space: EmbeddingSpace,
-    aesthetic: Option<f32>,
-    subject: Option<SubjectObservation>,
-}
-
-impl OwnedFacts {
-    pub(crate) fn from_row(row: &AnalysisRow) -> Option<OwnedFacts> {
-        Some(OwnedFacts {
-            id: row.photo_id.clone(),
-            exif: row.exif.clone().unwrap_or_default(),
-            metrics: row.metrics?,
-            faces: row.faces.clone(),
-            embedding: row.embedding.clone(),
-            space: if cull_ml::is_maximum_models_id(&row.models) {
-                EmbeddingSpace::DinoV2
-            } else {
-                EmbeddingSpace::ClipB32
-            },
-            aesthetic: row.aesthetic,
-            subject: row.subject.clone(),
-        })
-    }
-
-    pub(crate) fn as_facts(&self) -> PhotoFacts<'_> {
-        PhotoFacts {
-            id: &self.id,
-            exif: &self.exif,
-            metrics: &self.metrics,
-            faces: &self.faces,
-            embedding: self.embedding.as_deref(),
-            embedding_space: self.space,
-            aesthetic: self.aesthetic,
-            subject: self.subject.as_ref(),
-        }
     }
 }
 
@@ -645,9 +600,15 @@ impl AnalysisJob<'_> {
                     for (id, mark) in seeded {
                         st.marks.entry(id).or_insert(mark);
                     }
-                    let decided_now = last_decide.elapsed() > Duration::from_millis(850) || disconnected;
+                    let decide_interval = match st.analyses.len() {
+                        0..=499 => Duration::from_millis(850),
+                        500..=1499 => Duration::from_millis(2000),
+                        _ => Duration::from_millis(4000),
+                    };
+                    let decided_now = last_decide.elapsed() > decide_interval || disconnected;
                     let mut live_counts = None;
                     let mut moves: Vec<DecisionMove> = Vec::new();
+                    let mut emitted_views: Vec<PhotoView> = Vec::new();
                     if decided_now {
                         st.decide(&self.project.settings, self.project.target_count);
                         last_decide = Instant::now();
@@ -680,12 +641,17 @@ impl AnalysisJob<'_> {
                         moves = changed.into_iter().take(3).map(|(_, m)| m).collect();
 
                         let ids: HashSet<String> = pending_views.drain(..).collect();
-                        for a in st.assets.iter().filter(|a| ids.contains(&a.id)) {
-                            let view = engine.photo_view(&st, a);
-                            engine.events().emit("analysis-photo", serde_json::json!({ "projectId": pid, "photo": view }));
-                        }
+                        emitted_views = st
+                            .assets
+                            .iter()
+                            .filter(|a| ids.contains(&a.id))
+                            .map(|a| engine.photo_view(&st, a))
+                            .collect();
                     }
                     drop(st);
+                    for view in emitted_views {
+                        engine.events().emit("analysis-photo", serde_json::json!({ "projectId": pid, "photo": view }));
+                    }
                     last_flush = Instant::now();
                     self.emit_progress(
                         Stage::Analyzing,
@@ -719,7 +685,7 @@ impl AnalysisJob<'_> {
             None,
         );
         let latest = engine.store.lock().project(pid)?.unwrap_or_else(|| self.project.clone());
-        let summary = {
+        let (summary, cached_summary) = {
             let mut st = state.lock();
             st.decide(&latest.settings, latest.target_count);
             let mut counts = DecisionCounts::default();
@@ -752,20 +718,28 @@ impl AnalysisJob<'_> {
                     &st.marks.get(&a.id).cloned().unwrap_or_default(),
                 ));
             }
-            AnalysisSummary {
-                project_id: pid.to_string(),
-                analyzed,
-                failed,
-                duration_ms: started.elapsed().as_millis() as u64,
-                counts,
-                reasons,
-                groups: st.groups.len() as u32,
-                precision,
-            }
+            (
+                AnalysisSummary {
+                    project_id: pid.to_string(),
+                    analyzed,
+                    failed,
+                    duration_ms: started.elapsed().as_millis() as u64,
+                    counts,
+                    reasons,
+                    groups: st.groups.len() as u32,
+                    precision,
+                },
+                st.cached_summary(),
+            )
         };
         let analyzed_at = if !cancelled { Some(now_ms()) } else { None };
         let new_precision = if summary.analyzed > 0 { Some(precision) } else { None };
-        engine.store.lock().finish_analysis(pid, analyzed_at, new_precision)?;
+        {
+            let store = engine.store.lock();
+            store.finish_analysis(pid, analyzed_at, new_precision)?;
+            store.save_project_summary(pid, Some(&cached_summary))?;
+        }
+        engine.invalidate_cache_size();
         self.emit_progress(
             Stage::Done,
             project_total,

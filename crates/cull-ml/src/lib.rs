@@ -40,7 +40,7 @@ use cull_types::{FaceObservation, MlObservations, NormPoint, NormRect};
 use image::RgbImage;
 use imgproc::{fit_long_side, resize, RgbView};
 use runtime::{build_first, compiled_accelerators, default_pool_size, ModelOpts, ModelSource, Provider, SessionPool};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Inter-ocular distance of the smallest frontal face the face mesh reads
@@ -165,7 +165,9 @@ pub struct ModelSet {
     eyes: Option<eyes::EyeModel>,
     expression: Option<expression::ExpressionModel>,
     vision: Option<clip::ClipVision>,
-    text: Option<clip::ClipText>,
+    /// Verified CLIP text model path + thread count; session is created lazily on first search.
+    text_spec: Option<(PathBuf, usize)>,
+    text: Mutex<Option<Arc<clip::ClipText>>>,
     /// Tags of the face models (both precisions) and of the Standard
     /// embedding models.
     face_tags: Vec<String>,
@@ -267,17 +269,17 @@ impl ModelSet {
         let accel_cache = opts.accelerator_cache_dir.as_deref();
         let mut vision = None;
         if !accels.is_empty() {
-            if let Some(m) = manifest::load_verified(dir, "clip-vision-fp16")? {
-                let src = ModelSource::File(m.path.clone());
+            if let Some((entry, path)) = manifest::verify_file(dir, "clip-vision-fp16")? {
+                let src = ModelSource::File(path);
                 let o = ModelOpts {
                     candidates: &accels,
                     cpu_fallback: false,
                     cache_dir: accel_cache,
                     ..ModelOpts::cpu(intra)
                 };
-                match build_first("clip-vision-fp16", src, Some(&m.bytes), &o) {
+                match build_first("clip-vision-fp16", src, None, &o) {
                     Ok((first, spec)) => {
-                        standard_tags.push(format!("{}-{}", m.entry.tag, clip::PREPROCESS_TAG));
+                        standard_tags.push(format!("{}-{}", entry.tag, clip::PREPROCESS_TAG));
                         vision = Some(clip::ClipVision {
                             pool: SessionPool::new(first, spec, None, ACCEL_POOL_SIZE),
                             dim: clip::EMBED_DIM,
@@ -288,17 +290,17 @@ impl ModelSet {
             }
         }
         if vision.is_none() {
-            let m = match manifest::load_verified(dir, "clip-vision")? {
+            let m = match manifest::verify_file(dir, "clip-vision")? {
                 Some(m) => Some(m),
-                None => manifest::load_verified(dir, "clip-vision-fp16")?,
+                None => manifest::verify_file(dir, "clip-vision-fp16")?,
             };
             match m {
-                Some(m) => {
+                Some((entry, path)) => {
                     let prepacked = ort::session::builder::PrepackedWeights::new();
-                    let src = ModelSource::File(m.path.clone());
+                    let src = ModelSource::File(path);
                     let o = ModelOpts { prepacked: Some(&prepacked), ..ModelOpts::cpu(intra) };
-                    let (first, spec) = build_first("clip-vision", src, Some(&m.bytes), &o)?;
-                    standard_tags.push(format!("{}-{}", m.entry.tag, clip::PREPROCESS_TAG));
+                    let (first, spec) = build_first("clip-vision", src, None, &o)?;
+                    standard_tags.push(format!("{}-{}", entry.tag, clip::PREPROCESS_TAG));
                     vision = Some(clip::ClipVision {
                         pool: SessionPool::new(first, spec, Some(prepacked), cpu_pool),
                         dim: clip::EMBED_DIM,
@@ -311,25 +313,27 @@ impl ModelSet {
             standard_tags.push("laion-linear-b32".to_string());
         }
 
-        // CLIP text tower (optional, only for search; not part of models_id).
-        let mut text = None;
+        // CLIP text tower (optional, verified eagerly, loaded lazily on first search).
+        let mut text_spec = None;
         if opts.text_search {
-            if let Some(m) = manifest::load_verified(dir, "clip-text")? {
-                // Interactive and rare: give it a few threads.
+            if let Some((_, path)) = manifest::verify_file(dir, "clip-text")? {
                 let threads = intra.max(default_pool_size().min(4));
-                let src = ModelSource::File(m.path.clone());
-                let (session, _) = build_first("clip-text", src, Some(&m.bytes), &ModelOpts::cpu(threads))?;
-                text = Some(clip::ClipText {
-                    session: Mutex::new(session),
-                    tokenizer: instant_clip_tokenizer::Tokenizer::new(),
-                    dim: clip::EMBED_DIM,
-                });
+                text_spec = Some((path, threads));
             } else {
                 log::warn!("cull-ml: CLIP text model missing: no text search");
             }
         }
 
-        Ok(ModelSet { faces, eyes, expression, vision, text, face_tags: tags, standard_tags })
+        Ok(ModelSet {
+            faces,
+            eyes,
+            expression,
+            vision,
+            text_spec,
+            text: Mutex::new(None),
+            face_tags: tags,
+            standard_tags,
+        })
     }
 
     pub fn capabilities(&self) -> Capabilities {
@@ -338,7 +342,7 @@ impl ModelSet {
             eyes: self.eyes.is_some(),
             embeddings: self.vision.is_some(),
             aesthetic: self.vision.is_some(),
-            text_search: self.text.is_some(),
+            text_search: self.text_spec.is_some(),
         }
     }
 
@@ -558,12 +562,28 @@ impl ModelSet {
     /// other languages work poorly with English CLIP: the caller may
     /// translate; this function embeds the text as given.
     pub fn embed_text(&self, text: &str) -> Result<Vec<f32>> {
-        match &self.text {
-            Some(t) => guard("embed_text", || t.embed(text)),
-            None => Err(MlError::MissingModel(
+        let Some((path, threads)) = &self.text_spec else {
+            return Err(MlError::MissingModel(
                 manifest::entry("clip-text").map(|e| e.file.clone()).unwrap_or_else(|_| "clip text model".into()),
-            )),
-        }
+            ));
+        };
+        let clip_text = {
+            let mut slot = self.text.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = slot.as_ref() {
+                existing.clone()
+            } else {
+                let src = ModelSource::File(path.clone());
+                let (session, _) = build_first("clip-text", src, None, &ModelOpts::cpu(*threads))?;
+                let built = Arc::new(clip::ClipText {
+                    session: Mutex::new(session),
+                    tokenizer: instant_clip_tokenizer::Tokenizer::new(),
+                    dim: clip::EMBED_DIM,
+                });
+                *slot = Some(built.clone());
+                built
+            }
+        };
+        guard("embed_text", || clip_text.embed(text))
     }
 
     /// Identifier of the loaded model versions (and of the algorithms reading

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Version of [`SCHEMA`], kept in `kv.schema_version`.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS project (
@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS project (
     event_type      TEXT NOT NULL DEFAULT 'general',
     reviewer_a      TEXT NOT NULL DEFAULT '',
     reviewer_b      TEXT NOT NULL DEFAULT '',
-    scene_labels_json TEXT NOT NULL DEFAULT '{}'
+    scene_labels_json TEXT NOT NULL DEFAULT '{}',
+    summary_json    TEXT
 );
 CREATE TABLE IF NOT EXISTS photo (
     project_id      TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
@@ -106,6 +107,15 @@ CREATE TABLE IF NOT EXISTS analysis_run (
 );
 "#;
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CachedSummary {
+    pub photo_count: u32,
+    pub analyzed_count: u32,
+    pub raw_count: u32,
+    pub cover_thumb_path: Option<PathBuf>,
+    pub counts: crate::view::DecisionCounts,
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectRow {
     pub id: String,
@@ -130,6 +140,8 @@ pub struct ProjectRow {
     pub reviewer_b: String,
     /// Custom chapter/scene labels keyed by scene id.
     pub scene_labels: BTreeMap<u32, String>,
+    /// Cached lightweight summary for fast `list_projects` without loading embeddings.
+    pub summary: Option<CachedSummary>,
 }
 
 /// Everything stored about one analysed photo.
@@ -311,12 +323,19 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(SCHEMA)?;
-        Self::migrate(&conn)?;
-        conn.execute(
-            "INSERT INTO kv(key, value) VALUES ('schema_version', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![SCHEMA_VERSION.to_string()],
-        )?;
+        let current_ver = conn
+            .query_row("SELECT value FROM kv WHERE key = 'schema_version'", [], |r| r.get::<_, String>(0))
+            .optional()?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        if current_ver < SCHEMA_VERSION {
+            Self::migrate(&conn)?;
+            conn.execute(
+                "INSERT INTO kv(key, value) VALUES ('schema_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SCHEMA_VERSION.to_string()],
+            )?;
+        }
         Ok(Store { conn })
     }
 
@@ -344,6 +363,9 @@ impl Store {
         }
         if !has_col("project", "scene_labels_json")? {
             conn.execute("ALTER TABLE project ADD COLUMN scene_labels_json TEXT NOT NULL DEFAULT '{}'", [])?;
+        }
+        if !has_col("project", "summary_json")? {
+            conn.execute("ALTER TABLE project ADD COLUMN summary_json TEXT", [])?;
         }
         if !has_col("mark", "stage")? {
             conn.execute("ALTER TABLE mark ADD COLUMN stage TEXT NOT NULL DEFAULT 'none'", [])?;
@@ -391,6 +413,7 @@ impl Store {
         let reviewer_a: String = r.get(12)?;
         let reviewer_b: String = r.get(13)?;
         let scene_labels_json: String = r.get(14)?;
+        let summary_json: Option<String> = r.get(15)?;
         Ok(ProjectRow {
             id: r.get(0)?,
             root_path: PathBuf::from(r.get::<_, String>(1)?),
@@ -407,12 +430,13 @@ impl Store {
             reviewer_a,
             reviewer_b,
             scene_labels: parse_scene_labels(&scene_labels_json),
+            summary: summary_json.and_then(|s| serde_json::from_str(&s).ok()),
         })
     }
 
     const PROJECT_COLS: &'static str = "id, root_path, name, recursive, created_at, \
         last_opened_at, analyzed_at, settings_json, precision, target_count, reserve_count, event_type, \
-        reviewer_a, reviewer_b, scene_labels_json";
+        reviewer_a, reviewer_b, scene_labels_json, summary_json";
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>, EngineError> {
         let mut st =
@@ -497,6 +521,13 @@ impl Store {
 
     pub fn clear_thumb_paths(&self) -> Result<(), EngineError> {
         self.conn.execute("UPDATE analysis SET thumb_path = NULL", [])?;
+        self.conn.execute("UPDATE project SET summary_json = NULL", [])?;
+        Ok(())
+    }
+
+    pub fn save_project_summary(&self, project_id: &str, summary: Option<&CachedSummary>) -> Result<(), EngineError> {
+        let json = summary.map(serde_json::to_string).transpose()?;
+        self.conn.execute("UPDATE project SET summary_json = ?2 WHERE id = ?1", params![project_id, json])?;
         Ok(())
     }
 
@@ -544,6 +575,21 @@ impl Store {
             "UPDATE photo SET asset_json = ?3 WHERE project_id = ?1 AND id = ?2",
             params![project_id, asset.id, serde_json::to_string(asset)?],
         )?;
+        Ok(())
+    }
+
+    pub fn update_assets_batch(&mut self, project_id: &str, assets: &[PhotoAsset]) -> Result<(), EngineError> {
+        if assets.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        {
+            let mut st = tx.prepare("UPDATE photo SET asset_json = ?3 WHERE project_id = ?1 AND id = ?2")?;
+            for asset in assets {
+                st.execute(params![project_id, asset.id, serde_json::to_string(asset)?])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -891,6 +937,7 @@ mod tests {
             reviewer_a: "민지".into(),
             reviewer_b: "준호".into(),
             scene_labels: BTreeMap::from([(1, "신부대기실".into())]),
+            summary: None,
         };
         s.upsert_project(&p).unwrap();
         s.sync_photos("p", &[asset("a", "IMG_10.jpg"), asset("b", "IMG_2.jpg")]).unwrap();
@@ -996,7 +1043,7 @@ mod tests {
             .unwrap();
         }
         let store = Store::open(&db).unwrap();
-        assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("3"));
+        assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("4"));
         let p = store.project("p1").unwrap().unwrap();
         assert_eq!(p.target_count, None);
         assert_eq!(p.reserve_count, 0);

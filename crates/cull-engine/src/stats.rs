@@ -381,6 +381,7 @@ mod tests {
             reviewer_a: String::new(),
             reviewer_b: String::new(),
             scene_labels: std::collections::BTreeMap::new(),
+            summary: None,
         }
     }
 

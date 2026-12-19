@@ -46,7 +46,9 @@ const ICON = { initial: { opacity: 0, scale: 0.25, filter: 'blur(4px)' }, animat
  */
 export function PackStatus({ pack, wanted, removable = false, className }: { pack: ModelPack; wanted: boolean; removable?: boolean; className?: string }) {
   const t = useT()
-  const { download, pause, remove } = usePackStore()
+  const download = usePackStore((s) => s.download)
+  const pause = usePackStore((s) => s.pause)
+  const remove = usePackStore((s) => s.remove)
   const [confirm, setConfirm] = useState(false)
   const [details, setDetails] = useState(false)
   const appInfo = useAppStore((s) => s.appInfo)

@@ -1,7 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo } from 'react'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
-import type { Reason } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
@@ -17,22 +15,11 @@ export function ReasonChips() {
   const t = useT()
   const tab = useReviewStore((s) => s.filters.tab)
   const active = useReviewStore((s) => s.filters.reason)
-  const photos = useReviewStore((s) => s.photos)
+  const counts = useReviewStore((s) => s.tabReasonCounts)
   const setReason = useReviewStore((s) => s.setReason)
   const shown = tab === 'toReview' || tab === 'rejected'
 
-  const counts = useMemo(() => {
-    const c = new Map<Reason, number>()
-    if (!shown) return c
-    for (const p of Object.values(photos)) {
-      if (p.status !== 'analyzed' || p.decision !== tab) continue
-      const reasons = new Set((p.assessment?.reasons ?? []).map((r) => (r === 'exactDuplicate' ? 'duplicate' : r)))
-      reasons.forEach((r) => c.set(r, (c.get(r) ?? 0) + 1))
-    }
-    return c
-  }, [photos, tab, shown])
-
-  const reasons = REASONS.filter((r) => (counts.get(r) ?? 0) > 0)
+  const reasons = shown ? REASONS.filter((r) => (counts[r] ?? 0) > 0) : []
   const visible = shown && reasons.length > 0
 
   return (
@@ -68,7 +55,7 @@ export function ReasonChips() {
                     />
                   )}
                   <ReasonIcon reason={r} className="size-3.5 opacity-70" />
-                  <span className="tabular font-semibold">{formatNumber(counts.get(r) ?? 0)}</span>
+                  <span className="tabular font-semibold">{formatNumber(counts[r] ?? 0)}</span>
                   {t(`reasonPlural.${r}`)}
                 </Chip>
               )

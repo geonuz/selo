@@ -5,6 +5,7 @@ import { MarkFlash } from '@/components/review/MarkFlash'
 import { useLargePreview } from '@/hooks/use-large-preview'
 import { zoomTarget } from '@/hooks/use-workspace-keyboard'
 import { cn } from '@/lib/cn'
+import type { FaceView } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { altLabel } from '@/lib/platform'
@@ -90,6 +91,10 @@ export function Loupe() {
   const inspectorOpen = usePrefsStore((s) => s.inspectorOpen)
   const toggleInspector = usePrefsStore((s) => s.toggleInspector)
   const [hoverFace, setHoverFace] = useState<number | null>(null)
+  const handleFocusFace = useCallback(
+    (face: FaceView) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 }),
+    [setZoom],
+  )
   const chrome = useIdleChrome(fullscreen)
   const index = focusSlot ? ids.indexOf(focusSlot) : -1
   const url = useLargePreview(projectId, focusId, [nextFrame, ids[index + 1], ids[index - 1], ids[index + 2]], 60)
@@ -244,7 +249,7 @@ export function Loupe() {
           photo={photo}
           previewUrl={url}
           onHoverFace={setHoverFace}
-          onFocusFace={(face) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 })}
+          onFocusFace={handleFocusFace}
         />
       )}
       <FaceAuditModal
@@ -253,7 +258,7 @@ export function Loupe() {
         onClose={() => setFaceAuditOpen(false)}
         photo={photo}
         previewUrl={url}
-        onFocusFace={(face) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 })}
+        onFocusFace={handleFocusFace}
       />
     </div>
   )

@@ -13,7 +13,8 @@ use cull_types::{
     final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, SelectionStage, UserMark,
 };
 use std::fs::Metadata;
-use std::io::{Read, Write};
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -95,10 +96,8 @@ impl Engine {
                 .xmp
                 .label_language
                 .unwrap_or_else(|| LabelLanguage::from_code(&self.language()).unwrap_or_default());
+            let mut updated_assets: Vec<PhotoAsset> = Vec::new();
             for (asset, decision, mark, assessment, _) in items.iter().filter(|i| i.0.primary.kind == FileKind::Raw) {
-                // Stars, label and flag set in Pelli are the photographer's;
-                // the others come from the decision and never replace those
-                // of another tool.
                 let use_user = opts.xmp.keep_user_marks;
                 let own_rating = use_user && mark.rating > 0;
                 let own_label = use_user && mark.label != ColorLabel::None;
@@ -112,8 +111,6 @@ impl Engine {
                     label,
                     label_source: source(own_label),
                     label_language,
-                    // Lightroom's flag follows the decision, which is the
-                    // photographer's own flag when there is one.
                     flag: match decision {
                         FinalDecision::Selected => Flag::Pick,
                         FinalDecision::Alternative | FinalDecision::ToReview => Flag::None,
@@ -128,16 +125,17 @@ impl Engine {
                         if asset.xmp_sidecar.as_deref() != Some(path.as_path()) {
                             let mut updated = asset.clone();
                             updated.xmp_sidecar = Some(path);
-                            self.replace_asset(project_id, updated)?;
+                            updated_assets.push(updated);
                         }
                     }
                     Err(e) => fail(&mut report, &asset.id, e.to_string()),
                 }
             }
+            self.replace_assets_batch(project_id, updated_assets)?;
         }
-        // Reload assets: sidecar paths may have changed.
-        let assets: Vec<PhotoAsset> = state.lock().assets.clone();
-        let find = |id: &str| assets.iter().find(|a| a.id == id).cloned();
+        // Build O(1) lookup map after XMP sidecar updates.
+        let mut asset_map: HashMap<String, PhotoAsset> =
+            state.lock().assets.iter().map(|a| (a.id.clone(), a.clone())).collect();
 
         // 2. Copy the selection.
         if opts.copy_selected.enabled {
@@ -147,17 +145,14 @@ impl Engine {
                 .as_deref()
                 .map(PathBuf::from)
                 .ok_or_else(|| EngineError::FolderNotFound("(no destination)".into()))?;
-            // A new or empty destination holds only the export: marked, so
-            // a destination inside the shoot is not analysed again. A folder
-            // that already holds photos is left as it is.
             let fresh = std::fs::read_dir(&dest).map_or(true, |mut d| d.next().is_none());
             if fresh {
                 export_folder(&dest)?;
             }
             for (asset, ..) in items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)) {
-                let asset = find(&asset.id).unwrap_or_else(|| asset.clone());
+                let asset = asset_map.get(&asset.id).unwrap_or(asset);
                 let (media, sidecar) =
-                    files_to_copy(&asset, opts.copy_selected.include_raw, opts.copy_selected.include_jpeg);
+                    files_to_copy(asset, opts.copy_selected.include_raw, opts.copy_selected.include_jpeg);
                 let sub = if opts.copy_selected.keep_structure {
                     Path::new(&asset.rel_path).parent().map(Path::to_path_buf).unwrap_or_default()
                 } else {
@@ -173,16 +168,19 @@ impl Engine {
         // 3. Move the rejects into a sub-folder next to them.
         if opts.move_rejected.enabled {
             let name = sanitize_folder_name(&opts.move_rejected.folder_name);
+            let mut moved_assets: Vec<PhotoAsset> = Vec::new();
             for (asset, ..) in items.iter().filter(|i| i.1 == FinalDecision::Rejected) {
-                let asset = find(&asset.id).unwrap_or_else(|| asset.clone());
-                match move_photo(&asset, &name) {
+                let asset = asset_map.get(&asset.id).unwrap_or(asset);
+                match move_photo(asset, &name) {
                     Ok(moved) => {
                         report.moved += 1;
-                        self.replace_asset(project_id, moved)?;
+                        asset_map.insert(moved.id.clone(), moved.clone());
+                        moved_assets.push(moved);
                     }
                     Err(e) => fail(&mut report, &asset.id, e.to_string()),
                 }
             }
+            self.replace_assets_batch(project_id, moved_assets)?;
         }
 
         // 4. File-name list for studios or Lightroom's filter ("Filename contains").
@@ -219,11 +217,8 @@ impl Engine {
             }
         }
 
-        // 7. ZIP archive of selected files (STORED method, streaming + ZIP64 support).
+        // 7. ZIP archive of selected files (STORED method, single-pass streaming + ZIP64).
         if opts.zip_selected.enabled {
-            // Reload assets in case move_rejected updated paths on disk.
-            let latest_assets: Vec<PhotoAsset> = state.lock().assets.clone();
-            let find_latest = |id: &str| latest_assets.iter().find(|a| a.id == id).cloned();
             let dest_dir = opts
                 .zip_selected
                 .destination
@@ -234,9 +229,9 @@ impl Engine {
             let files: Vec<PathBuf> = delivered
                 .iter()
                 .flat_map(|(asset, ..)| {
-                    let asset = find_latest(&asset.id).unwrap_or_else(|| asset.clone());
+                    let asset = asset_map.get(&asset.id).unwrap_or(asset);
                     let (media, _) =
-                        files_to_copy(&asset, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
+                        files_to_copy(asset, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
                     media
                 })
                 .collect();
@@ -257,13 +252,20 @@ impl Engine {
         Ok(report)
     }
 
-    /// Update an asset (new paths) in the store and the loaded state.
-    pub(crate) fn replace_asset(&self, project_id: &str, asset: PhotoAsset) -> Result<()> {
-        self.store.lock().update_asset(project_id, &asset)?;
+    /// Update a batch of assets (new paths) in one SQLite transaction and in loaded state.
+    pub(crate) fn replace_assets_batch(&self, project_id: &str, assets: Vec<PhotoAsset>) -> Result<()> {
+        if assets.is_empty() {
+            return Ok(());
+        }
+        self.store.lock().update_assets_batch(project_id, &assets)?;
         let state = self.state(project_id)?;
         let mut st = state.lock();
-        if let Some(slot) = st.assets.iter_mut().find(|a| a.id == asset.id) {
-            *slot = asset;
+        let index: HashMap<String, usize> =
+            st.assets.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
+        for asset in assets {
+            if let Some(&i) = index.get(&asset.id) {
+                st.assets[i] = asset;
+            }
         }
         Ok(())
     }
@@ -567,23 +569,8 @@ fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
     crc
 }
 
-fn file_crc32_and_size(path: &Path, buf: &mut [u8]) -> std::io::Result<(u32, u64)> {
-    let mut f = std::fs::File::open(path)?;
-    let mut crc = 0xFFFF_FFFFu32;
-    let mut total = 0u64;
-    loop {
-        let n = f.read(buf)?;
-        if n == 0 {
-            break;
-        }
-        crc = crc32_update(crc, &buf[..n]);
-        total += n as u64;
-    }
-    Ok((!crc, total))
-}
-
 /// Write a standard ZIP (with automatic ZIP64 extension above 4 GB) using STORED entries
-/// and streaming I/O so large RAW shoots use constant memory.
+/// and single-pass streaming I/O (reads each source file once — halves NAS traffic).
 fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| EngineError::io(parent, e))?;
@@ -601,7 +588,8 @@ fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
         let mut offset: u64 = 0;
 
         for src in files {
-            let (crc, size) = file_crc32_and_size(src, &mut buf)?;
+            let mut src_file = std::fs::File::open(src)?;
+            let expected_size = src_file.metadata()?.len();
             let base = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into());
             let mut entry_name = base.clone();
             let mut dup = 1u32;
@@ -613,45 +601,61 @@ fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             }
             let name_bytes = entry_name.into_bytes();
             let name_len = u16::try_from(name_bytes.len()).map_err(|_| std::io::Error::other("file name too long"))?;
-            let need_z64_local = size >= ZIP32_LIMIT;
+            let need_z64_local = expected_size >= ZIP32_LIMIT;
             let local_extra_len: u16 = if need_z64_local { 20 } else { 0 };
-            let local_size_field: u32 = if need_z64_local { 0xFFFF_FFFF } else { size as u32 };
             let ver_needed: u16 = if need_z64_local { 45 } else { 20 };
 
-            // Local file header (30 bytes + name + optional ZIP64 extra)
+            // Local file header with placeholder CRC/size, patched after streaming.
             out.write_all(&0x0403_4B50u32.to_le_bytes())?;
             out.write_all(&ver_needed.to_le_bytes())?;
             out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 filename flag
             out.write_all(&0u16.to_le_bytes())?; // STORED
             out.write_all(&0u16.to_le_bytes())?; // mod time
             out.write_all(&0u16.to_le_bytes())?; // mod date
-            out.write_all(&crc.to_le_bytes())?;
-            out.write_all(&local_size_field.to_le_bytes())?;
-            out.write_all(&local_size_field.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?; // placeholder CRC-32
+            out.write_all(&0u32.to_le_bytes())?; // placeholder compressed size
+            out.write_all(&0u32.to_le_bytes())?; // placeholder uncompressed size
             out.write_all(&name_len.to_le_bytes())?;
             out.write_all(&local_extra_len.to_le_bytes())?;
             out.write_all(&name_bytes)?;
             if need_z64_local {
                 out.write_all(&0x0001u16.to_le_bytes())?; // ZIP64 extra tag
                 out.write_all(&16u16.to_le_bytes())?; // data size
-                out.write_all(&size.to_le_bytes())?;
-                out.write_all(&size.to_le_bytes())?;
+                out.write_all(&0u64.to_le_bytes())?; // placeholder uncompressed size
+                out.write_all(&0u64.to_le_bytes())?; // placeholder compressed size
             }
 
-            // Stream file contents in 256 KB chunks.
-            let mut src_file = std::fs::File::open(src)?;
-            let mut written = 0u64;
+            // Stream file contents once while computing CRC-32 and exact byte count.
+            let mut crc_acc = 0xFFFF_FFFFu32;
+            let mut size = 0u64;
             loop {
                 let n = src_file.read(&mut buf)?;
                 if n == 0 {
                     break;
                 }
+                crc_acc = crc32_update(crc_acc, &buf[..n]);
                 out.write_all(&buf[..n])?;
-                written += n as u64;
+                size += n as u64;
             }
-            if written != size {
-                return Err(std::io::Error::other("source file changed while creating ZIP"));
+            let crc = !crc_acc;
+            if !need_z64_local && size >= ZIP32_LIMIT {
+                return Err(std::io::Error::other("source file grew past 4 GiB while creating ZIP"));
             }
+            let local_size_field: u32 = if need_z64_local { 0xFFFF_FFFF } else { size as u32 };
+
+            // Patch CRC-32 and sizes in the local header without re-reading the source file.
+            out.flush()?;
+            let file = out.get_mut();
+            file.seek(SeekFrom::Start(offset + 14))?;
+            file.write_all(&crc.to_le_bytes())?;
+            file.write_all(&local_size_field.to_le_bytes())?;
+            file.write_all(&local_size_field.to_le_bytes())?;
+            if need_z64_local {
+                file.seek(SeekFrom::Start(offset + 30 + name_bytes.len() as u64 + 4))?;
+                file.write_all(&size.to_le_bytes())?;
+                file.write_all(&size.to_le_bytes())?;
+            }
+            file.seek(SeekFrom::End(0))?;
 
             central.push((name_bytes.clone(), crc, size, offset));
             offset += 30 + name_bytes.len() as u64 + local_extra_len as u64 + size;

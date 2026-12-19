@@ -49,12 +49,12 @@ pub mod upload;
 mod uploader;
 pub mod view;
 
-use crate::pipeline::{AnalysisJob, OwnedFacts};
-use crate::store::{AnalysisRow, ProjectRow, Store};
+use crate::pipeline::AnalysisJob;
+use crate::store::{AnalysisRow, CachedSummary, ProjectRow, Store};
 use crate::view::*;
-use cull_types::{final_decision, Assessment, CullSettings, FileKind, PhotoAsset, Scene, SimilarGroup, UserMark};
-use parking_lot::{Mutex, RwLock};
-use std::collections::HashMap;
+use cull_types::{final_decision, Assessment, CullSettings, ExifInfo, FileKind, PhotoAsset, Scene, SimilarGroup, UserMark};
+use parking_lot::{Condvar, Mutex, RwLock};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -322,26 +322,61 @@ pub(crate) struct ProjectState {
 }
 
 impl ProjectState {
-    fn facts(&self) -> Vec<OwnedFacts> {
-        self.assets
+    /// Re-run setup grouping, visual/time scenes and 4-tier quota-aware decisions
+    /// directly borrowing cached measures (zero embedding clones).
+    pub(crate) fn decide(&mut self, settings: &CullSettings, target_count: Option<u32>) {
+        let default_exif = ExifInfo::default();
+        let facts: Vec<cull_analysis::PhotoFacts<'_>> = self
+            .assets
             .iter()
             .filter_map(|a| {
                 let row = self.analyses.get(&a.id)?;
-                OwnedFacts::from_row(row)
+                let metrics = row.metrics.as_ref()?;
+                Some(cull_analysis::PhotoFacts {
+                    id: &row.photo_id,
+                    exif: row.exif.as_ref().unwrap_or(&default_exif),
+                    metrics,
+                    faces: &row.faces,
+                    embedding: row.embedding.as_deref(),
+                    embedding_space: if cull_ml::is_maximum_models_id(&row.models) {
+                        cull_analysis::EmbeddingSpace::DinoV2
+                    } else {
+                        cull_analysis::EmbeddingSpace::ClipB32
+                    },
+                    aesthetic: row.aesthetic,
+                    subject: row.subject.as_ref(),
+                })
             })
-            .collect()
+            .collect();
+        let groups = cull_analysis::group_setups(&facts, settings);
+        let scenes = cull_analysis::split_scenes_visual(&facts, settings);
+        let assessments = cull_analysis::assess_with_target(&facts, &groups, &scenes, settings, target_count);
+        let ids: Vec<String> = facts.iter().map(|f| f.id.to_string()).collect();
+        drop(facts);
+        self.groups = groups;
+        self.scenes = scenes;
+        self.assessments = ids.into_iter().zip(assessments).collect();
+        self.scene_of = self.scenes.iter().flat_map(|s| s.photo_ids.iter().map(move |id| (id.clone(), s.id))).collect();
     }
 
-    /// Re-run setup grouping, visual/time scenes and 4-tier quota-aware decisions
-    /// on the cached measures.
-    pub(crate) fn decide(&mut self, settings: &CullSettings, target_count: Option<u32>) {
-        let owned = self.facts();
-        let facts: Vec<_> = owned.iter().map(OwnedFacts::as_facts).collect();
-        self.groups = cull_analysis::group_setups(&facts, settings);
-        self.scenes = cull_analysis::split_scenes_visual(&facts, settings);
-        let assessments = cull_analysis::assess_with_target(&facts, &self.groups, &self.scenes, settings, target_count);
-        self.assessments = owned.iter().map(|f| f.id.clone()).zip(assessments).collect();
-        self.scene_of = self.scenes.iter().flat_map(|s| s.photo_ids.iter().map(move |id| (id.clone(), s.id))).collect();
+    pub(crate) fn cached_summary(&self) -> CachedSummary {
+        let cover_thumb_path = self
+            .assets
+            .iter()
+            .filter(|a| self.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Keep))
+            .chain(self.assets.iter().filter(|a| {
+                self.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Alternate)
+            }))
+            .chain(self.assets.iter())
+            .find_map(|a| self.analyses.get(&a.id).and_then(|r| r.thumb_path.clone()))
+            .filter(|p| p.exists());
+        CachedSummary {
+            photo_count: self.assets.len() as u32,
+            analyzed_count: self.analyzed_count(),
+            raw_count: self.assets.iter().filter(|a| a.primary.kind == FileKind::Raw).count() as u32,
+            cover_thumb_path,
+            counts: self.counts(),
+        }
     }
 
     pub(crate) fn analyzed_count(&self) -> u32 {
@@ -407,12 +442,17 @@ impl Drop for Counted<'_> {
     }
 }
 
+const MAX_CACHED_STATES: usize = 2;
+
 pub struct Engine {
     pub(crate) config: EngineConfig,
     pub(crate) store: Mutex<Store>,
     pub(crate) models: RwLock<Option<Arc<cull_ml::ModelSet>>>,
     models_error: RwLock<Option<String>>,
+    models_ready: (Mutex<bool>, Condvar),
     pub(crate) states: Mutex<HashMap<String, Arc<Mutex<ProjectState>>>>,
+    state_lru: Mutex<VecDeque<String>>,
+    cache_bytes: Mutex<Option<u64>>,
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub(crate) settings: RwLock<settings::AppSettings>,
     pub(crate) secrets: Option<Arc<dyn account::SecretStore>>,
@@ -430,7 +470,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn open(config: EngineConfig) -> Result<Arc<Engine>> {
+    fn open_base(config: EngineConfig, ready: bool) -> Result<Arc<Engine>> {
         std::fs::create_dir_all(&config.cache_dir).map_err(|e| EngineError::io(&config.cache_dir, e))?;
         let store = Store::open(&config.data_dir.join("library.sqlite"))?;
         let settings = settings::AppSettings::load(&store, &config.cache_dir);
@@ -438,7 +478,7 @@ impl Engine {
         let pack = modelpack::PackManager::new(
             config.pack_dir.clone().unwrap_or_else(|| config.data_dir.join("models").join("maximum")),
         );
-        let engine = Arc::new(Engine {
+        Ok(Arc::new(Engine {
             secrets,
             pack,
             api_url: RwLock::new(pelli::api_url()),
@@ -449,15 +489,57 @@ impl Engine {
             store: Mutex::new(store),
             models: RwLock::new(None),
             models_error: RwLock::new(None),
+            models_ready: (Mutex::new(ready), Condvar::new()),
             states: Mutex::new(HashMap::new()),
+            state_lru: Mutex::new(VecDeque::new()),
+            cache_bytes: Mutex::new(None),
             running: Mutex::new(HashMap::new()),
             uploads: Mutex::new(HashMap::new()),
             exports: AtomicUsize::new(0),
             settings: RwLock::new(settings),
-        });
+        }))
+    }
+
+    pub fn open(config: EngineConfig) -> Result<Arc<Engine>> {
+        let engine = Self::open_base(config, true)?;
         engine.reload_models();
         engine.init_model_pack();
         Ok(engine)
+    }
+
+    /// Opens the engine immediately and loads ONNX models on a background thread
+    /// so the desktop window appears without waiting for DirectML / SHA-256 init.
+    pub fn open_deferred(config: EngineConfig) -> Result<Arc<Engine>> {
+        let engine = Self::open_base(config, false)?;
+        let bg = engine.clone();
+        let spawned = std::thread::Builder::new().name("models-load".into()).spawn(move || {
+            bg.reload_models();
+            bg.init_model_pack();
+            let (lock, cvar) = &bg.models_ready;
+            *lock.lock() = true;
+            cvar.notify_all();
+        });
+        if let Err(e) = spawned {
+            log::warn!("cannot spawn background model loader ({e}); loading synchronously");
+            engine.reload_models();
+            engine.init_model_pack();
+            let (lock, cvar) = &engine.models_ready;
+            *lock.lock() = true;
+            cvar.notify_all();
+        }
+        Ok(engine)
+    }
+
+    pub(crate) fn ensure_models_loaded(&self) {
+        let (lock, cvar) = &self.models_ready;
+        let mut ready = lock.lock();
+        while !*ready {
+            cvar.wait(&mut ready);
+        }
+    }
+
+    pub(crate) fn invalidate_cache_size(&self) {
+        *self.cache_bytes.lock() = None;
     }
 
     /// selo runs 100% locally with no background telemetry or remote licence check.
@@ -522,12 +604,13 @@ impl Engine {
     }
 
     pub fn models(&self) -> Option<Arc<cull_ml::ModelSet>> {
+        self.ensure_models_loaded();
         self.models.read().clone()
     }
 
-    /// `(capabilities, load error)`.
+    /// `(capabilities, load error)` (non-blocking while background startup loads).
     pub fn models_status(&self) -> (cull_ml::Capabilities, Option<String>) {
-        let caps = self.models().map(|m| m.capabilities()).unwrap_or_default();
+        let caps = self.models.read().as_ref().map(|m| m.capabilities()).unwrap_or_default();
         (caps, self.models_error.read().clone())
     }
 
@@ -598,6 +681,7 @@ impl Engine {
                 reviewer_a: existing.as_ref().map(|e| e.reviewer_a.clone()).unwrap_or_default(),
                 reviewer_b: existing.as_ref().map(|e| e.reviewer_b.clone()).unwrap_or_default(),
                 scene_labels: existing.as_ref().map(|e| e.scene_labels.clone()).unwrap_or_default(),
+                summary: None,
                 settings: existing.map(|e| e.settings).unwrap_or_else(|| defaults.clone()),
             };
             store.upsert_project(&row)?;
@@ -605,6 +689,7 @@ impl Engine {
             row
         };
         self.states.lock().remove(&id);
+        self.state_lru.lock().retain(|k| k != &id);
         let state = self.state(&id)?;
         // A project that never got a photo analysed is still a new one: it
         // follows the current defaults (they may have changed since).
@@ -621,10 +706,12 @@ impl Engine {
         self.cancel_analysis(project_id);
         self.store.lock().delete_project(project_id)?;
         self.states.lock().remove(project_id);
+        self.state_lru.lock().retain(|k| k != project_id);
         let dir = self.project_cache_dir(project_id);
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| EngineError::io(&dir, e))?;
         }
+        self.invalidate_cache_size();
         Ok(())
     }
 
@@ -632,10 +719,28 @@ impl Engine {
         self.store.lock().project(project_id)?.ok_or_else(|| EngineError::ProjectNotFound(project_id.to_string()))
     }
 
-    /// Loaded state of a project (built from the database on first access).
+    fn touch_state_lru(&self, project_id: &str) {
+        let mut lru = self.state_lru.lock();
+        lru.retain(|k| k != project_id);
+        lru.push_back(project_id.to_string());
+        let running = self.running.lock();
+        let mut states = self.states.lock();
+        while lru.len() > MAX_CACHED_STATES {
+            let Some(pos) = lru.iter().position(|id| id != project_id && !running.contains_key(id)) else {
+                break;
+            };
+            if let Some(evicted) = lru.remove(pos) {
+                states.remove(&evicted);
+            }
+        }
+    }
+
+    /// Loaded state of a project (built from the database on first access, bounded by LRU).
     pub(crate) fn state(&self, project_id: &str) -> Result<Arc<Mutex<ProjectState>>> {
-        if let Some(s) = self.states.lock().get(project_id) {
-            return Ok(s.clone());
+        let existing = self.states.lock().get(project_id).cloned();
+        if let Some(s) = existing {
+            self.touch_state_lru(project_id);
+            return Ok(s);
         }
         let row = self.project_row(project_id)?;
         let (assets, analyses, marks) = {
@@ -649,36 +754,28 @@ impl Engine {
             ..Default::default()
         };
         state.decide(&row.settings, row.target_count);
+        let cached = state.cached_summary();
+        let _ = self.store.lock().save_project_summary(project_id, Some(&cached));
         let state = Arc::new(Mutex::new(state));
         self.states.lock().insert(project_id.to_string(), state.clone());
+        self.touch_state_lru(project_id);
         Ok(state)
     }
 
-    fn summary(&self, p: &ProjectRow) -> Result<ProjectSummary> {
-        let state = self.state(&p.id)?;
-        let st = state.lock();
-        let cover = st
-            .assets
-            .iter()
-            .filter(|a| st.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Keep))
-            .chain(st.assets.iter().filter(|a| {
-                st.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Alternate)
-            }))
-            .chain(st.assets.iter())
-            .find_map(|a| st.analyses.get(&a.id).and_then(|r| r.thumb_path.clone()))
-            .filter(|p| p.exists());
-        Ok(ProjectSummary {
+    fn summary_from_cached(&self, p: &ProjectRow, c: &CachedSummary) -> ProjectSummary {
+        let cover = c.cover_thumb_path.as_ref().filter(|path| path.exists());
+        ProjectSummary {
             id: p.id.clone(),
             name: p.name.clone(),
             root_path: p.root_path.to_string_lossy().into_owned(),
-            photo_count: st.assets.len() as u32,
-            analyzed_count: st.analyzed_count(),
-            raw_count: st.assets.iter().filter(|a| a.primary.kind == FileKind::Raw).count() as u32,
+            photo_count: c.photo_count,
+            analyzed_count: c.analyzed_count,
+            raw_count: c.raw_count,
             created_at: p.created_at,
             last_opened_at: p.last_opened_at,
             analyzed_at: p.analyzed_at,
-            cover_thumb_url: cover.map(|c| self.url_for(&c)),
-            counts: st.counts(),
+            cover_thumb_url: cover.map(|path| self.url_for(path)),
+            counts: c.counts,
             settings: p.settings.clone(),
             precision: p.precision,
             target_count: p.target_count,
@@ -687,7 +784,24 @@ impl Engine {
             reviewer_a: p.reviewer_a.clone(),
             reviewer_b: p.reviewer_b.clone(),
             scene_labels: p.scene_labels.clone(),
-        })
+        }
+    }
+
+    fn summary(&self, p: &ProjectRow) -> Result<ProjectSummary> {
+        let existing = self.states.lock().get(&p.id).cloned();
+        if let Some(state) = existing {
+            let cached = state.lock().cached_summary();
+            let _ = self.store.lock().save_project_summary(&p.id, Some(&cached));
+            return Ok(self.summary_from_cached(p, &cached));
+        }
+        if let Some(cached) = &p.summary {
+            return Ok(self.summary_from_cached(p, cached));
+        }
+        // One-time backfill for legacy projects without `summary_json`.
+        let state = self.state(&p.id)?;
+        let cached = state.lock().cached_summary();
+        let _ = self.store.lock().save_project_summary(&p.id, Some(&cached));
+        Ok(self.summary_from_cached(p, &cached))
     }
 
     /// Update project-level goal metadata (target quota, reserve count, event preset,
@@ -826,27 +940,33 @@ impl Engine {
     pub fn set_marks(&self, project_id: &str, photo_ids: &[String], patch: MarkPatch) -> Result<Vec<PhotoView>> {
         let state = self.state(project_id)?;
         let mut st = state.lock();
-        let mut staged: HashMap<&str, UserMark> = HashMap::with_capacity(photo_ids.len());
-        let mut changed = Vec::with_capacity(photo_ids.len());
-        for id in photo_ids {
-            if !st.assets.iter().any(|a| &a.id == id) {
-                return Err(EngineError::PhotoNotFound(id.clone()));
+        let (changed, positions) = {
+            let index: HashMap<&str, usize> =
+                st.assets.iter().enumerate().map(|(i, a)| (a.id.as_str(), i)).collect();
+            let mut staged: HashMap<&str, UserMark> = HashMap::with_capacity(photo_ids.len());
+            let mut changed = Vec::with_capacity(photo_ids.len());
+            let mut positions = Vec::with_capacity(photo_ids.len());
+            for id in photo_ids {
+                let Some(&pos) = index.get(id.as_str()) else {
+                    return Err(EngineError::PhotoNotFound(id.clone()));
+                };
+                let mark = staged
+                    .entry(id.as_str())
+                    .or_insert_with(|| st.marks.get(id).cloned().unwrap_or_default());
+                patch.apply(mark);
+                changed.push((id.clone(), mark.clone()));
+                positions.push(pos);
             }
-            let mark = staged
-                .entry(id.as_str())
-                .or_insert_with(|| st.marks.get(id).cloned().unwrap_or_default());
-            patch.apply(mark);
-            changed.push((id.clone(), mark.clone()));
-        }
+            (changed, positions)
+        };
         self.store.lock().save_marks(project_id, &changed, now_ms())?;
         for (id, mark) in &changed {
             st.marks.insert(id.clone(), mark.clone());
         }
-        let views = changed
-            .iter()
-            .filter_map(|(id, _)| st.assets.iter().find(|a| &a.id == id))
-            .map(|a| self.photo_view(&st, a))
-            .collect();
+        let cached = st.cached_summary();
+        let views = positions.into_iter().map(|i| self.photo_view(&st, &st.assets[i])).collect();
+        drop(st);
+        let _ = self.store.lock().save_project_summary(project_id, Some(&cached));
         Ok(views)
     }
 
@@ -976,6 +1096,7 @@ impl Engine {
             }
         };
         pipeline::write_atomic(&cached, &bytes)?;
+        self.invalidate_cache_size();
         Ok(cached)
     }
 
@@ -1031,6 +1152,9 @@ impl Engine {
     // -- cache -------------------------------------------------------------
 
     pub fn cache_size(&self) -> u64 {
+        if let Some(cached) = *self.cache_bytes.lock() {
+            return cached;
+        }
         fn walk(p: &Path) -> u64 {
             let Ok(rd) = std::fs::read_dir(p) else { return 0 };
             rd.flatten()
@@ -1041,7 +1165,9 @@ impl Engine {
                 })
                 .sum()
         }
-        walk(&self.config.cache_dir)
+        let total = walk(&self.config.cache_dir);
+        *self.cache_bytes.lock() = Some(total);
+        total
     }
 
     /// Delete every cached preview. Analyses are kept; thumbnails are
@@ -1062,12 +1188,12 @@ impl Engine {
             }
         }
         self.store.lock().clear_thumb_paths()?;
-        // Thumbnails are gone: forget their paths so the UI shows placeholders.
         for state in self.states.lock().values() {
             for row in state.lock().analyses.values_mut() {
                 row.thumb_path = None;
             }
         }
+        self.invalidate_cache_size();
         Ok(())
     }
 }

@@ -60,8 +60,9 @@ export const PhotoCard = memo(function PhotoCard({
   const jointMode = useReviewStore((s) => s.jointMode)
   const project = useReviewStore((s) => s.project)
   const analyzingThis = useAnalysisStore((s) => s.running && s.projectId === project?.id)
-  // Place in the burst, in the grid's order (not its rank: the best is `photoIds[0]`).
-  const position = useReviewStore((s) => framePosition(group, shownId, s.filters.sort, s.search.hits, s))
+  // Only compute burst position when actually rendered (walking, expanded, or duplicates tab).
+  const needPosition = walking || expanded || inDuplicates
+  const position = useReviewStore((s) => (needPosition ? framePosition(group, shownId, s.filters.sort, s.search.hits, s) : -1))
 
   if (!photo) return null
   const pending = photo.status !== 'analyzed'
@@ -171,8 +172,8 @@ export const PhotoCard = memo(function PhotoCard({
               {hasVotes && reviewers && (
                 <div
                   className={cn(
-                    'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
-                    mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
+                    'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md',
+                    mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/80 text-white',
                   )}
                 >
                   {photo.mark.voteA !== 'none' && (

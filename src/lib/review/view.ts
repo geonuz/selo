@@ -220,8 +220,8 @@ export function stackCover(group: SimilarGroup, photos: ReviewData['photos'], pa
   )
 }
 
-export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits): string[] {
-  const ids = [...data.dateOrder]
+export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits, subset?: readonly string[]): string[] {
+  const ids = [...(subset ?? data.dateOrder)]
   const { photos } = data
   if (sort === 'date') return ids
   if (sort === 'relevance' && hits) return ids.sort((a, b) => (hits[b] ?? 0) - (hits[a] ?? 0))
@@ -238,21 +238,29 @@ export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits): stri
  *   while each card retains its similar-group badge to open side-by-side compare.
  */
 export function computeVisible(data: ReviewData, filters: ViewFilters, hits: SearchHits): string[] {
-  const sorted = sortIds(data, effectiveSort(filters.sort, hits), hits)
+  if (filters.tab === 'duplicates') return computeGroupRows(data, filters, hits).flatMap((row) => row.ids)
+
   const passes = (id: string) => {
     const p = data.photos[id]
     return p !== undefined && inTab(p, filters.tab) && inScope(p, filters, hits)
   }
-  if (filters.tab === 'duplicates') return computeGroupRows(data, filters, hits).flatMap((row) => row.ids)
+
+  // Filter first so small tabs (e.g. 50 selected photos) only sort 50 items instead of 5,000.
+  const matching: string[] = []
+  for (const id of data.dateOrder) {
+    if (passes(id)) matching.push(id)
+  }
+  const sorted = sortIds(data, effectiveSort(filters.sort, hits), hits, matching)
 
   const shouldStack = filters.tab === 'all' && filters.stackGroups
+  if (!shouldStack) return sorted
+
   const out: string[] = []
   const emitted = new Set<number>()
   for (const id of sorted) {
-    if (!passes(id)) continue
     const gid = groupIdOf(data.photos[id])
     const group = gid === null ? undefined : data.groups[gid]
-    if (!shouldStack || !group) {
+    if (!group) {
       out.push(id)
       continue
     }
@@ -295,7 +303,7 @@ export type TabCounts = Record<FilterTab, number>
 
 export function computeTabCounts(data: ReviewData, filters: ViewFilters, hits: SearchHits): TabCounts {
   const counts: TabCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
-  const groups = new Set<number>()
+  const groupSizes = new Map<number, number>()
   for (const id of data.dateOrder) {
     const p = data.photos[id]
     if (!p || !inScope(p, filters, hits)) continue
@@ -303,10 +311,88 @@ export function computeTabCounts(data: ReviewData, filters: ViewFilters, hits: S
     if (p.status !== 'analyzed') continue
     counts[p.decision] += 1
     const gid = groupIdOf(p)
-    if (gid !== null) groups.add(gid)
+    if (gid !== null) groupSizes.set(gid, (groupSizes.get(gid) ?? 0) + 1)
   }
-  counts.duplicates = groups.size
+  let dupGroups = 0
+  for (const n of groupSizes.values()) if (n > 1) dupGroups += 1
+  counts.duplicates = dupGroups
   return counts
+}
+
+/**
+ * Single-pass derivation of tab counts, stage counts, joint consensus counts,
+ * and active-tab reason chips without allocating `Object.values(photos)`.
+ */
+export function computeAllCounts(
+  data: ReviewData,
+  filters: ViewFilters,
+  hits: SearchHits,
+): {
+  tabCounts: TabCounts
+  stageCounts: StageCounts
+  consensusCounts: ConsensusCounts
+  tabReasonCounts: Partial<Record<Reason, number>>
+} {
+  const tabCounts: TabCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
+  const stageCounts: StageCounts = { selected: 0, shortlist: 0, final: 0, noted: 0 }
+  const consensusCounts: ConsensusCounts = { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 }
+  const tabReasonCounts: Partial<Record<Reason, number>> = {}
+  const groupSizes = new Map<number, number>()
+  const wantReasons = filters.tab === 'toReview' || filters.tab === 'rejected'
+
+  for (const id of data.dateOrder) {
+    const p = data.photos[id]
+    if (!p) continue
+
+    if (p.mark.retouchNote.trim().length > 0) stageCounts.noted += 1
+    if (p.status === 'analyzed') {
+      if (p.decision === 'selected') {
+        stageCounts.selected += 1
+        stageCounts.final += 1
+      } else if (p.decision === 'alternative') {
+        stageCounts.shortlist += 1
+      }
+      if (wantReasons && p.decision === filters.tab) {
+        const reasons = p.assessment?.reasons
+        if (reasons && reasons.length > 0) {
+          let sawDup = false
+          for (const r of reasons) {
+            const key = r === 'exactDuplicate' ? 'duplicate' : r
+            if (key === 'duplicate') {
+              if (sawDup) continue
+              sawDup = true
+            }
+            tabReasonCounts[key] = (tabReasonCounts[key] ?? 0) + 1
+          }
+        }
+      }
+    }
+
+    const { voteA, voteB } = p.mark
+    if (voteA !== 'none') consensusCounts.votedA += 1
+    if (voteB !== 'none') consensusCounts.votedB += 1
+    if (voteA === 'veto' || voteB === 'veto') {
+      consensusCounts.vetoed += 1
+    } else if (voteA === 'pick' && voteB === 'pick') {
+      consensusCounts.bothPick += 1
+      if (p.mark.flag !== 'reject' && p.decision !== 'selected') consensusCounts.promotableMutual += 1
+    } else if (voteA === 'pick' || voteB === 'pick') {
+      consensusCounts.onePick += 1
+    }
+
+    if (!inScope(p, filters, hits)) continue
+    tabCounts.all += 1
+    if (p.status !== 'analyzed') continue
+    tabCounts[p.decision] += 1
+    const gid = groupIdOf(p)
+    if (gid !== null) groupSizes.set(gid, (groupSizes.get(gid) ?? 0) + 1)
+  }
+
+  let dupGroups = 0
+  for (const n of groupSizes.values()) if (n > 1) dupGroups += 1
+  tabCounts.duplicates = dupGroups
+
+  return { tabCounts, stageCounts, consensusCounts, tabReasonCounts }
 }
 
 export function computeReasonCounts(photos: Iterable<PhotoView>): Partial<Record<Reason, number>> {

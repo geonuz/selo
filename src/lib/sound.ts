@@ -58,8 +58,9 @@ function context(): AudioContext | null {
 export function unlockAudioOnFirstGesture(): void {
   if (typeof window === 'undefined') return
   const unlock = () => {
+    if (!usePrefsStore.getState().sounds) return
     const c = context()
-    if (c && c.state === 'suspended') void c.resume()
+    if (c && c.state === 'suspended') void c.resume().catch(() => {})
     window.removeEventListener('pointerdown', unlock)
     window.removeEventListener('keydown', unlock)
   }
@@ -283,7 +284,7 @@ export function playSound(name: SoundName): void {
   if (!usePrefsStore.getState().sounds) return
   const c = context()
   if (!c || !master) return
-  if (c.state === 'suspended') void c.resume()
+  if (c.state === 'suspended') void c.resume().catch(() => {})
   if (name === 'keep' || name === 'reject') {
     tap(c, TAPS[name])
     return
@@ -299,10 +300,15 @@ export function playSound(name: SoundName): void {
     if (pendingStartup) return
     pendingStartup = true
     const asked = performance.now()
-    void c.resume().then(() => {
-      pendingStartup = false
-      if (c.state === 'running' && master && performance.now() - asked < 400) startup(c, master)
-    })
+    void c
+      .resume()
+      .then(() => {
+        if (c.state === 'running' && master && performance.now() - asked < 400) startup(c, master)
+      })
+      .catch(() => {})
+      .finally(() => {
+        pendingStartup = false
+      })
     return
   }
   const { freqs, step, length, volume } = NOTES[name]

@@ -226,6 +226,10 @@ export function ZoomableImage({
     }
   const highlighted = highlight !== null && highlight !== undefined ? faces[highlight] : undefined
   const hbox = highlighted ? box(highlighted.bbox) : null
+  const photoIdentity = fallbackSrc ?? src ?? ''
+  const prevIdentityRef = useRef(photoIdentity)
+  const photoSwitched = prevIdentityRef.current !== photoIdentity
+  if (photoSwitched) prevIdentityRef.current = photoIdentity
 
   return (
     <div
@@ -252,7 +256,7 @@ export function ZoomableImage({
             width: iw,
             height: ih,
             transform: `translate3d(${view.tx}px, ${view.ty}px, 0) scale(${view.scale})`,
-            transition: dragging || wheeling ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: dragging || wheeling || photoSwitched ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
             willChange: dragging || wheeling ? 'transform' : undefined,
           }}
         />

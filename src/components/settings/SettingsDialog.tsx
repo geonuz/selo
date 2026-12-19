@@ -90,7 +90,12 @@ function GeneralPanel() {
   const settings = useAppStore((s) => s.settings)
   const update = useAppStore((s) => s.updateSettings)
   const info = useAppStore((s) => s.appInfo)
-  const prefs = usePrefsStore()
+  const sounds = usePrefsStore((s) => s.sounds)
+  const setSounds = usePrefsStore((s) => s.setSounds)
+  const autoAdvance = usePrefsStore((s) => s.autoAdvance)
+  const setAutoAdvance = usePrefsStore((s) => s.setAutoAdvance)
+  const includeSubfolders = usePrefsStore((s) => s.includeSubfolders)
+  const setIncludeSubfolders = usePrefsStore((s) => s.setIncludeSubfolders)
   if (!settings) return null
   // Memory is sold in binary gigabytes: 16 GiB reads "16 Go".
   const machine = info?.memoryBytes
@@ -120,17 +125,17 @@ function GeneralPanel() {
       </Row>
       <Row label={t('settings.general.sounds')} hint={t('settings.general.soundsHint')}>
         <div className="flex items-center gap-3">
-          <Button size="sm" variant="light" radius="lg" startContent={<Volume2 className="size-4" />} onPress={() => playSound('analysisDone')} isDisabled={!prefs.sounds}>
+          <Button size="sm" variant="light" radius="lg" startContent={<Volume2 className="size-4" />} onPress={() => playSound('analysisDone')} isDisabled={!sounds}>
             {t('settings.general.soundsTry')}
           </Button>
-          <Toggle isSelected={prefs.sounds} onValueChange={prefs.setSounds} aria-label={t('settings.general.sounds')} />
+          <Toggle isSelected={sounds} onValueChange={setSounds} aria-label={t('settings.general.sounds')} />
         </div>
       </Row>
       <Row label={t('settings.appearance.autoAdvance')} hint={t('settings.appearance.autoAdvanceHint')}>
-        <Toggle isSelected={prefs.autoAdvance} onValueChange={prefs.setAutoAdvance} aria-label={t('settings.appearance.autoAdvance')} />
+        <Toggle isSelected={autoAdvance} onValueChange={setAutoAdvance} aria-label={t('settings.appearance.autoAdvance')} />
       </Row>
       <Row label={t('home.includeSubfolders')} hint={t('settings.general.subfoldersHint')}>
-        <Toggle isSelected={prefs.includeSubfolders} onValueChange={prefs.setIncludeSubfolders} aria-label={t('home.includeSubfolders')} />
+        <Toggle isSelected={includeSubfolders} onValueChange={setIncludeSubfolders} aria-label={t('home.includeSubfolders')} />
       </Row>
     </div>
   )

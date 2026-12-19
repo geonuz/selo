@@ -150,7 +150,6 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// A model file read from disk and verified.
 pub(crate) struct VerifiedModel {
     pub entry: &'static ModelEntry,
-    pub path: PathBuf,
     pub bytes: Vec<u8>,
 }
 
@@ -240,7 +239,7 @@ pub(crate) fn load_verified(dir: &Path, id: &str) -> Result<Option<VerifiedModel
         cache.insert(entry.file.clone(), CacheEntry { size: entry.size, mtime_ns: mtime, sha256: actual });
         write_cache(dir, &cache);
     }
-    Ok(Some(VerifiedModel { entry, path, bytes }))
+    Ok(Some(VerifiedModel { entry, bytes }))
 }
 
 #[cfg(test)]

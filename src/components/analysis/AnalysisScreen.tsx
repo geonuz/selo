@@ -107,7 +107,9 @@ function Sparks({ radius }: { radius: number }) {
  * sits in the orb. When it's over, the orb swells, the ring closes and
  * the percentage turns into a check.
  */
-function OrbProgress({ value, done, orb }: { value: number; done: boolean; orb: number }) {
+function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
+  const progress = useAnalysisStore((s) => s.progress)
+  const value = done ? 1 : overall(progress)
   const side = orb + 64
   const stroke = 3
   const r = side / 2 - 8
@@ -219,6 +221,25 @@ function useFlights(done: boolean) {
   const stage = useRef<HTMLDivElement>(null)
   const source = useRef<HTMLDivElement>(null)
   const targets = useRef<Record<FinalDecision, HTMLDivElement | null>>({ selected: null, alternative: null, toReview: null, rejected: null })
+  const activeFlightsRef = useRef(0)
+  const rectsRef = useRef<{
+    box: DOMRect | null
+    from: DOMRect | null
+    targets: Record<FinalDecision, DOMRect | null>
+  }>({ box: null, from: null, targets: { selected: null, alternative: null, toReview: null, rejected: null } })
+
+  const measureRects = useCallback(() => {
+    rectsRef.current = {
+      box: stage.current?.getBoundingClientRect() ?? null,
+      from: source.current?.getBoundingClientRect() ?? null,
+      targets: {
+        selected: targets.current.selected?.getBoundingClientRect() ?? null,
+        alternative: targets.current.alternative?.getBoundingClientRect() ?? null,
+        toReview: targets.current.toReview?.getBoundingClientRect() ?? null,
+        rejected: targets.current.rejected?.getBoundingClientRect() ?? null,
+      },
+    }
+  }, [])
 
   const land = useCallback((p: RecentPhoto) => {
     setPiles((s) => ({ ...s, [p.decision]: [...s[p.decision].filter((x) => x.id !== p.id), p].slice(-PILE_DEPTH) }))
@@ -233,11 +254,18 @@ function useFlights(done: boolean) {
 
   const landed = useCallback(
     (flight: Flight) => {
+      activeFlightsRef.current = Math.max(0, activeFlightsRef.current - 1)
       setFlights((f) => f.filter((x) => x.key !== flight.key))
       land(flight.photo)
     },
     [land],
   )
+
+  useEffect(() => {
+    measureRects()
+    window.addEventListener('resize', measureRects)
+    return () => window.removeEventListener('resize', measureRects)
+  }, [measureRects])
 
   useEffect(() => {
     for (const p of recent) {
@@ -266,24 +294,23 @@ function useFlights(done: boolean) {
       return
     }
     const timer = window.setInterval(() => {
-      const box = stage.current?.getBoundingClientRect()
+      if (!rectsRef.current.box) measureRects()
+      const { box, from, targets: tRects } = rectsRef.current
       // Prioritize a pile-to-pile move when queued so reclassifications are immediately clear.
       const nextMove = moveQueue.current.shift()
       if (nextMove) {
         const photo: RecentPhoto = { id: nextMove.id, thumbUrl: nextMove.thumbUrl, decision: nextMove.to }
-        const fromRect = targets.current[nextMove.from]?.getBoundingClientRect()
-        const toRect = targets.current[nextMove.to]?.getBoundingClientRect()
+        const fromRect = tRects[nextMove.from]
+        const toRect = tRects[nextMove.to]
         removeFrom(nextMove.id, nextMove.from)
-        if (reduce || !box || !fromRect || !toRect) {
+        if (reduce || !box || !fromRect || !toRect || activeFlightsRef.current >= MAX_ACTIVE_FLIGHTS) {
           land(photo)
         } else {
-          setFlights((f) => {
-            if (f.length >= MAX_ACTIVE_FLIGHTS) {
-              land(photo)
-              return f
-            }
-            return [...f, { key: `move-${nextMove.seq}`, photo, from: centre(fromRect, box), to: centre(toRect, box), kind: 'move' }]
-          })
+          activeFlightsRef.current += 1
+          setFlights((f) => [
+            ...f,
+            { key: `move-${nextMove.seq}`, photo, from: centre(fromRect, box), to: centre(toRect, box), kind: 'move' },
+          ])
         }
         return
       }
@@ -291,19 +318,16 @@ function useFlights(done: boolean) {
       while (q.length > FLIGHT_QUEUE) land(q.shift()!)
       const next = q.shift()
       if (!next) return
-      const from = source.current?.getBoundingClientRect()
-      const to = targets.current[next.decision]?.getBoundingClientRect()
-      if (reduce || !box || !from || !to) return land(next)
-      setFlights((f) => {
-        if (f.length >= MAX_ACTIVE_FLIGHTS) {
-          land(next)
-          return f
-        }
-        return [...f, { key: `new-${next.id}`, photo: next, from: centre(from, box), to: centre(to, box), kind: 'new' }]
-      })
+      const to = tRects[next.decision]
+      if (reduce || !box || !from || !to || activeFlightsRef.current >= MAX_ACTIVE_FLIGHTS) {
+        land(next)
+        return
+      }
+      activeFlightsRef.current += 1
+      setFlights((f) => [...f, { key: `new-${next.id}`, photo: next, from: centre(from, box), to: centre(to, box), kind: 'new' }])
     }, FLIGHT_EVERY_MS)
     return () => window.clearInterval(timer)
-  }, [done, land, reduce, removeFrom])
+  }, [done, land, measureRects, reduce, removeFrom])
 
   return { piles, flights, landed, stage, source, targets }
 }
@@ -336,15 +360,14 @@ function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight
     <motion.div
       className={cn('absolute left-0 top-0 rounded-[14px] bg-white/5', PHOTO_FRAME)}
       style={{ width: CARD_W, height: CARD_H, marginLeft: -CARD_W / 2, marginTop: -CARD_H / 2 }}
-      initial={{ x: from.x, y: from.y, scale: 0.15, opacity: 0, filter: 'blur(10px)' }}
+      initial={{ x: from.x, y: from.y, scale: 0.25, opacity: 0 }}
       animate={{
         x: [from.x, mid.x, to.x],
         y: [from.y, mid.y, to.y],
-        scale: [0.15, 1.12, 1],
+        scale: [0.25, 1.08, 1],
         opacity: [0, 1, 1],
-        filter: ['blur(10px)', 'blur(0px)', 'blur(0px)'],
       }}
-      transition={{ duration: 0.9, times: [0, 0.4, 1], ease: ['easeOut', EASE] }}
+      transition={{ duration: 0.85, times: [0, 0.4, 1], ease: ['easeOut', EASE] }}
       onAnimationComplete={() => onLanded(flight)}
     >
       <img src={photo.thumbUrl} alt="" draggable={false} className="size-full object-cover" />
@@ -376,19 +399,13 @@ function Pile({
   done: boolean
   targetRef: (el: HTMLDivElement | null) => void
 }) {
-  const top = photos[photos.length - 1]?.id
   return (
     <motion.div variants={RISE} className="flex w-[148px] flex-col items-center">
       <div ref={targetRef} className="relative" style={{ width: CARD_W, height: CARD_H }}>
-        {/* A soft glow of the verdict colour, pulsing as each photo lands. */}
-        <motion.span
-          key={top ?? 'empty'}
+        <span
           aria-hidden
-          className="pointer-events-none absolute -inset-6 rounded-[32px] blur-2xl"
-          style={{ background: GLOW[decision] }}
-          initial={{ opacity: top ? 0.55 : 0.12 }}
-          animate={{ opacity: 0.16 }}
-          transition={{ duration: 0.9, ease: 'easeOut' }}
+          className="pointer-events-none absolute -inset-4 rounded-[28px] opacity-25"
+          style={{ background: `radial-gradient(closest-side, ${GLOW[decision]}, transparent)` }}
         />
         {photos.length === 0 && <span aria-hidden className="absolute inset-0 rounded-[14px] border border-dashed border-white/[0.14] bg-white/[0.02]" />}
         <AnimatePresence initial={false}>
@@ -516,7 +533,6 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
   const t = useT()
   const done = phase === 'result'
   const short = useMediaQuery('(max-height: 820px)')
-  const progress = useAnalysisStore((s) => s.progress)
   const summary = useAnalysisStore((s) => s.lastSummary)
   const cancelAnalysis = useAppStore((s) => s.cancelAnalysis)
   const liveCounts = useAnalysisStore((s) => s.counts)
@@ -574,7 +590,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
         transition={{ type: 'spring', duration: 0.8, bounce: 0 }}
       >
         <motion.div ref={source} animate={{ scale: done ? shrink : 1 }} transition={{ type: 'spring', duration: 0.8, bounce: 0, delay: done ? 0.35 : 0 }}>
-          <OrbProgress value={done ? 1 : overall(progress)} done={done} orb={orb} />
+          <OrbProgress done={done} orb={orb} />
         </motion.div>
       </motion.div>
 

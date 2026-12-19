@@ -321,7 +321,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let cache_dir = handle.path().app_cache_dir()?.join("previews");
     std::fs::create_dir_all(&cache_dir)?;
     handle.asset_protocol_scope().allow_directory(&cache_dir, true)?;
-    let engine = Engine::open(EngineConfig {
+    let engine = Engine::open_deferred(EngineConfig {
         data_dir,
         cache_dir,
         models_dir: models_dir(&handle),
