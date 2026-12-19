@@ -155,7 +155,7 @@ export function ZoomableImage({
       {hbox && (
         <span
           aria-hidden
-          className="pointer-events-none absolute rounded-md border-2 border-[#a599f5] shadow-[0_0_0_9999px_rgba(0,0,0,0.28)] transition-[left,top,width,height] duration-200"
+          className="pointer-events-none absolute rounded-md border-2 border-[#f0ca8e] shadow-[0_0_0_9999px_rgba(0,0,0,0.28)] transition-[left,top,width,height] duration-200"
           style={{ left: hbox.left - 4, top: hbox.top - 4, width: hbox.width + 8, height: hbox.height + 8 }}
         />
       )}

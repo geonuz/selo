@@ -36,7 +36,7 @@ export function Tile({ label, value, hint, hero = false }: { label: string; valu
     <div
       className={cn(
         'relative min-w-0 overflow-hidden rounded-[20px] px-5 pb-4 pt-[18px]',
-        hero ? 'border border-[#a599f5]/25 bg-gradient-to-br from-[#5840f0]/[0.3] via-[#5840f0]/[0.12] to-[#5840f0]/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'glass',
+        hero ? 'border border-[#f0ca8e]/25 bg-gradient-to-br from-[#dfa24e]/[0.24] via-[#dfa24e]/[0.1] to-[#dfa24e]/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'glass',
       )}
     >
       {hero && <span aria-hidden className="pointer-events-none absolute -right-12 -top-16 size-44 rounded-full bg-[radial-gradient(closest-side,rgba(124,106,240,0.42),transparent)]" />}
@@ -64,7 +64,7 @@ export function Muted({ children }: { children: ReactNode }) {
 }
 
 const TONES = {
-  brand: 'bg-gradient-to-r from-[#5840f0] to-[#8a7af7]',
+  brand: 'bg-gradient-to-r from-[#b87725] to-[#f0ca8e]',
   success: 'bg-success/80',
   warning: 'bg-warning/80',
   danger: 'bg-gradient-to-r from-danger/85 to-danger/50',
@@ -161,13 +161,13 @@ export function MonthChart({ bars }: { bars: MonthBar[] }) {
               >
                 {b.photos > 0 ? (
                   <motion.div
-                    className={cn('relative mx-auto w-full max-w-[44px] origin-bottom overflow-hidden rounded-b-[3px] rounded-t-[7px] bg-[#5840f0]/30 transition-[filter] duration-150', hover === i && 'brightness-125')}
+                    className={cn('relative mx-auto w-full max-w-[44px] origin-bottom overflow-hidden rounded-b-[3px] rounded-t-[7px] bg-[#dfa24e]/25 transition-[filter] duration-150', hover === i && 'brightness-125')}
                     style={{ height: `${Math.max(height, 2.5)}%` }}
                     initial={reduce ? false : { scaleY: 0 }}
                     animate={{ scaleY: 1 }}
                     transition={{ duration: 0.6, ease: EASE, delay: 0.12 + i * 0.03 }}
                   >
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#5840f0] to-[#8a7af7]" style={{ height: `${(b.selected / b.photos) * 100}%` }} />
+                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#b87725] to-[#f0ca8e]" style={{ height: `${(b.selected / b.photos) * 100}%` }} />
                   </motion.div>
                 ) : (
                   <span className="mx-auto h-[2px] w-full max-w-[44px] rounded-full bg-white/[0.07]" />
@@ -185,7 +185,7 @@ export function MonthChart({ bars }: { bars: MonthBar[] }) {
           <div
             aria-hidden
             className={cn(
-              'pointer-events-none absolute z-10 whitespace-nowrap rounded-xl border border-white/10 bg-[#15131f]/95 px-3 py-2 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.8)] backdrop-blur-md',
+              'pointer-events-none absolute z-10 whitespace-nowrap rounded-xl border border-white/10 bg-[#1a1816]/95 px-3 py-2 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.8)] backdrop-blur-md',
               hover === 0 ? 'translate-x-0' : hover === bars.length - 1 ? '-translate-x-full' : '-translate-x-1/2',
             )}
             style={{
@@ -209,8 +209,8 @@ export function MonthChart({ bars }: { bars: MonthBar[] }) {
       <footer className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-4 text-[11.5px] text-white/45">
         <span className="min-w-0 truncate">{best >= 0 && t('stats.months.busiest', { month: monthOf(bars[best]) })}</span>
         <span className="flex items-center gap-3">
-          <Legend className="bg-[#5840f0]/40" label={t('stats.months.photos')} />
-          <Legend className="bg-[#7c6af0]" label={t('review.tabs.selected')} />
+          <Legend className="bg-[#dfa24e]/35" label={t('stats.months.photos')} />
+          <Legend className="bg-[#dfa24e]" label={t('review.tabs.selected')} />
         </span>
       </footer>
     </div>

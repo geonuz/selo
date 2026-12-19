@@ -65,7 +65,7 @@ export function PrecisionVisual() {
                     {active && (
                       <motion.span
                         key="check"
-                        className="absolute inset-0 flex items-center justify-center rounded-full bg-[#5840f0] text-white"
+                        className="absolute inset-0 flex items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b]"
                         initial={{ opacity: 0, scale: 0.25, filter: 'blur(4px)' }}
                         animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
                         exit={{ opacity: 0, scale: 0.25, filter: 'blur(4px)' }}
@@ -80,7 +80,7 @@ export function PrecisionVisual() {
               <span className="mt-5 flex items-center gap-2">
                 <span className="text-[20px] font-semibold tracking-[-0.01em] text-white">{t(`settings.analysis.precision.${value}.title`)}</span>
                 {isRecommended && (
-                  <span className="rounded-full bg-[#5840f0]/25 px-2 py-0.5 text-[10px] font-semibold text-[#b8adf8]">{t('settings.analysis.precision.recommended')}</span>
+                  <span className="rounded-full bg-[#dfa24e]/22 px-2 py-0.5 text-[10px] font-semibold text-[#f5d7a3]">{t('settings.analysis.precision.recommended')}</span>
                 )}
               </span>
               <span className="mt-1 text-pretty text-[13px] leading-snug text-white/55">{t(`onboarding.precision.${value}Caption`)}</span>
@@ -98,7 +98,7 @@ export function PrecisionVisual() {
         })}
       </div>
       <p className="mt-3 flex items-center gap-1.5 text-xs text-white/55">
-        <Cpu className="size-3.5 shrink-0 text-[#b8adf8]" aria-hidden />
+        <Cpu className="size-3.5 shrink-0 text-[#f0ca8e]" aria-hidden />
         <span>
           <span className="font-medium text-white/75">{specSummary}</span> · {t(`settings.analysis.precision.hardwareAdvice.${hw.tier}`)}
         </span>

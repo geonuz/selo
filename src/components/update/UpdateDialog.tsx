@@ -74,16 +74,16 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
 
   return (
     <div className="flex flex-col items-center px-8 pb-7 pt-9 text-center">
-      <span aria-hidden className="pointer-events-none absolute -top-36 left-1/2 h-64 w-[460px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(88,64,240,0.4),transparent)]" />
+      <span aria-hidden className="pointer-events-none absolute -top-36 left-1/2 h-64 w-[460px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(223,162,78,0.34),transparent)]" />
       <motion.div
         initial={{ opacity: 0, scale: 0.85, filter: 'blur(4px)' }}
         animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
         transition={{ type: 'spring', duration: 0.5, bounce: 0.15 }}
-        className="relative rounded-[22px] shadow-[0_18px_48px_-14px_rgba(88,64,240,0.85)]"
+        className="relative rounded-[22px] shadow-[0_18px_48px_-14px_rgba(223,162,78,0.65)]"
       >
         <InstantMark size={72} />
       </motion.div>
-      <p className="relative mt-5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#a599f5]">{t('update.eyebrow')}</p>
+      <p className="relative mt-5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f0ca8e]">{t('update.eyebrow')}</p>
       <h2 className="tabular relative mt-1.5 text-balance text-[22px] font-semibold leading-tight tracking-[-0.02em] text-foreground">{t('update.title', { version })}</h2>
 
       {highlights.length > 0 ? (
@@ -96,7 +96,7 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
               transition={{ duration: 0.35, ease: EASE, delay: 0.12 + i * 0.05 }}
               className="flex items-start gap-2.5 text-[13px] leading-snug text-default-600 dark:text-default-500"
             >
-              <span className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[#5840f0]/20 text-[#b8adf8]" aria-hidden>
+              <span className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[#dfa24e]/20 text-[#f0ca8e]" aria-hidden>
                 <Check className="size-3" strokeWidth={2.6} />
               </span>
               <span className="text-pretty text-foreground/85">{line}</span>
@@ -109,7 +109,7 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
       <button
         type="button"
         onClick={() => void api().openExternal(RELEASES_URL)}
-        className="focus-ring relative mt-3 inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-[#b8adf8] transition-[color,background-color] duration-150 hover:bg-white/[0.04] hover:text-[#d4ceff]"
+        className="focus-ring relative mt-3 inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-[#f0ca8e] transition-[color,background-color] duration-150 hover:bg-white/[0.04] hover:text-[#f7ddb0]"
       >
         {t('update.whatsNew')}
         <ArrowUpRight className="size-3.5" aria-hidden />
@@ -119,7 +119,7 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
         {installing ? (
           <div className="flex flex-col items-center gap-3">
             <p className="flex items-center gap-2 text-[13px] text-default-500">
-              <span className="text-[#a599f5]">
+              <span className="text-[#f0ca8e]">
                 <UpdateRing progress={status.status === 'downloading' ? status.progress : null} />
               </span>
               {installLine(t, status, analysing)}

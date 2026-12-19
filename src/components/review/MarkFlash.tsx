@@ -61,7 +61,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.stage === 'final') {
     return (
       <>
-        <BadgeCheck className="size-[18px] text-[#a599f5]" strokeWidth={2.4} aria-hidden />
+        <BadgeCheck className="size-[18px] text-[#f0ca8e]" strokeWidth={2.4} aria-hidden />
         {t('selo.funnel.stageFinal')}
       </>
     )

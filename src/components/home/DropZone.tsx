@@ -63,7 +63,7 @@ function DropFrame({ state }: { state: ZoneState }) {
         strokeLinecap="round"
         className={cn(
           'transition-[stroke,fill] duration-300',
-          state === 'over' ? 'fill-[#5840f0]/[0.07] stroke-[#a599f5]/60 [animation:dash-march_1.6s_linear_infinite]' : 'fill-white/[0.02] stroke-white/[0.16]',
+          state === 'over' ? 'fill-[#dfa24e]/[0.07] stroke-[#f0ca8e]/60 [animation:dash-march_1.6s_linear_infinite]' : 'fill-white/[0.02] stroke-white/[0.16]',
         )}
       />
     </svg>
@@ -84,7 +84,7 @@ function LandingRipple() {
   return (
     <motion.span
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-full border border-[#a599f5]/60"
+      className="pointer-events-none absolute inset-0 rounded-full border border-[#f0ca8e]/60"
       initial={{ opacity: 0, scale: 0.92 }}
       animate={{ opacity: [0, 0.7, 0], scale: [0.92, 1.18, 1.7] }}
       transition={{ duration: 1.3, delay: ARRIVAL_S - 0.08, ease: [0.22, 1, 0.36, 1], times: [0, 0.2, 1] }}

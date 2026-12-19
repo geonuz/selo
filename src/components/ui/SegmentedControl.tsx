@@ -90,7 +90,7 @@ export function SegmentedControl<T extends string>({
               size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
               fullWidth && 'flex-1',
               active
-                ? 'bg-background text-foreground shadow-sm shadow-black/5 ring-1 ring-[#5840f0]/15 dark:bg-white/[0.09] dark:shadow-black/30 dark:ring-[#5840f0]/30'
+                ? 'bg-background text-foreground shadow-sm shadow-black/5 ring-1 ring-[#b87725]/20 dark:bg-white/[0.09] dark:shadow-black/30 dark:ring-[#dfa24e]/35'
                 : 'text-default-500 hover:bg-default-200/50 hover:text-foreground dark:hover:bg-white/[0.04]',
               option.disabled && 'pointer-events-none opacity-40',
             )}

@@ -253,7 +253,7 @@ function ShootsTable({ shoots, onOpen }: { shoots: ShootStats[]; onOpen: (projec
               </span>
               <span className="min-w-0">
                 {s.precision === 'maximum' ? (
-                  <span className="inline-flex h-5 items-center gap-1 rounded-full bg-[#5840f0]/25 px-2 text-[10.5px] font-semibold text-[#d4ceff] ring-1 ring-inset ring-[#a599f5]/30">
+                  <span className="inline-flex h-5 items-center gap-1 rounded-full bg-[#dfa24e]/22 px-2 text-[10.5px] font-semibold text-[#f5d7a3] ring-1 ring-inset ring-[#f0ca8e]/30">
                     <Sparkles className="size-2.5" strokeWidth={2.4} aria-hidden />
                     {t('settings.analysis.precision.maximum.title')}
                   </span>

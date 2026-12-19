@@ -100,10 +100,10 @@ export function UpdateNotice({ compact = false, className }: { compact?: boolean
               className={cn(
                 PILL,
                 compact ? 'w-8 justify-center' : 'px-3',
-                'bg-[#5840f0]/[0.16] text-[#d9d3fd] shadow-[inset_0_0_0_1px_rgba(124,106,240,0.35)] hover:bg-[#5840f0]/[0.26] active:scale-[0.96]',
+                'bg-[#dfa24e]/[0.16] text-[#f5d7a3] shadow-[inset_0_0_0_1px_rgba(223,162,78,0.38)] hover:bg-[#dfa24e]/[0.24] active:scale-[0.96]',
               )}
             >
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[#a599f5] shadow-[0_0_8px_rgba(165,153,245,0.9)]" />
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[#f0ca8e] shadow-[0_0_8px_rgba(240,202,142,0.9)]" />
               {label(t('update.available'))}
             </button>
           </PopoverTrigger>
@@ -113,7 +113,7 @@ export function UpdateNotice({ compact = false, className }: { compact?: boolean
             <button
               type="button"
               onClick={() => void api().openExternal(RELEASES_URL)}
-              className="focus-ring -mx-1 mt-1 inline-flex h-10 items-center gap-1 self-start rounded-lg px-1 text-xs font-medium text-[#a599f5] transition-[color,scale] duration-150 hover:text-[#c9c1fb] active:scale-[0.96]"
+              className="focus-ring -mx-1 mt-1 inline-flex h-10 items-center gap-1 self-start rounded-lg px-1 text-xs font-medium text-[#f0ca8e] transition-[color,scale] duration-150 hover:text-[#f7ddb0] active:scale-[0.96]"
             >
               {t('update.whatsNew')}
               <ArrowUpRight className="size-3.5" />

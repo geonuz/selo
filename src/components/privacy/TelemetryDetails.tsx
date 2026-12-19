@@ -39,7 +39,7 @@ export function TelemetryContent({ preview, compact = false, className }: { prev
           const key = eventLabelKey(event)
           return (
             <li key={event} className="flex items-baseline gap-2.5 text-[12px] leading-snug">
-              <code className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[#c9c1fb]">{event}</code>
+              <code className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[#f5d7a3]">{event}</code>
               {key && <span className="text-default-500">{t(key)}</span>}
             </li>
           )
@@ -71,7 +71,7 @@ export function TelemetryDisclosure({ label, className, panelClassName }: { labe
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
-        className="focus-ring -ml-2 inline-flex h-10 items-center gap-1 rounded-full px-2 text-[12px] font-medium text-[#b8adf8] transition-colors duration-150 hover:text-[#d4ceff]"
+        className="focus-ring -ml-2 inline-flex h-10 items-center gap-1 rounded-full px-2 text-[12px] font-medium text-[#f0ca8e] transition-colors duration-150 hover:text-[#f7ddb0]"
       >
         {label}
         <ChevronDown className={cn('size-3.5 transition-transform duration-200 ease-out', open && 'rotate-180')} aria-hidden />

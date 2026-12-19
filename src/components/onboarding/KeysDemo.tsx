@@ -43,7 +43,7 @@ function Keycap({ arrow, active, label, onPress }: { arrow: Arrow; active: boole
       className={cn(
         'focus-ring flex size-14 items-center justify-center rounded-2xl text-xl font-medium transition-[background-color,color,box-shadow,scale] duration-150 ease-out',
         active
-          ? 'scale-[0.94] bg-[#5840f0] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_24px_-6px_rgba(88,64,240,0.9)]'
+          ? 'scale-[0.94] bg-[#dfa24e] text-[#16110b] shadow-[inset_0_1px_0_rgba(255,248,232,0.4),0_8px_24px_-6px_rgba(223,162,78,0.8)]'
           : 'bg-white/[0.06] text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),inset_0_-3px_0_rgba(0,0,0,0.3)] hover:bg-white/[0.1]',
       )}
     >

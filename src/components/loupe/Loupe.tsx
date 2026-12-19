@@ -166,7 +166,7 @@ export function Loupe() {
                   <span className="tabular">
                     {formatNumber(groupIndex + 1)}/{formatNumber(groupSize)}
                   </span>
-                  {best && <Award className="size-3 text-[#c3b9fa]" aria-label={t('compare.best')} />}
+                  {best && <Award className="size-3 text-[#f0ca8e]" aria-label={t('compare.best')} />}
                 </span>
               )}
             </div>

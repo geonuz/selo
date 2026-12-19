@@ -44,7 +44,7 @@ function Bar({ label, value, help }: { label: string; value: number | null; help
       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-default-100 dark:bg-white/[0.06]">
         {value !== null && (
           <span
-            className={cn('block h-full rounded-full transition-[width] duration-500 ease-out', low ? 'bg-danger/75' : 'bg-[#5840f0] dark:bg-[#7c6af0]')}
+            className={cn('block h-full rounded-full transition-[width] duration-500 ease-out', low ? 'bg-danger/75' : 'bg-[#b87725] dark:bg-[#dfa24e]')}
             style={{ width: `${Math.max(3, value * 100)}%` }}
           />
         )}
@@ -120,13 +120,13 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
                     'mb-3 flex items-start gap-2 rounded-xl px-3 py-2 text-xs leading-snug',
                     retouchability === 'unrecoverable'
                       ? 'bg-rose-500/12 text-rose-200 ring-1 ring-rose-500/25'
-                      : 'bg-amber-500/12 text-amber-200 ring-1 ring-amber-500/25',
+                      : 'bg-sky-500/12 text-sky-200 ring-1 ring-sky-400/25',
                   )}
                 >
                   {retouchability === 'unrecoverable' ? (
                     <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-400" aria-hidden />
                   ) : (
-                    <Sparkles className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-hidden />
+                    <Sparkles className="mt-0.5 size-3.5 shrink-0 text-sky-400" aria-hidden />
                   )}
                   <div>
                     <span className="font-semibold">
@@ -154,7 +154,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
                               <span
                                 className={cn(
                                   'rounded-full px-1.5 py-px text-[10px] font-semibold',
-                                  kind === 'unrecoverable' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300',
+                                  kind === 'unrecoverable' ? 'bg-rose-500/20 text-rose-300' : 'bg-sky-500/20 text-sky-300',
                                 )}
                               >
                                 {t(kind === 'unrecoverable' ? 'selo.retouch.unrecoverableBadge' : 'selo.retouch.retouchableBadge')}
@@ -197,7 +197,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
             size="sm"
             variant="flat"
             radius="lg"
-            className="mt-3 w-full bg-[#5840f0]/12 text-xs font-semibold text-[#5840f0] hover:bg-[#5840f0]/20 dark:bg-[#5840f0]/20 dark:text-[#c3b9fa]"
+            className="mt-3 w-full bg-[#dfa24e]/12 text-xs font-semibold text-[#b87725] hover:bg-[#dfa24e]/20 dark:bg-[#dfa24e]/18 dark:text-[#f5d7a3]"
             startContent={<ScanFace className="size-3.5" />}
             onPress={() => useWorkspaceStore.getState().setFaceAuditOpen(true)}
           >
@@ -213,7 +213,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
             size="sm"
             variant="flat"
             radius="lg"
-            className="mt-3 w-full bg-[#5840f0]/10 text-[13px] text-[#5840f0] hover:bg-[#5840f0]/20 dark:bg-[#5840f0]/20 dark:text-[#c3b9fa]"
+            className="mt-3 w-full bg-[#dfa24e]/10 text-[13px] text-[#b87725] hover:bg-[#dfa24e]/20 dark:bg-[#dfa24e]/18 dark:text-[#f5d7a3]"
             startContent={<Columns2 className="size-4" />}
             onPress={() => useWorkspaceStore.getState().openCompare(group.photoIds)}
           >
@@ -313,7 +313,7 @@ function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
               className={cn(
                 'focus-ring rounded-full px-2 py-0.5 text-[11px] transition-colors',
                 active
-                  ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40'
+                  ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45'
                   : 'bg-default-100 text-default-600 hover:bg-default-200 dark:bg-white/[0.05] dark:text-default-400 dark:hover:bg-white/[0.1] dark:hover:text-foreground',
               )}
             >
@@ -358,13 +358,13 @@ function GroupStrip({ ids, best, current }: { ids: string[]; best: string; curre
             aria-current={id === current}
             className={cn(
               'focus-ring photo-well relative h-12 w-[68px] shrink-0 overflow-hidden rounded-md transition-opacity',
-              id === current ? 'ring-2 ring-[#5840f0] dark:ring-[#a599f5]' : 'opacity-70 hover:opacity-100',
+              id === current ? 'ring-2 ring-[#b87725] dark:ring-[#f0ca8e]' : 'opacity-70 hover:opacity-100',
             )}
           >
             {p.thumbUrl && <img src={p.thumbUrl} alt="" className={cn('h-full w-full object-cover', p.decision === 'rejected' && 'opacity-50')} draggable={false} />}
             <span className="absolute left-1 top-1 rounded bg-black/55 px-1 text-[9px] font-semibold text-white tabular">{i + 1}</span>
             {id === best && (
-              <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-[#5840f0] text-white">
+              <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b]">
                 <Award className="size-2.5" aria-hidden />
               </span>
             )}

@@ -87,7 +87,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
         <div className="glass mb-3 rounded-2xl p-4 short:mb-2 short:py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-              <Target className="size-4 text-[#a599f5]" aria-hidden />
+              <Target className="size-4 text-[#f0ca8e]" aria-hidden />
               {t('selo.goal.title')}
             </p>
             <div className="flex flex-wrap gap-1">
@@ -98,7 +98,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
                   onClick={() => setEventType(ev)}
                   className={cn(
                     'focus-ring rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    eventType === ev ? 'bg-[#5840f0]/30 text-white ring-1 ring-[#7c6af0]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
+                    eventType === ev ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
                   )}
                 >
                   {t(`selo.goal.events.${ev}`)}
@@ -134,7 +134,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
                 onClick={() => setTargetInput(String(n))}
                 className={cn(
                   'rounded-full px-2.5 py-1 text-[11px] font-medium tabular transition-colors',
-                  targetInput === String(n) ? 'bg-[#5840f0] text-white' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
+                  targetInput === String(n) ? 'bg-[#dfa24e] font-semibold text-[#16110b]' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
                 )}
               >
                 {n}
@@ -154,7 +154,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
               aria-expanded={details}
               aria-controls="pre-analysis-details"
               onClick={() => setDetails((d) => !d)}
-              className="focus-ring -mr-1.5 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[#a599f5] transition-colors hover:bg-white/[0.05] hover:text-[#c3baf8]"
+              className="focus-ring -mr-1.5 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[#f0ca8e] transition-colors hover:bg-white/[0.05] hover:text-[#f7ddb0]"
             >
               {t('preAnalysis.customize')}
               <ChevronDown className={cn('size-3.5 transition-transform duration-300 ease-out', details && 'rotate-180')} aria-hidden />

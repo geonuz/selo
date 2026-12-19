@@ -61,7 +61,7 @@ export function PrecisionChoice() {
                 </span>
                 <span className="text-[13px] font-semibold text-foreground">{t(`settings.analysis.precision.${value}.title`)}</span>
                 {isRecommended && (
-                  <span className="rounded-full bg-[#5840f0]/20 px-2 py-0.5 text-[10px] font-semibold text-[#a599f5]">
+                  <span className="rounded-full bg-[#dfa24e]/20 px-2 py-0.5 text-[10px] font-semibold text-[#f0ca8e]">
                     {t('settings.analysis.precision.recommended')}
                   </span>
                 )}
@@ -76,7 +76,7 @@ export function PrecisionChoice() {
         })}
       </div>
       <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] leading-snug text-default-400">
-        <Cpu className="size-3.5 shrink-0 text-[#a599f5]" aria-hidden />
+        <Cpu className="size-3.5 shrink-0 text-[#f0ca8e]" aria-hidden />
         <span>
           <span className="font-medium text-default-500">{specSummary}</span> · {t(`settings.analysis.precision.hardwareAdvice.${hw.tier}`)}
         </span>

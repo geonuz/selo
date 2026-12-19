@@ -9,6 +9,6 @@ export function redactHome(text: string): string {
 /** What "Details" shows and copies for a failed pack: code, message, app and processor. Never a home path. */
 export function packFailureDetails(state: Extract<ModelPackState, { status: 'failed' }>, app?: { version: string; platform: string; arch: string } | null): string {
   const lines = [`${state.code} — ${redactHome(state.message)}`]
-  if (app) lines.push(`Pelli Instant ${app.version} · ${app.platform} ${app.arch}`)
+  if (app) lines.push(`selo ${app.version} · ${app.platform} ${app.arch}`)
   return lines.join('\n')
 }

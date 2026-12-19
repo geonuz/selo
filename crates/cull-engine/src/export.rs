@@ -515,10 +515,10 @@ fn build_contact_sheet(
   .thumb img {{ width: 100%; height: 100%; object-fit: contain; }}
   .ph {{ font-size: 11px; color: #a1a1aa; }}
   .idx {{ position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,0.68); color: #fff; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 999px; }}
-  .badge {{ position: absolute; right: 6px; top: 6px; background: #5840f0; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }}
+  .badge {{ position: absolute; right: 6px; top: 6px; background: #dfa24e; color: #16110b; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }}
   .meta {{ padding: 8px 10px; }}
   .name {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; word-break: break-all; }}
-  .note {{ margin: 5px 0 0; font-size: 11px; color: #4338ca; background: #eef2ff; padding: 4px 6px; border-radius: 6px; line-height: 1.35; }}
+  .note {{ margin: 5px 0 0; font-size: 11px; color: #8a5414; background: #fdf6ea; padding: 4px 6px; border-radius: 6px; line-height: 1.35; }}
   @media print {{ body {{ padding: 10px; background: #fff; }} .grid {{ grid-template-columns: repeat(4, 1fr); gap: 8px; }} }}
 </style>
 </head>

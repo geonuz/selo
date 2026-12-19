@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
  * library): it breathes slowly, and reaches for the pointer like a drop
  * drawn by a magnet. Shape: a sphere displaced by slow interfering waves,
  * smoothly merged with a small "satellite" sphere that springs towards the
- * pointer. Colours: Pelli violet only (#5840f0 and its tints).
+ * pointer. Colours: selo Champagne Gold (#dfa24e and warm amber-obsidian tints).
  *
  * Coordinates: the canvas spans [-1, 1] world units and the sphere radius
  * is ORB_RADIUS of that: the canvas is larger than the orb (size / 0.42) so
@@ -32,9 +32,9 @@ uniform float uEnergy;
 uniform vec2 uLook;
 out vec4 outColor;
 
-const vec3 BRAND = vec3(0.345, 0.251, 0.941);
-const vec3 MUTED = vec3(0.647, 0.600, 0.961);
-const vec3 DEEP = vec3(0.040, 0.031, 0.105);
+const vec3 BRAND = vec3(0.875, 0.635, 0.306);
+const vec3 MUTED = vec3(0.961, 0.843, 0.639);
+const vec3 DEEP = vec3(0.082, 0.059, 0.035);
 
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);

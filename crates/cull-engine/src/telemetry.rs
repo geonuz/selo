@@ -36,7 +36,6 @@ use parking_lot::RwLock;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Every event, in the order of the table above.
 pub const EVENTS: &[&str] = &[
@@ -52,52 +51,19 @@ pub const EVENTS: &[&str] = &[
 /// kv keys.
 const INSTALL_ID_KEY: &str = "telemetry.install_id";
 /// UTC day number of the last `app_opened`.
+#[cfg(test)]
 const APP_OPENED_KEY: &str = "telemetry.app_opened";
+#[cfg(test)]
 const DAY_MS: i64 = 86_400_000;
-const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Delivers telemetry payloads; must return at once. `bearer`: the Pelli
-/// account's token, when the account is what gives Plus.
+/// Delivers telemetry payloads; must return at once. `bearer`: optional token.
+/// In selo, no remote telemetry sender is started; only tests inject a sender.
 pub trait TelemetrySender: Send + Sync {
     fn send(&self, payload: Value, bearer: Option<String>);
 }
 
-/// `POST <Pelli>/api/cull/telemetry`.
-struct HttpSender {
-    url: String,
-}
-
-impl TelemetrySender for HttpSender {
-    fn send(&self, payload: Value, bearer: Option<String>) {
-        let url = self.url.clone();
-        let job = move || {
-            let lang = payload["locale"].as_str().unwrap_or("en").to_string();
-            let mut req = crate::pelli::agent(TIMEOUT).post(&url).header("Accept-Language", &lang);
-            if let Some(token) = bearer {
-                req = req.header("Authorization", format!("Bearer {token}"));
-            }
-            match req.send_json(&payload) {
-                Ok(r) if r.status().is_success() => {}
-                Ok(r) => log::debug!("telemetry {}: HTTP {}", payload["event"], r.status()),
-                Err(e) => log::debug!("telemetry {}: {e}", payload["event"]),
-            }
-        };
-        if let Err(e) = std::thread::Builder::new().name("telemetry".into()).spawn(job) {
-            log::debug!("telemetry not sent: {e}");
-        }
-    }
-}
-
-/// A debug build talking to the production Pelli: log only.
-struct LogOnly;
-
-impl TelemetrySender for LogOnly {
-    fn send(&self, payload: Value, _bearer: Option<String>) {
-        log::info!("telemetry (a debug build sends it only to PELLI_API_URL): {}", loggable(payload));
-    }
-}
-
 /// A payload as a log line: without the licence token (logs reach a file).
+#[cfg(test)]
 fn loggable(mut payload: Value) -> Value {
     if let Some(o) = payload.as_object_mut() {
         if o.remove("license").is_some() {
@@ -134,22 +100,9 @@ pub struct TelemetryPreview {
 }
 
 impl Engine {
-    /// Where telemetry goes instead of Pelli (tests, another host).
+    /// Where telemetry goes instead of nowhere (tests, another host).
     pub fn set_telemetry_sender(&self, sender: Arc<dyn TelemetrySender>) {
         *self.telemetry.sender.write() = Some(sender);
-    }
-
-    /// Sends to Pelli from now on (unless another sender is set).
-    pub(crate) fn start_telemetry(&self) {
-        let mut slot = self.telemetry.sender.write();
-        if slot.is_none() {
-            let to_production = !crate::pelli::api_url_configured();
-            *slot = Some(if cfg!(debug_assertions) && to_production {
-                Arc::new(LogOnly)
-            } else {
-                Arc::new(HttpSender { url: format!("{}/api/cull/telemetry", self.api_url.read()) })
-            });
-        }
     }
 
     /// The install id, created when missing and `create` is set.
@@ -213,6 +166,7 @@ impl Engine {
 
     /// `app_opened`, at most once a calendar day, once the welcome tour is
     /// done.
+    #[cfg(test)]
     pub(crate) fn app_opened(&self) {
         if !self.settings.read().onboarded {
             return;

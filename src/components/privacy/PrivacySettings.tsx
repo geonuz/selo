@@ -13,14 +13,14 @@ export function PrivacySettings() {
       </div>
       <div className="mt-4 space-y-3">
         <div className="flex items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-          <WifiOff className="mt-0.5 size-4 shrink-0 text-[#a599f5]" aria-hidden />
+          <WifiOff className="mt-0.5 size-4 shrink-0 text-[#f0ca8e]" aria-hidden />
           <div>
             <p className="text-[13px] font-semibold text-foreground">{t('settings.privacy.noTelemetryTitle')}</p>
             <p className="mt-1 text-pretty text-xs leading-relaxed text-default-500">{t('settings.privacy.noTelemetryBody')}</p>
           </div>
         </div>
         <div className="flex items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-          <HardDrive className="mt-0.5 size-4 shrink-0 text-[#a599f5]" aria-hidden />
+          <HardDrive className="mt-0.5 size-4 shrink-0 text-[#f0ca8e]" aria-hidden />
           <div>
             <p className="text-[13px] font-semibold text-foreground">{t('settings.privacy.localOnlyTitle')}</p>
             <p className="mt-1 text-pretty text-xs leading-relaxed text-default-500">{t('settings.privacy.localOnlyBody')}</p>

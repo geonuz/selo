@@ -28,7 +28,7 @@ export function PackBar({ state, className }: { state: ModelPackState; className
       <span
         className={cn(
           'block h-full origin-left rounded-full transition-[transform,background-color] duration-300 ease-out',
-          moving ? 'bg-gradient-to-r from-[#5840f0] to-[#a599f5]' : 'bg-white/30',
+          moving ? 'bg-gradient-to-r from-[#b87725] to-[#f0ca8e]' : 'bg-white/30',
           state.status === 'preparing' && 'pack-preparing',
         )}
         style={{ transform: `scaleX(${Math.max(0.02, progress)})` }}
@@ -86,7 +86,7 @@ export function PackStatus({ pack, wanted, removable = false, className }: { pac
   const problem = state.status === 'failed' && state.code !== 'cancelled' && state.code !== 'updateRequired'
   const iconName = state.status === 'ready' ? 'check' : problem ? 'alert' : 'download'
   const Icon = { check: Check, alert: AlertCircle, download: Download }[iconName]
-  const tone = problem ? 'text-warning' : state.status === 'ready' ? 'text-success' : 'text-[#a599f5]'
+  const tone = problem ? 'text-warning' : state.status === 'ready' ? 'text-success' : 'text-[#f0ca8e]'
 
   return (
     <>

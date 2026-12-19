@@ -1,14 +1,13 @@
 import { Button } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, Laptop, VolumeX, WifiOff, Zap, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Laptop, WifiOff, Zap, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Backdrop } from '@/components/ui/Backdrop'
 import { InstantLogo } from '@/components/ui/Logo'
 import { WindowBar } from '@/components/ui/WindowBar'
 import { cn } from '@/lib/cn'
-import { useLanguage, useT } from '@/lib/i18n'
+import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
-import { usePrefsStore } from '@/store/prefs-store'
 import { EyeVisual } from './EyeVisual'
 import { ExportVisual } from './ExportVisual'
 import { HeroVisual } from './HeroVisual'
@@ -18,7 +17,6 @@ import { ReadyStep } from './ReadyStep'
 import { Aura } from './Aura'
 import { preloadPhotos } from './photos'
 import { EASE, Scene, STEP } from './Scene'
-import { preloadNarration, useNarration } from './voice'
 
 const STEPS = ['welcome', 'eye', 'keys', 'export', 'precision', 'ready'] as const
 type Step = (typeof STEPS)[number]
@@ -48,7 +46,7 @@ function Welcome() {
             transition={{ duration: 0.45, ease: EASE, delay: 0.55 + i * 0.07 }}
             className="glass inline-flex h-9 items-center gap-2 rounded-full pl-3 pr-3.5 text-[13px] text-white/80"
           >
-            <Icon className="size-3.5 text-[#b8adf8]" strokeWidth={2.2} aria-hidden />
+            <Icon className="size-3.5 text-[#f0ca8e]" strokeWidth={2.2} aria-hidden />
             {t(`onboarding.welcome.facts.${key}`)}
           </motion.li>
         ))}
@@ -69,7 +67,7 @@ function Keys() {
             initial={{ opacity: 0, y: 4, filter: 'blur(4px)' }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
             exit={{ opacity: 0, y: -4, filter: 'blur(4px)', transition: { duration: 0.15 } }}
-            className={tried ? 'text-white/70' : 'font-medium text-[#a599f5]'}
+            className={tried ? 'text-white/70' : 'font-medium text-[#f0ca8e]'}
           >
             {t(tried ? 'onboarding.keys.tried' : 'onboarding.keys.try')}
           </motion.p>
@@ -101,52 +99,6 @@ function ExportStep() {
 function PrecisionStep() {
   const t = useT()
   return <Scene visual={<PrecisionVisual />} title={t('onboarding.precision.title')} body={t('onboarding.precision.body')} />
-}
-
-/** Three bars that dance while the voice speaks, still when it pauses. */
-function VoiceBars({ speaking }: { speaking: boolean }) {
-  return (
-    <span aria-hidden className="flex h-4 items-center gap-[3px]">
-      {[0, 1, 2].map((i) => (
-        <span
-          key={i}
-          className="block h-full w-[3px] origin-center rounded-full bg-current transition-[scale] duration-300"
-          style={speaking ? { animation: `voice-bar 0.9s ease-in-out ${i * 0.15}s infinite` } : { scale: `1 ${[0.35, 0.6, 0.35][i]}` }}
-        />
-      ))}
-    </span>
-  )
-}
-
-/** Discreet switch for the voice-over, next to the main button. */
-function VoiceToggle({ speaking }: { speaking: boolean }) {
-  const t = useT()
-  const voice = usePrefsStore((s) => s.voice)
-  const setVoice = usePrefsStore((s) => s.setVoice)
-  const label = t(voice ? 'onboarding.voiceOff' : 'onboarding.voiceOn')
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={!voice}
-      onClick={() => setVoice(!voice)}
-      className="focus-ring flex size-10 items-center justify-center rounded-full text-white/35 transition-[color,background-color,scale] duration-200 hover:bg-white/[0.06] hover:text-white/80 active:scale-[0.96]"
-    >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={voice ? 'on' : 'off'}
-          className="flex"
-          initial={{ scale: 0.25, opacity: 0, filter: 'blur(4px)' }}
-          animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }}
-          exit={{ scale: 0.25, opacity: 0, filter: 'blur(4px)' }}
-          transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
-        >
-          {voice ? <VoiceBars speaking={speaking} /> : <VolumeX className="size-[18px]" />}
-        </motion.span>
-      </AnimatePresence>
-    </button>
-  )
 }
 
 /** Segments that fill as the tour goes; each one jumps to its step. */
@@ -194,12 +146,7 @@ export function Onboarding() {
   const step = STEPS[index]
   const last = index === STEPS.length - 1
 
-  const language = useLanguage()
-  const voice = usePrefsStore((s) => s.voice)
-
   useEffect(preloadPhotos, [])
-  useEffect(() => preloadNarration(language), [language])
-  const speaking = useNarration(step, language, voice)
 
   const go = useCallback(
     (to: number) => {
@@ -277,7 +224,6 @@ export function Onboarding() {
         </div>
         <Progress index={index} onGo={go} />
         <div className="flex items-center justify-end gap-2">
-          <VoiceToggle speaking={speaking} />
           <Button radius="full" className="btn-brand h-11 min-w-[148px] pl-6 pr-5 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={() => go(index + 1)}>
             <span className="relative inline-grid">
               <AnimatePresence mode="popLayout" initial={false}>

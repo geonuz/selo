@@ -65,11 +65,6 @@ impl TestSender {
     pub(crate) fn events(&self) -> Vec<String> {
         self.0.lock().iter().map(|(p, _)| p["event"].as_str().unwrap_or_default().to_string()).collect()
     }
-
-    /// The account token sent with each payload.
-    pub(crate) fn bearers(&self) -> Vec<Option<String>> {
-        self.0.lock().iter().map(|(_, b)| b.clone()).collect()
-    }
 }
 
 impl TelemetrySender for TestSender {

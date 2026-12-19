@@ -1,17 +1,11 @@
 import { heroui } from '@heroui/react'
 
-// Adapted from the theme of Pelli's web dashboard.
-// Same charter: `primary` is the neutral grey scale (defined in full, HeroUI
-// does not derive shades from DEFAULT), the violet accent #5840f0 stays a
-// literal used through low-opacity gradients/borders.
-//
-// Pelli Instant specifics:
-// - photos are judged on screen, so the `default` scale, backgrounds and
-//   contents are *neutral* greys (no zinc/blue cast that would bias colours);
-// - dark is the default theme: the primary button is light-on-dark there
-//   (a #202020 button would vanish on the dark background);
-// - focus rings use the violet accent so they stay visible in both themes;
-// - verdict colours (success/warning/danger) are calm, Apple-like tones.
+// selo Warm Editorial Darkroom theme:
+// - Photos are judged on screen, so the `default` scale, backgrounds and
+//   contents remain strictly *neutral* greys (no warm/blue cast biasing skin tones).
+// - Brand accents use Burnished Champagne Gold (#dfa24e / #f0ca8e) for focus
+//   rings, active states, and primary CTAs.
+// - Verdict colours (success/warning/danger) stay calm, clear, and distinct.
 
 const neutralLight = {
   50: '#fafafa',
@@ -55,7 +49,7 @@ export default heroui({
         foreground: '#171717',
         divider: 'rgba(0, 0, 0, 0.08)',
         overlay: '#000000',
-        focus: '#5840f0',
+        focus: '#b87725',
         content1: '#ffffff',
         content2: '#f6f6f6',
         content3: '#eeeeee',
@@ -76,8 +70,8 @@ export default heroui({
           foreground: '#ffffff',
         },
         secondary: {
-          DEFAULT: '#F2EAFA',
-          foreground: '#5840f0',
+          DEFAULT: '#fdf4e7',
+          foreground: '#9a6118',
         },
         success: { DEFAULT: '#1f9d4c', foreground: '#ffffff' },
         warning: { DEFAULT: '#c97a00', foreground: '#ffffff' },
@@ -90,7 +84,7 @@ export default heroui({
         foreground: '#ededed',
         divider: 'rgba(255, 255, 255, 0.08)',
         overlay: '#000000',
-        focus: '#a599f5',
+        focus: '#f0ca8e',
         content1: '#1a1a1a',
         content2: '#222222',
         content3: '#2b2b2b',
@@ -111,8 +105,8 @@ export default heroui({
           foreground: '#141414',
         },
         secondary: {
-          DEFAULT: '#2a2440',
-          foreground: '#a599f5',
+          DEFAULT: '#2c2317',
+          foreground: '#f0ca8e',
         },
         success: { DEFAULT: '#34c759', foreground: '#0b1f10' },
         warning: { DEFAULT: '#ffb340', foreground: '#241500' },

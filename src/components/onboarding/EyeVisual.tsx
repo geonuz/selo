@@ -31,8 +31,8 @@ function ScanBeam({ index }: { index: number }) {
       animate={{ y: ['-100%', '300%'], opacity: [0, 1, 1, 0] }}
       transition={{ duration: SCAN_FOR, ease: 'easeInOut', delay: SCAN_AT + index * SCAN_STEP, times: [0, 0.15, 0.85, 1] }}
     >
-      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#7c6af0]/25 to-[#7c6af0]/45" />
-      <div className="absolute inset-x-0 bottom-0 h-px bg-[#c9c1fb] shadow-[0_0_12px_2px_rgba(165,153,245,0.8)]" />
+      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#dfa24e]/22 to-[#dfa24e]/42" />
+      <div className="absolute inset-x-0 bottom-0 h-px bg-[#f5d7a3] shadow-[0_0_12px_2px_rgba(240,202,142,0.8)]" />
     </motion.div>
   )
 }

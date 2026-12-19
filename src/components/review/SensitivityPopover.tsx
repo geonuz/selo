@@ -93,7 +93,7 @@ export function SensitivityPopover() {
               <span className="relative">
                 <SlidersHorizontal className="size-3.5" />
                 {/* Badge on the icon: the bar keeps its width. */}
-                {custom && <span aria-hidden className="absolute -right-[3px] -top-[3px] size-[7px] rounded-full bg-[#a599f5] ring-2 ring-[#161616]" />}
+                {custom && <span aria-hidden className="absolute -right-[3px] -top-[3px] size-[7px] rounded-full bg-[#f0ca8e] ring-2 ring-[#161616]" />}
               </span>
             )
           }

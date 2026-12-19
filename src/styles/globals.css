@@ -165,31 +165,37 @@ img {
 }
 
 /*
- * Pelli charter (docs/specs/design-system-primary-gradients.md): one violet,
- * #5840f0, and its tints. No multi-hue gradients: surfaces are flat or nearly
- * flat, depth comes from hairline light rings, never from dark outlines.
+ * selo Warm Editorial Darkroom charter:
+ * - Review surfaces stay strictly neutral charcoal grey so photo skin tones
+ *   and white balance are judged accurately without a color cast.
+ * - Brand accents use Burnished Champagne Gold (#dfa24e) with high-contrast
+ *   espresso ink (#16110b, 8.4:1 AAA) on solid CTAs and soft gold (#f0ca8e)
+ *   for dark-surface emphasis.
  */
 :root {
-  --brand: #5840f0;
-  --brand-light: #6b52f0;
-  --brand-lighter: #7c6af0;
-  --brand-muted: #a599f5;
+  --brand: #dfa24e;
+  --brand-light: #eab366;
+  --brand-lighter: #f0c480;
+  --brand-muted: #f0ca8e;
+  --brand-deep: #b87725;
+  --brand-ink: #16110b;
+  --brand-rgb: 223, 162, 78;
   --ring-hairline: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
   --ring-hairline-hover: inset 0 0 0 1px rgba(255, 255, 255, 0.13), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
 /*
- * Background of the immersive screens (home, analysis, sign-in): a deep night
- * with two slow violet glows that breathe and lean a little towards the
- * pointer (--px / --py, set by <Backdrop />), a fine grain and a soft vignette.
- * The review workspace stays neutral grey around the photos.
+ * Background of the immersive screens (home, analysis, onboarding): a deep
+ * warm obsidian night with two slow golden-hour glows that breathe and lean
+ * towards the pointer (--px / --py, set by <Backdrop />), fine film grain,
+ * and a soft vignette. The review workspace stays neutral grey around photos.
  */
 .ambient {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background-color: #0b0a10;
+  background-color: #0c0b0a;
 }
 .ambient-layer {
   position: absolute;
@@ -199,7 +205,7 @@ img {
 .ambient-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(90px);
+  filter: blur(92px);
   will-change: transform;
 }
 .ambient-glow-1 {
@@ -208,7 +214,7 @@ img {
   left: 50%;
   top: -34vmax;
   margin-left: -32vmax;
-  background: radial-gradient(circle, rgba(88, 64, 240, 0.4), transparent 66%);
+  background: radial-gradient(circle, rgba(223, 162, 78, 0.28), transparent 66%);
   animation: ambient-breathe-1 18s ease-in-out infinite alternate;
 }
 .ambient-glow-2 {
@@ -216,20 +222,20 @@ img {
   height: 48vmax;
   right: -18vmax;
   bottom: -26vmax;
-  background: radial-gradient(circle, rgba(124, 106, 240, 0.18), transparent 66%);
+  background: radial-gradient(circle, rgba(240, 196, 128, 0.14), transparent 66%);
   animation: ambient-breathe-2 26s ease-in-out infinite alternate;
 }
 .ambient-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.05;
+  opacity: 0.045;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 .ambient-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(130% 100% at 50% 40%, transparent 60%, rgba(0, 0, 0, 0.35) 100%);
+  background: radial-gradient(130% 100% at 50% 40%, transparent 60%, rgba(0, 0, 0, 0.38) 100%);
 }
 @keyframes ambient-breathe-1 {
   0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.85; }
@@ -250,16 +256,16 @@ img {
 .glass {
   background-color: rgba(255, 255, 255, 0.04);
   box-shadow: var(--ring-hairline);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(135%);
+  -webkit-backdrop-filter: blur(24px) saturate(135%);
 }
 .glass-strong {
-  background-color: rgba(22, 20, 30, 0.98);
+  background-color: rgba(22, 21, 20, 0.98);
   box-shadow:
     var(--ring-hairline),
-    0 24px 64px -24px rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(30px) saturate(150%);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
+    0 24px 64px -24px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(30px) saturate(145%);
+  -webkit-backdrop-filter: blur(30px) saturate(145%);
 }
 /* Glass inside glass: WebKit does not stack backdrop blurs reliably. */
 .glass-strong .glass {
@@ -280,9 +286,9 @@ img {
 .glass-selected,
 .glass-selected:hover,
 .glass-strong .glass-selected {
-  background-color: rgba(88, 64, 240, 0.12);
+  background-color: rgba(var(--brand-rgb), 0.11);
   box-shadow:
-    inset 0 0 0 1px rgba(124, 106, 240, 0.55),
+    inset 0 0 0 1px rgba(var(--brand-rgb), 0.52),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -294,21 +300,21 @@ img {
 
 /*
  * Brand fills. `.btn-brand` is the one primary action of a screen: solid
- * Pelli violet, a light top edge, a soft violet lift. Pressed scale comes
- * from HeroUI (data-pressed), hence `scale` in the transitions.
+ * champagne gold with high-contrast espresso ink (#16110b, 8.4:1 AAA),
+ * a warm specular top edge, and a soft golden lift.
  */
 .brand-fill {
   background-color: var(--brand);
-  color: #fff;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.18);
+  color: var(--brand-ink);
+  box-shadow: inset 0 1px 0 0 rgba(255, 248, 232, 0.38);
 }
 .btn-brand {
   background-color: var(--brand);
-  color: #fff;
+  color: var(--brand-ink);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 0 1px 0 0 rgba(255, 248, 232, 0.42),
     0 1px 2px 0 rgba(0, 0, 0, 0.35),
-    0 10px 28px -12px rgba(88, 64, 240, 0.75);
+    0 10px 28px -12px rgba(var(--brand-rgb), 0.65);
   transition-property: background-color, box-shadow, opacity, transform, scale;
   transition-duration: 200ms;
   transition-timing-function: var(--ease-out-soft);
@@ -318,14 +324,14 @@ img {
   background-color: var(--brand-light);
   opacity: 1;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 1px 0 0 rgba(255, 248, 232, 0.48),
     0 1px 2px 0 rgba(0, 0, 0, 0.35),
-    0 12px 32px -12px rgba(107, 82, 240, 0.9);
+    0 12px 32px -12px rgba(var(--brand-rgb), 0.82);
 }
 .btn-brand[data-disabled='true'],
 .btn-brand:disabled {
   opacity: 0.4;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 0 rgba(255, 248, 232, 0.2);
 }
 .text-brand {
   color: var(--brand-muted);
@@ -351,12 +357,12 @@ img {
 .focus-ring:focus-visible {
   box-shadow:
     0 0 0 2px var(--heroui-background, #121212),
-    0 0 0 4px #5840f0;
+    0 0 0 4px var(--brand-deep);
 }
 .dark .focus-ring:focus-visible {
   box-shadow:
     0 0 0 2px #121212,
-    0 0 0 4px #a599f5;
+    0 0 0 4px var(--brand-muted);
 }
 
 /* Welcome tour: photos floating, a text caret, a progress bar on a loop. */

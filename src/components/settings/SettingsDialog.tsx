@@ -69,11 +69,11 @@ function SettingsNav({ current }: { current: SettingsTab }) {
           className={cn(
             'focus-ring flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-200',
             tab === current
-              ? 'bg-gradient-to-r from-[#5840f0]/12 to-[#5840f0]/[0.04] font-medium text-foreground ring-1 ring-[#5840f0]/15 dark:from-[#5840f0]/25 dark:to-[#5840f0]/[0.08] dark:ring-[#5840f0]/30'
+              ? 'bg-gradient-to-r from-[#dfa24e]/14 to-[#dfa24e]/[0.04] font-medium text-foreground ring-1 ring-[#dfa24e]/20 dark:from-[#dfa24e]/22 dark:to-[#dfa24e]/[0.06] dark:ring-[#dfa24e]/35'
               : 'text-default-600 hover:bg-default-100 dark:hover:bg-white/[0.04]',
           )}
         >
-          <Icon className={cn('size-4', tab === current ? 'text-[#5840f0] dark:text-[#a599f5]' : 'text-default-400')} />
+          <Icon className={cn('size-4', tab === current ? 'text-[#b87725] dark:text-[#f0ca8e]' : 'text-default-400')} />
           {t(`settings.nav.${tab}`)}
         </button>
       ))}
@@ -219,7 +219,7 @@ function AboutPanel() {
       <div className="flex items-center justify-between">
         <InstantLogo size="md" />
       </div>
-      <div className="mt-5 rounded-2xl border border-[#5840f0]/20 bg-[#5840f0]/[0.08] p-4">
+      <div className="mt-5 rounded-2xl border border-[#dfa24e]/25 bg-[#dfa24e]/[0.08] p-4">
         <p className="text-pretty text-[13px] leading-snug text-default-700">{t('settings.about.openSource')}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="flat" radius="lg" startContent={<Github className="size-4" />} onPress={() => void api().openExternal(GITHUB_URL)}>

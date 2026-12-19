@@ -63,7 +63,7 @@ function Chip({ criterion, value, onChange }: { criterion: Criterion; value: Cul
             'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-[background-color,color,box-shadow,border-color,opacity] duration-200 active:scale-[0.97]',
             option
               ? on
-                ? 'border border-transparent bg-[#5840f0]/20 text-foreground ring-1 ring-[#7c6af0]/45'
+                ? 'border border-transparent bg-[#dfa24e]/18 text-foreground ring-1 ring-[#dfa24e]/45'
                 : 'border border-dashed border-white/15 text-default-500 hover:border-white/25 hover:text-default-700'
               : on
                 ? 'bg-white/[0.07] text-foreground ring-1 ring-white/[0.09] hover:bg-white/[0.1]'
@@ -71,7 +71,7 @@ function Chip({ criterion, value, onChange }: { criterion: Criterion; value: Cul
             disabled && 'pointer-events-none opacity-40',
           )}
         >
-          <Icon className={cn('size-3.5 shrink-0', on ? 'text-[#a599f5]' : 'text-default-400')} strokeWidth={1.9} aria-hidden />
+          <Icon className={cn('size-3.5 shrink-0', on ? 'text-[#f0ca8e]' : 'text-default-400')} strokeWidth={1.9} aria-hidden />
           <span className={cn(!on && !option && 'line-through decoration-default-400/70')}>{t(CHIP_TEXT[key])}</span>
           {key === 'groupSimilar' && on && value.keepPerGroup > 1 && <span className="tabular text-[11px] text-default-500">×{value.keepPerGroup}</span>}
         </button>

@@ -22,7 +22,7 @@ export function ExportRunning({ onHide }: { onHide: () => void }) {
     <div className="flex flex-col items-center px-10 py-14 text-center" role="status" aria-live="polite">
       {phase === 'exporting' ? (
         <>
-          <Spinner color="current" className="text-[#5840f0] dark:text-[#a599f5]" />
+          <Spinner color="current" className="text-[#b87725] dark:text-[#f0ca8e]" />
           <p className="mt-5 text-base font-semibold text-foreground">{t('export.running')}</p>
           <p className="mt-1 text-sm text-default-500">{t('export.runningBody')}</p>
         </>
@@ -31,7 +31,7 @@ export function ExportRunning({ onHide }: { onHide: () => void }) {
           <IconBox icon={UploadCloud} size="lg" />
           <p className="mt-5 text-base font-semibold text-foreground">{t('export.uploading')}</p>
           <div className="mt-5 w-full max-w-md">
-            <Progress aria-label={t('export.uploading')} value={value} isIndeterminate={!upload} size="sm" classNames={{ indicator: 'bg-[#7c6af0]', track: 'bg-default-100 dark:bg-white/[0.06]' }} />
+            <Progress aria-label={t('export.uploading')} value={value} isIndeterminate={!upload} size="sm" classNames={{ indicator: 'bg-[#dfa24e]', track: 'bg-default-100 dark:bg-white/[0.06]' }} />
             <p className="tabular mt-2 text-xs text-default-500">
               {upload ? t('export.uploadProgress', { done: formatNumber(upload.done), total: formatNumber(upload.total), bytes: formatBytes(upload.bytesSent) }) : t('export.preparingGallery')}
             </p>

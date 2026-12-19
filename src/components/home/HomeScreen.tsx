@@ -58,7 +58,7 @@ export function HomeScreen() {
     <div className="relative flex h-full flex-col overflow-hidden text-white animate-fade-in">
       <Backdrop />
       {/* Whole-window glow while a folder is dragged over. */}
-      <div aria-hidden className={`pointer-events-none absolute inset-3 z-30 rounded-[28px] ring-2 ring-[#7c6af0]/60 transition-opacity duration-300 ${over ? 'opacity-100' : 'opacity-0'}`} />
+      <div aria-hidden className={`pointer-events-none absolute inset-3 z-30 rounded-[28px] ring-2 ring-[#dfa24e]/60 transition-opacity duration-300 ${over ? 'opacity-100' : 'opacity-0'}`} />
 
       <WindowBar>
         <InstantLogo size="sm" className="text-white" />

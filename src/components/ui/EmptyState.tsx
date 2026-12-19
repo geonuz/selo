@@ -22,7 +22,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'mx-auto flex max-w-md flex-col items-center rounded-2xl border border-[#5840f0]/10 bg-gradient-to-br from-[#5840f0]/[0.04] via-transparent to-[#5840f0]/[0.04] px-8 py-10 text-center dark:border-[#5840f0]/20 dark:from-[#5840f0]/[0.08] dark:to-[#5840f0]/[0.06]',
+        'mx-auto flex max-w-md flex-col items-center rounded-2xl border border-[#b87725]/15 bg-gradient-to-br from-[#dfa24e]/[0.05] via-transparent to-[#dfa24e]/[0.04] px-8 py-10 text-center dark:border-[#dfa24e]/20 dark:from-[#dfa24e]/[0.08] dark:to-[#dfa24e]/[0.05]',
         'animate-rise-in',
         className,
       )}

@@ -119,9 +119,9 @@ export const PhotoCard = memo(function PhotoCard({
           'photo-well relative overflow-hidden rounded-xl transition-[box-shadow,background-color] duration-200 ease-out',
           pending && !photo.thumbUrl && 'photo-shimmer',
           focused
-            ? 'ring-2 ring-[#5840f0] ring-offset-2 ring-offset-background dark:ring-[#a599f5]'
+            ? 'ring-2 ring-[#b87725] ring-offset-2 ring-offset-background dark:ring-[#f0ca8e]'
             : selected
-              ? 'ring-2 ring-[#5840f0]/60 dark:ring-[#a599f5]/60'
+              ? 'ring-2 ring-[#b87725]/60 dark:ring-[#f0ca8e]/60'
               : 'group-hover/card:ring-1 group-hover/card:ring-default-300 dark:group-hover/card:ring-white/15',
         )}
         style={{ height: imageHeight }}
@@ -132,7 +132,7 @@ export const PhotoCard = memo(function PhotoCard({
           </div>
         )}
         {selected && (
-          <span className="absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-[#5840f0] text-white shadow-md shadow-black/30 dark:bg-[#a599f5] dark:text-[#141414]">
+          <span className="absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b] shadow-md shadow-black/30">
             <Check className="size-3" strokeWidth={3} aria-hidden />
           </span>
         )}
@@ -147,7 +147,7 @@ export const PhotoCard = memo(function PhotoCard({
               <span
                 className={cn(
                   'rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm',
-                  retouchability === 'unrecoverable' ? 'bg-rose-600/90 text-white' : 'bg-amber-500/90 text-[#1b1200]',
+                  retouchability === 'unrecoverable' ? 'bg-rose-600/90 text-white' : 'bg-sky-500/90 text-white',
                 )}
               >
                 {t(retouchability === 'unrecoverable' ? 'selo.retouch.unrecoverableBadge' : 'selo.retouch.retouchableBadge')}
@@ -161,7 +161,7 @@ export const PhotoCard = memo(function PhotoCard({
               <span
                 className={cn(
                   'inline-flex h-5 min-w-0 items-center gap-1 truncate rounded-full px-2 text-[10px] font-semibold shadow-md',
-                  photo.mark.stage === 'final' ? 'bg-[#5840f0] text-white' : 'bg-rose-500/90 text-white',
+                  photo.mark.stage === 'final' ? 'bg-[#dfa24e] text-[#16110b]' : 'bg-rose-500/90 text-white',
                 )}
               >
                 {photo.mark.stage === 'final' ? <BadgeCheck className="size-3 shrink-0" aria-hidden /> : <Heart className="size-3 shrink-0 fill-current" aria-hidden />}
@@ -213,7 +213,7 @@ export const PhotoCard = memo(function PhotoCard({
           </div>
         )}
         {inDuplicates && best && (
-          <span className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-[#5840f0] px-2 text-[11px] font-semibold text-white shadow-md shadow-[#5840f0]/30">
+          <span className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-[#dfa24e] px-2 text-[11px] font-semibold text-[#16110b] shadow-md shadow-black/30">
             <Award className="size-3" aria-hidden />
             {t('compare.best')}
           </span>
@@ -225,8 +225,8 @@ export const PhotoCard = memo(function PhotoCard({
             onClick={onGroupBadge}
             title={`${t('review.card.group', { count: groupSize })} · ${t('review.groups.compare')} (C)`}
             className={cn(
-              'absolute right-2 top-2 flex h-6 items-center gap-1 rounded-full pl-1.5 pr-2 text-[11px] font-semibold text-white/95 transition-colors',
-              walking ? 'bg-[#5840f0] hover:bg-[#4a33e0]' : 'bg-black/65 hover:bg-black/80',
+              'absolute right-2 top-2 flex h-6 items-center gap-1 rounded-full pl-1.5 pr-2 text-[11px] font-semibold transition-colors',
+              walking ? 'bg-[#dfa24e] text-[#16110b] hover:bg-[#eab366]' : 'bg-black/65 text-white/95 hover:bg-black/80',
             )}
           >
             <Layers className="size-3" aria-hidden />
@@ -254,7 +254,7 @@ export const PhotoCard = memo(function PhotoCard({
         {/* The best of an unfolded or walked burst, wherever it sits in it. */}
         {best && !inDuplicates && (!closed || walking) && (
           <span title={t('compare.best')} className="flex">
-            <Award className="size-3 text-[#5840f0] dark:text-[#a599f5]" aria-label={t('compare.best')} />
+            <Award className="size-3 text-[#b87725] dark:text-[#f0ca8e]" aria-label={t('compare.best')} />
           </span>
         )}
         {photo.assessment && <span className="tabular text-[11px] text-default-400">{formatNumber(Math.round(photo.assessment.score))}</span>}

@@ -71,7 +71,7 @@ export function StatsView({ onBack }: { onBack: () => void }) {
         </button>
         <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-white">{t('stats.title')}</h2>
         <span className="ml-auto inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white/[0.035] px-3 py-1.5 text-[11.5px] text-white/50 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]">
-          <ShieldCheck className="size-3.5 shrink-0 text-[#a599f5]" strokeWidth={2} aria-hidden />
+          <ShieldCheck className="size-3.5 shrink-0 text-[#f0ca8e]" strokeWidth={2} aria-hidden />
           <span className="truncate">{t('stats.local')}</span>
         </span>
       </motion.div>

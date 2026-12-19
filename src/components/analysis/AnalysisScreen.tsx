@@ -89,7 +89,7 @@ function Sparks({ radius }: { radius: number }) {
       {sparks.map((s, i) => (
         <motion.span
           key={i}
-          className={cn('absolute left-1/2 top-1/2 rounded-full', i % 3 === 0 ? 'bg-[#a599f5]' : i % 3 === 1 ? 'bg-[#7c6af0]' : 'bg-white/80')}
+          className={cn('absolute left-1/2 top-1/2 rounded-full', i % 3 === 0 ? 'bg-[#f0ca8e]' : i % 3 === 1 ? 'bg-[#dfa24e]' : 'bg-white/80')}
           style={{ width: s.size, height: s.size, marginLeft: -s.size / 2, marginTop: -s.size / 2 }}
           initial={{ x: Math.cos(s.angle) * radius, y: Math.sin(s.angle) * radius, opacity: 0, scale: 0.4 }}
           animate={{ x: Math.cos(s.angle) * s.distance, y: Math.sin(s.angle) * s.distance, opacity: [0, 1, 0], scale: [0.4, 1, 0.6] }}
@@ -127,8 +127,8 @@ function OrbProgress({ value, done, orb }: { value: number; done: boolean; orb: 
       <svg width={side} height={side} className="absolute inset-0 -rotate-90" aria-hidden>
         <defs>
           <linearGradient id="analysis-ring" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#a599f5" />
-            <stop offset="100%" stopColor="#5840f0" />
+            <stop offset="0%" stopColor="#f5d7a3" />
+            <stop offset="100%" stopColor="#dfa24e" />
           </linearGradient>
         </defs>
         <circle cx={side / 2} cy={side / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={stroke} />
@@ -140,13 +140,13 @@ function OrbProgress({ value, done, orb }: { value: number; done: boolean; orb: 
           stroke="url(#analysis-ring)"
           strokeWidth={stroke}
           strokeLinecap="round"
-          style={{ pathLength: spring, filter: 'drop-shadow(0 0 6px rgba(124,106,240,0.8))' }}
+          style={{ pathLength: spring, filter: 'drop-shadow(0 0 6px rgba(223,162,78,0.8))' }}
         />
       </svg>
       {/* The head of the progress: a bright dot travelling around the ring. */}
       <motion.div aria-hidden className="pointer-events-none absolute inset-0" style={{ rotate }} animate={{ opacity: done ? 0 : 1 }} transition={{ duration: 0.3 }}>
         <span
-          className="absolute left-1/2 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_10px_3px_rgba(165,153,245,0.9),0_0_24px_6px_rgba(88,64,240,0.6)]"
+          className="absolute left-1/2 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#fff5e4] shadow-[0_0_10px_3px_rgba(240,202,142,0.9),0_0_24px_6px_rgba(223,162,78,0.6)]"
           style={{ top: side / 2 - r }}
         />
       </motion.div>
@@ -405,7 +405,7 @@ function RunningText() {
             {maximum && (
               <>
                 <span className="mx-2 text-white/20">·</span>
-                <span className="text-[#a599f5]">{t('analysis.maximum')}</span>
+                <span className="text-[#f0ca8e]">{t('analysis.maximum')}</span>
               </>
             )}
           </>
@@ -419,7 +419,7 @@ function ResultText({ counts, total, durationMs }: { counts: DecisionCounts; tot
   const t = useT()
   return (
     <motion.div key="result" variants={BLOCK} initial="hidden" animate="show" exit="exit" className="flex flex-col items-center text-center">
-      <motion.p variants={RISE} className="text-[15px] font-medium text-[#a599f5]">
+      <motion.p variants={RISE} className="text-[15px] font-medium text-[#f0ca8e]">
         {t('analysisScreen.doneTitle')}
       </motion.p>
       <div className="mt-1.5">

@@ -8,7 +8,7 @@ export function Toggle({ classNames, ...props }: SwitchProps) {
       {...props}
       classNames={{
         ...classNames,
-        wrapper: `group-data-[selected=true]:!bg-[#5840f0] dark:group-data-[selected=true]:!bg-[#7c6af0] ${classNames?.wrapper ?? ''}`,
+        wrapper: `group-data-[selected=true]:!bg-[#b87725] dark:group-data-[selected=true]:!bg-[#dfa24e] ${classNames?.wrapper ?? ''}`,
         thumb: `bg-white shadow-sm ${classNames?.thumb ?? ''}`,
       }}
     />

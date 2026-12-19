@@ -131,7 +131,7 @@ function OutputCard({
           className="focus-ring flex w-full items-center gap-4 rounded-2xl p-4 text-left"
         >
           {head}
-          <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,color] duration-300', on ? 'border-transparent bg-white text-[#5840f0]' : 'border-white/20 text-transparent')}>
+          <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,color] duration-300', on ? 'border-transparent bg-[#dfa24e] text-[#16110b]' : 'border-white/20 text-transparent')}>
             <AnimatePresence initial={false}>
               {on && (
                 <motion.span initial={{ opacity: 0, scale: 0.25, filter: 'blur(4px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} exit={{ opacity: 0, scale: 0.25, filter: 'blur(4px)' }} transition={{ type: 'spring', duration: 0.3, bounce: 0 }}>
@@ -315,7 +315,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
                   className={cn(
                     'focus-ring rounded-full px-3 py-1 text-xs font-medium transition-colors',
                     scope === opt.value
-                      ? 'bg-[#5840f0] text-white'
+                      ? 'bg-[#dfa24e] font-semibold text-[#16110b]'
                       : 'bg-white/[0.05] text-default-400 hover:bg-white/[0.1] hover:text-foreground',
                   )}
                 >
@@ -330,7 +330,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
         <div className="glass rounded-2xl p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3.5">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#5840f0]/20 text-[#b6abff]">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#dfa24e]/18 text-[#f0ca8e]">
                 <ClipboardCopy className="size-5" />
               </span>
               <div>
@@ -369,7 +369,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
               onClick={() => setIncludeNotes((v) => !v)}
               className={cn(
                 'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                includeNotes ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-500 hover:bg-white/[0.1]',
+                includeNotes ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45' : 'bg-white/[0.06] text-default-500 hover:bg-white/[0.1]',
               )}
             >
               {t('selo.export.includeNotes')}
@@ -431,7 +431,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
                   }
                   className={cn(
                     'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    (options.zipSelected?.includeRaw ?? true) ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
+                    (options.zipSelected?.includeRaw ?? true) ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
                   )}
                 >
                   RAW
@@ -446,7 +446,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
                   }
                   className={cn(
                     'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    (options.zipSelected?.includeJpeg ?? true) ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
+                    (options.zipSelected?.includeJpeg ?? true) ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
                   )}
                 >
                   JPEG

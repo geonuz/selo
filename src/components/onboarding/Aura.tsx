@@ -9,10 +9,9 @@ interface Light {
 }
 
 /**
- * Three lights per step, Pelli violets only: the brand violet, its lighter
- * tint and a deep indigo. Each step moves them where its visual is, so the
- * light travels with the story (the orb, the scanned photos, the keys, the
- * Lightroom window, the two precision cards, the last orb).
+ * Three lights per step, selo golden-hour tones only: burnished champagne gold,
+ * soft warm sand, and deep bronze. Each step moves them where its visual is,
+ * so the light travels with the story.
  */
 const MOODS: Light[][] = [
   // welcome: a halo around the orb, a faint lilac rising from below
@@ -53,7 +52,7 @@ const MOODS: Light[][] = [
   ],
 ]
 
-const COLOURS = ['rgba(88, 64, 240, 0.9)', 'rgba(165, 153, 245, 0.55)', 'rgba(42, 31, 168, 0.9)']
+const COLOURS = ['rgba(223, 162, 78, 0.82)', 'rgba(245, 215, 163, 0.45)', 'rgba(130, 78, 24, 0.85)']
 
 /**
  * Background light of the welcome tour: three blurred glows that glide to

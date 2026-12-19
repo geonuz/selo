@@ -104,7 +104,7 @@ export function ShortcutsDialog() {
               </section>
             ))}
           </div>
-          <div className="mt-4 flex items-center justify-between rounded-xl border border-[#5840f0]/10 bg-gradient-to-r from-[#5840f0]/[0.04] to-transparent px-4 py-3 dark:border-[#5840f0]/20 dark:from-[#5840f0]/[0.1]">
+          <div className="mt-4 flex items-center justify-between rounded-xl border border-[#b87725]/15 bg-gradient-to-r from-[#dfa24e]/[0.05] to-transparent px-4 py-3 dark:border-[#dfa24e]/20 dark:from-[#dfa24e]/[0.1]">
             <span className="text-[13px] text-default-700">{t('shortcuts.autoAdvance')}</span>
             <Toggle isSelected={autoAdvance} onValueChange={setAutoAdvance} aria-label={t('shortcuts.autoAdvance')} />
           </div>

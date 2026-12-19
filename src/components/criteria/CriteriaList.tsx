@@ -145,7 +145,7 @@ function KeepPerGroup({ value, onChange, density, disabled }: Required<Omit<Prop
 function CompactLine({ icon: Icon, label, hint, disabled, accent = false, children }: { icon?: LucideIcon; label: string; hint?: string; disabled: boolean; accent?: boolean; children: ReactNode }) {
   return (
     <div className={cn('flex items-center gap-2.5 py-1.5 transition-opacity duration-200 short:py-[5px]', disabled && 'opacity-45')}>
-      <span className={cn('flex size-4 shrink-0 items-center justify-center transition-colors duration-200', hint && 'self-start pt-[3px]', accent ? 'text-[#a599f5]' : 'text-default-400')} aria-hidden>
+      <span className={cn('flex size-4 shrink-0 items-center justify-center transition-colors duration-200', hint && 'self-start pt-[3px]', accent ? 'text-[#f0ca8e]' : 'text-default-400')} aria-hidden>
         {Icon && <Icon className="size-4" strokeWidth={1.9} />}
       </span>
       <span className="min-w-0 flex-1">

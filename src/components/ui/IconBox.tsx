@@ -9,7 +9,7 @@ const SIZES = {
 } as const
 
 const TONES = {
-  accent: 'bg-gradient-to-br from-[#5840f0]/15 to-[#5840f0]/5 dark:from-[#5840f0]/25 dark:to-[#5840f0]/10 text-[#5840f0] dark:text-[#a599f5]',
+  accent: 'bg-gradient-to-br from-[#dfa24e]/18 to-[#dfa24e]/5 dark:from-[#dfa24e]/22 dark:to-[#dfa24e]/8 text-[#b87725] dark:text-[#f0ca8e]',
   success: 'bg-gradient-to-br from-success/20 to-success/5 text-success',
   warning: 'bg-gradient-to-br from-warning/20 to-warning/5 text-warning',
   danger: 'bg-gradient-to-br from-danger/20 to-danger/5 text-danger',

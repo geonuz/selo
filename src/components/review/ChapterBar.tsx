@@ -8,13 +8,13 @@ import { useLanguage, useT } from '@/lib/i18n'
 import { useReviewStore } from '@/store/review-store'
 
 const SEGMENT_COLORS = [
-  'bg-[#7c6af0]',
+  'bg-[#dfa24e]',
   'bg-sky-400',
   'bg-emerald-400',
-  'bg-amber-400',
   'bg-rose-400',
-  'bg-violet-400',
+  'bg-amber-300',
   'bg-teal-400',
+  'bg-indigo-400',
 ] as const
 
 function ChapterRenamePopover({
@@ -86,7 +86,7 @@ function ChapterRenamePopover({
                   onClick={() => commit(p)}
                   className={cn(
                     'rounded-full px-2 py-0.5 text-[11px] transition-colors',
-                    draft === p ? 'bg-[#5840f0] text-white' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.12] hover:text-foreground',
+                    draft === p ? 'bg-[#dfa24e] font-semibold text-[#16110b]' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.12] hover:text-foreground',
                   )}
                 >
                   {p}
@@ -151,7 +151,7 @@ export function ChapterBar() {
   }
 
   return (
-    <div className="shrink-0 border-b border-white/[0.05] bg-[#131315]/90 px-4 py-1.5">
+    <div className="shrink-0 border-b border-white/[0.06] bg-[#131313] px-4 py-1.5">
       <div className="flex items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
@@ -179,7 +179,7 @@ export function ChapterBar() {
                 className={cn(
                   'inline-flex h-7 shrink-0 items-center gap-1 rounded-full pl-2.5 pr-1.5 text-[11px] font-medium ring-1 transition-all',
                   active
-                    ? 'bg-[#5840f0]/25 text-white ring-[#8d7df5]/55'
+                    ? 'bg-[#dfa24e]/20 text-[#f5d7a3] ring-[#dfa24e]/55'
                     : ch.needsAttention
                       ? 'bg-amber-500/10 text-amber-200 ring-amber-400/35 hover:bg-amber-500/15'
                       : 'bg-white/[0.03] text-default-400 ring-white/[0.06] hover:bg-white/[0.08] hover:text-foreground',
@@ -235,7 +235,7 @@ export function ChapterBar() {
                   aria-label={`${ch.label}: ${ch.picked}`}
                   onClick={() => setScene(activeSceneId === ch.id ? null : ch.id)}
                   className={cn(
-                    'h-full border-r border-[#131315] last:border-r-0 transition-opacity hover:opacity-100',
+                    'h-full border-r border-[#131313] last:border-r-0 transition-opacity hover:opacity-100',
                     color,
                     activeSceneId !== null && activeSceneId !== ch.id ? 'opacity-30' : 'opacity-85',
                   )}

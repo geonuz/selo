@@ -139,7 +139,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
         onClick={() => void toggleStage('final', { ids, advance: false })}
         className={cn(
           pill,
-          finalized ? 'bg-[#5840f0] text-white shadow-[0_4px_16px_rgba(88,64,240,0.4)]' : 'text-white/75 hover:bg-white/10 hover:text-white',
+          finalized ? 'bg-[#dfa24e] text-[#16110b] shadow-[0_4px_16px_rgba(223,162,78,0.4)]' : 'text-white/75 hover:bg-white/10 hover:text-white',
         )}
       >
         <BadgeCheck className="size-4" strokeWidth={2.2} />
@@ -152,7 +152,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
           aria-keyshortcuts="S"
           title={`${t('marks.chooseHint')} (S)`}
           onClick={() => void choose({ id: photo.id, advance: false })}
-          className={cn(pill, 'animate-fade-in bg-[#5840f0]/25 text-[#ddd7ff] hover:bg-[#5840f0]/40 hover:text-white')}
+          className={cn(pill, 'animate-fade-in bg-[#dfa24e]/22 text-[#f5d7a3] hover:bg-[#dfa24e]/35 hover:text-white')}
         >
           <Crown className="size-4" strokeWidth={2.2} />
           {t('marks.choose')}

@@ -90,7 +90,7 @@ function Chip({ active, title, onPress, children }: { active: boolean; title?: s
       className={cn(
         'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-all duration-200 ease-out',
         active
-          ? 'bg-[#5840f0]/25 text-white ring-1 ring-[#7c6af0]/50'
+          ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/50'
           : 'bg-white/[0.04] text-default-500 ring-1 ring-white/[0.06] hover:bg-white/[0.08] hover:text-foreground',
       )}
     >

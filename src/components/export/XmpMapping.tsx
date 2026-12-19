@@ -133,7 +133,7 @@ export function XmpMapping() {
           type="button"
           aria-expanded={editing}
           onClick={() => setEditing(!editing)}
-          className="focus-ring relative h-7 shrink-0 rounded-full px-2.5 text-xs font-semibold text-[#5840f0] transition-[background-color,scale] duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-1.5 hover:bg-[#5840f0]/10 active:scale-[0.96] dark:text-[#a599f5]"
+          className="focus-ring relative h-7 shrink-0 rounded-full px-2.5 text-xs font-semibold text-[#b87725] transition-[background-color,scale] duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-1.5 hover:bg-[#dfa24e]/12 active:scale-[0.96] dark:text-[#f0ca8e]"
         >
           {editing ? t('common.done') : t('export.xmpMap.edit')}
         </button>

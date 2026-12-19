@@ -35,16 +35,16 @@ export function SearchField({ autoFocus = false }: { autoFocus?: boolean }) {
     <div
       className={cn(
         'group flex h-8 w-full items-center gap-2 rounded-full border px-3 transition-all duration-200 ease-out',
-        'border-default-200/80 bg-default-100/50 focus-within:border-[#5840f0]/40 focus-within:bg-[#5840f0]/[0.04] dark:border-white/[0.07] dark:bg-white/[0.03] dark:focus-within:border-[#a599f5]/40 dark:focus-within:bg-[#5840f0]/10',
-        active && 'border-[#5840f0]/30 bg-[#5840f0]/[0.05] dark:border-[#a599f5]/30 dark:bg-[#5840f0]/10',
+        'border-default-200/80 bg-default-100/50 focus-within:border-[#b87725]/40 focus-within:bg-[#dfa24e]/[0.05] dark:border-white/[0.07] dark:bg-white/[0.03] dark:focus-within:border-[#f0ca8e]/45 dark:focus-within:bg-[#dfa24e]/10',
+        active && 'border-[#b87725]/30 bg-[#dfa24e]/[0.06] dark:border-[#f0ca8e]/35 dark:bg-[#dfa24e]/10',
         !available && 'opacity-50',
       )}
       title={available ? undefined : t('review.search.unavailable')}
     >
       {search.status === 'loading' ? (
-        <Spinner size="sm" color="current" className="size-3.5 text-[#5840f0] dark:text-[#a599f5]" classNames={{ wrapper: 'size-3.5' }} />
+        <Spinner size="sm" color="current" className="size-3.5 text-[#b87725] dark:text-[#f0ca8e]" classNames={{ wrapper: 'size-3.5' }} />
       ) : (
-        <Sparkles className="size-3.5 shrink-0 text-[#5840f0] dark:text-[#a599f5]" aria-hidden />
+        <Sparkles className="size-3.5 shrink-0 text-[#b87725] dark:text-[#f0ca8e]" aria-hidden />
       )}
       <input
         ref={input}

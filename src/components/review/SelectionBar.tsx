@@ -133,7 +133,7 @@ export function SelectionBar() {
       label: t('selo.funnel.final'),
       count: stageCounts.final,
       icon: BadgeCheck,
-      activeClass: 'bg-[#5840f0]/30 text-[#d8d0ff] ring-[#8d7df5]/50',
+      activeClass: 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-[#dfa24e]/55',
     },
   ]
 
@@ -153,7 +153,7 @@ export function SelectionBar() {
           ? 'text-amber-300'
           : quota.state === 'over'
             ? 'text-rose-400'
-            : 'text-[#b6abff]'
+            : 'text-[#f0ca8e]'
 
   const barTone =
     !quota
@@ -164,7 +164,7 @@ export function SelectionBar() {
           ? 'bg-amber-400'
           : quota.state === 'over'
             ? 'bg-rose-500'
-            : 'bg-[#7c6af0]'
+            : 'bg-[#dfa24e]'
 
   const quotaMessage = quota
     ? quota.state === 'exact'
@@ -177,7 +177,7 @@ export function SelectionBar() {
     : null
 
   return (
-    <div className="shrink-0 border-b border-white/[0.05] bg-[#141414]/90">
+    <div className="shrink-0 border-b border-white/[0.06] bg-[#141414]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <nav aria-label={t('selo.funnel.label')} className="flex items-center gap-1.5">
@@ -246,7 +246,7 @@ export function SelectionBar() {
             <button
               type="button"
               onClick={launchWorldCup}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.03] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.06] transition-all duration-150 hover:bg-[#5840f0]/20 hover:text-[#d8d0ff] hover:ring-[#8d7df5]/45"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.03] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.06] transition-all duration-150 hover:bg-[#dfa24e]/18 hover:text-[#f5d7a3] hover:ring-[#dfa24e]/45"
             >
               <Trophy className="size-3.5" aria-hidden />
               <span>{t('selo.worldcup.startBtn')}</span>
@@ -310,7 +310,7 @@ export function SelectionBar() {
                       onClick={() => setDraftEvent(ev)}
                       className={cn(
                         'focus-ring rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors',
-                        draftEvent === ev ? 'bg-[#5840f0]/25 text-white ring-1 ring-[#7c6af0]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
+                        draftEvent === ev ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
                       )}
                     >
                       {t(`selo.goal.events.${ev}`)}
@@ -343,7 +343,7 @@ export function SelectionBar() {
                       onClick={() => setDraftTarget(String(n))}
                       className={cn(
                         'rounded-full px-2 py-0.5 text-[11px] font-medium tabular transition-colors',
-                        draftTarget === String(n) ? 'bg-[#5840f0] text-white' : 'bg-white/[0.05] text-default-400 hover:bg-white/[0.1] hover:text-foreground',
+                        draftTarget === String(n) ? 'bg-[#dfa24e] font-semibold text-[#16110b]' : 'bg-white/[0.05] text-default-400 hover:bg-white/[0.1] hover:text-foreground',
                       )}
                     >
                       {n}
@@ -472,7 +472,7 @@ export function SelectionBar() {
             <button
               type="button"
               onClick={() => void handlePromoteMutual()}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#5840f0] px-3 text-[11px] font-semibold text-white shadow-md shadow-[#5840f0]/30 transition-colors hover:bg-[#6a54f5]"
+              className="focus-ring btn-brand inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold"
             >
               <Sparkles className="size-3.5" aria-hidden />
               <span>{t('selo.joint.promoteBtn', { count: formatNumber(promotableMutualCount) })}</span>

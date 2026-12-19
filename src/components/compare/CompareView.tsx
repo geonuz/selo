@@ -25,14 +25,14 @@ const Pane = memo(function Pane({ id, index, best }: { id: string; index: number
     <div
       className={cn(
         'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--loupe-bg)] ring-1 transition-shadow duration-200',
-        best ? 'ring-2 ring-[#5840f0]/70 dark:ring-[#a599f5]/70' : 'ring-default-200/70 dark:ring-white/[0.07]',
+        best ? 'ring-2 ring-[#b87725]/70 dark:ring-[#f0ca8e]/70' : 'ring-default-200/70 dark:ring-white/[0.07]',
       )}
     >
       <div className="relative min-h-0 flex-1">
         <ZoomableImage src={url} fallbackSrc={photo.thumbUrl} photoWidth={photo.width} photoHeight={photo.height} zoom={zoom} onZoom={setZoom} padding={14} label={photo.fileName} />
         <span className="pointer-events-none absolute left-3 top-3 flex size-6 items-center justify-center rounded-md bg-black/55 text-xs font-semibold text-white backdrop-blur-md">{index + 1}</span>
         {best && (
-          <span className="pointer-events-none absolute right-3 top-3 inline-flex h-6 items-center gap-1 rounded-full bg-[#5840f0] px-2.5 text-[11px] font-semibold text-white shadow-lg shadow-[#5840f0]/30">
+          <span className="pointer-events-none absolute right-3 top-3 inline-flex h-6 items-center gap-1 rounded-full bg-[#dfa24e] px-2.5 text-[11px] font-semibold text-[#16110b] shadow-lg shadow-black/30">
             <Award className="size-3.5" aria-hidden />
             {t('compare.best')}
           </span>
@@ -154,7 +154,7 @@ export function CompareView() {
             className={cn(
               'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold ring-1 transition-colors',
               worldCup
-                ? 'bg-[#5840f0]/30 text-[#e0d9ff] ring-[#8d7df5]/55'
+                ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-[#dfa24e]/55'
                 : 'bg-white/[0.04] text-default-400 ring-white/[0.08] hover:bg-white/[0.09] hover:text-foreground',
             )}
           >

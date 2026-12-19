@@ -45,7 +45,6 @@ const CHECKOUT_KEY: &str = "plus.checkout";
 const VERIFIED_KEY: &str = "plus.verified_at";
 /// Random id of this device when the system has none (data dir).
 const DEVICE_ID_FILE: &str = "device-id";
-const VERIFY_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Crockford base32: no I, L, O, U.
 const CROCKFORD: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -455,40 +454,11 @@ impl Engine {
         self.plus_changed(&before, Via::Key);
         Ok(self.plus_status())
     }
-
-    /// Asks Pelli whether the licence is still active, at most once a day:
-    /// anything but `active` forgets it. Offline: nothing changes.
-    pub(crate) fn verify_license_if_due(&self) {
-        let _changing = self.plus.changing.lock();
-        let Some(license) = self.kv_json::<StoredLicense>(LICENSE_KEY) else { return };
-        let now = now_ms();
-        let last: Option<i64> = self.kv_get(VERIFIED_KEY).ok().flatten().and_then(|t| t.parse().ok());
-        if last.is_some_and(|t| t <= now && now - t < VERIFY_EVERY_MS) {
-            return;
-        }
-        let before = self.plus_status();
-        match self.pelli(None).plus_verify(&license.token) {
-            Ok(status) if status == "active" => {
-                if let Err(e) = self.kv_set(VERIFIED_KEY, &now.to_string()) {
-                    log::warn!("licence check not recorded: {e}");
-                }
-            }
-            Ok(status) => {
-                log::warn!("Plus licence {status}: removed from this computer");
-                if let Err(e) = self.forget_license() {
-                    log::warn!("licence not removed: {e}");
-                }
-                self.plus_changed(&before, Via::Key);
-            }
-            Err(e) => log::info!("Plus licence not checked: {e}"),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pelli::{Account, Plan};
     use crate::testing::{sign_token, test_engine, Recorder, TestSender, TEST_SEED};
     use serde_json::json;
     use std::sync::Arc;

@@ -46,7 +46,7 @@ export function EmptyGrid() {
         body={content.body}
         action={
           filtered || search.hits ? (
-            <Button variant="flat" className="bg-[#5840f0]/10 text-[#5840f0] hover:bg-[#5840f0]/20 dark:text-[#a599f5]" onPress={clearFilters}>
+            <Button variant="flat" className="bg-[#dfa24e]/12 text-[#b87725] hover:bg-[#dfa24e]/20 dark:text-[#f0ca8e]" onPress={clearFilters}>
               {t('review.empty.clearFilters')}
             </Button>
           ) : undefined

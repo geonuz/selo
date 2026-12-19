@@ -21,7 +21,7 @@
         "minHeight": 680,
         "center": true,
         "dragDropEnabled": true,
-        "backgroundColor": "#0b0a12",
+        "backgroundColor": "#0c0b0a",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }
@@ -39,13 +39,11 @@
   "bundle": {
     "active": true,
     "targets": [
-      "app",
-      "dmg",
       "nsis"
     ],
     "category": "Photography",
     "shortDescription": "Local AI photo selector for event & retouching picks",
-    "longDescription": "selo helps you select your best wedding, birthday, and event photos for retouching — 100% locally on your computer with open-source AI.",
+    "longDescription": "selo helps you select your best wedding, birthday, and event photos for retouching — 100% locally on your Windows PC with open-source AI.",
     "publisher": "selo",
     "copyright": "Copyright © 2026 selo contributors & Synapsr (MIT)",
     "homepage": "https://github.com/geonuz/selo",
@@ -53,32 +51,8 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "macOS": {
-      "minimumSystemVersion": "12.0",
-      "hardenedRuntime": true,
-      "dmg": {
-        "background": "installer/dmg-background.tiff",
-        "windowSize": {
-          "width": 680,
-          "height": 472
-        },
-        "windowPosition": {
-          "x": 400,
-          "y": 180
-        },
-        "appPosition": {
-          "x": 180,
-          "y": 226
-        },
-        "applicationFolderPosition": {
-          "x": 500,
-          "y": 226
-        }
-      }
-    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

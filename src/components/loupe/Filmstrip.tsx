@@ -37,7 +37,7 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
       onClick={() => useReviewStore.getState().focus(shownId)}
       className={cn(
         'photo-well absolute top-2 bottom-2 overflow-hidden rounded-lg transition-[box-shadow,opacity] duration-200',
-        focused ? 'ring-2 ring-[#5840f0] ring-offset-2 ring-offset-[var(--loupe-bg)] dark:ring-[#a599f5]' : 'opacity-75 hover:opacity-100',
+        focused ? 'ring-2 ring-[#b87725] ring-offset-2 ring-offset-[var(--loupe-bg)] dark:ring-[#f0ca8e]' : 'opacity-75 hover:opacity-100',
         !photo.thumbUrl && 'photo-shimmer',
       )}
       style={{ left: start, width: ITEM_W }}
@@ -50,8 +50,8 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
         <span
           aria-hidden
           className={cn(
-            'absolute right-1 top-1 flex h-[18px] items-center gap-0.5 rounded-full pl-1 pr-1.5 text-[10px] font-semibold text-white/95',
-            walkIndex >= 0 ? 'bg-[#5840f0]' : 'bg-black/65',
+            'absolute right-1 top-1 flex h-[18px] items-center gap-0.5 rounded-full pl-1 pr-1.5 text-[10px] font-semibold',
+            walkIndex >= 0 ? 'bg-[#dfa24e] text-[#16110b]' : 'bg-black/65 text-white/95',
           )}
         >
           <Layers className="size-2.5" />
