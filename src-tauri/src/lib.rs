@@ -294,7 +294,7 @@ fn update_command(invoke: tauri::ipc::Invoke) -> bool {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -303,8 +303,11 @@ pub fn run() {
         }))
         .plugin(log_plugin())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init());
+    if updates::is_enabled() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .setup(setup)
         .invoke_handler(|invoke| {
             let command = invoke.message.command().to_string();
