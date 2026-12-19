@@ -361,7 +361,7 @@ impl ProjectState {
             let Some(assessment) = self.assessments.get(&a.id) else {
                 continue;
             };
-            if !self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some()) {
+            if self.analyses.get(&a.id).is_none_or(|r| r.metrics.is_none()) {
                 continue;
             }
             let default_mark = UserMark::default();
