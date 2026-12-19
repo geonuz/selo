@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { playSound } from '@/lib/sound'
 import { usePlusStore } from './plus-store'
-import { applyMarkPatch, chooseChanges, countDecisions, type MarkChange } from '@/lib/review/decision'
+import { applyMarkPatch, chooseChanges, countDecisions, toggledFlagForDecision, type MarkChange } from '@/lib/review/decision'
 import {
   clickSelection,
   focusAfterMark,
@@ -137,6 +137,7 @@ export interface ReviewState extends Derived {
   setStackGroups: (stack: boolean) => void
   toggleGroup: (groupId: number) => void
   clearFilters: () => void
+  toggleDecision: (target: 'selected' | 'alternative' | 'rejected', options?: MarkOptions) => Promise<void>
   toggleStage: (stage: Exclude<SelectionStage, 'none'>, options?: MarkOptions) => Promise<void>
   vote: (value: Vote, options?: MarkOptions) => Promise<void>
   promoteMutualPicksToFinal: () => Promise<number>
@@ -406,14 +407,39 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       setFilters({ reason: null, sceneId: null, camera: null, funnel: 'all', consensus: 'all' })
       if (get().search.hits) get().clearSearch()
     },
-    toggleStage: async (stage, options = {}) => {
+    toggleDecision: async (target, options = {}) => {
       const s = get()
       const ids = options.ids ?? markTargets(s, s.visibleIds)
       if (!ids.length) return
-      const already = ids.every((id) => s.photos[id]?.mark.stage === stage)
-      const nextStage: SelectionStage = already ? (stage === 'final' ? 'shortlist' : 'none') : stage
-      const patch: Partial<UserMark> = nextStage === 'none' ? { stage: 'none' } : { stage: nextStage, flag: 'pick' }
-      await get().mark(patch, { ...options, ids, advance: options.advance ?? false })
+      if (ids.length === 1) {
+        const photo = s.photos[ids[0]]
+        if (!photo) return
+        const nextFlag = toggledFlagForDecision(photo, target)
+        await get().mark({ flag: nextFlag }, { ...options, ids, advance: options.advance ?? false })
+        return
+      }
+      const allInTarget = ids.every((id) => s.photos[id]?.decision === target)
+      if (!allInTarget) {
+        const flag = target === 'selected' ? 'pick' : target === 'alternative' ? 'alternative' : 'reject'
+        await get().mark({ flag }, { ...options, ids, advance: options.advance ?? false })
+        return
+      }
+      // Every selected photo is already in `target`: toggle each out using its AI fallback.
+      const buckets: Record<string, string[]> = {}
+      for (const id of ids) {
+        const photo = s.photos[id]
+        if (!photo) continue
+        const f = toggledFlagForDecision(photo, target)
+        ;(buckets[f] ??= []).push(id)
+      }
+      const changes: MarkChange[] = Object.entries(buckets).map(([f, list]) => ({
+        ids: list,
+        patch: { flag: f as UserMark['flag'] },
+      }))
+      if (changes.length) await get().markMany(changes)
+    },
+    toggleStage: async (stage, options = {}) => {
+      await get().toggleDecision(stage === 'final' ? 'selected' : 'alternative', options)
     },
     vote: async (value, options = {}) => {
       const s = get()
@@ -429,10 +455,10 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const s = get()
       if (!s.projectId) return 0
       const ids = Object.values(s.photos)
-        .filter((p) => p.mark.flag !== 'reject' && p.mark.voteA === 'pick' && p.mark.voteB === 'pick' && p.mark.stage !== 'final')
+        .filter((p) => p.mark.flag !== 'reject' && p.mark.voteA === 'pick' && p.mark.voteB === 'pick' && p.decision !== 'selected')
         .map((p) => p.id)
       if (!ids.length) return 0
-      await get().markMany([{ ids, patch: { flag: 'pick', stage: 'final' } }])
+      await get().markMany([{ ids, patch: { flag: 'pick' } }])
       return ids.length
     },
     updateProjectMeta: async (patch) => {

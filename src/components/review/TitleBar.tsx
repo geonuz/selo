@@ -11,6 +11,7 @@ import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { isMac, modLabel } from '@/lib/platform'
 import type { FilterTab } from '@/lib/review/view'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { DecisionDot } from '@/components/ui/Decision'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
@@ -130,16 +131,35 @@ export function TitleBar() {
   const setTab = useReviewStore((s) => s.setTab)
   const goHome = useAppStore((s) => s.goHome)
   const openDialog = useAppStore((s) => s.openDialog)
+  const mode = useWorkspaceStore((s) => s.mode)
+  const closeOverlay = useWorkspaceStore((s) => s.closeOverlay)
+  const inOverlay = mode !== 'grid'
   const current: FilterTab = TABS.includes(tab as (typeof TABS)[number]) ? tab : 'all'
   // A narrow window keeps the tabs clear of the tools: no dots, no count on "all".
   const roomy = useMediaQuery('(min-width: 1280px)')
   const tabsRef = useRef<HTMLDivElement>(null)
+  const [confirmFresh, setConfirmFresh] = useState(false)
+
+  const backLabel = inOverlay ? t('loupe.backToGrid') : t('review.backToProjects')
+  const onBack = () => {
+    if (inOverlay) closeOverlay()
+    else goHome()
+  }
 
   return (
     <WindowBar className="border-b border-white/[0.06] bg-[#161616]">
-      <Tooltip content={t('review.backToProjects')} delay={400} closeDelay={0}>
-        <Button isIconOnly size="sm" variant="light" radius="full" aria-label={t('review.backToProjects')} onPress={goHome} className="h-8 w-8 min-w-8 text-default-500 hover:text-foreground">
+      <Tooltip content={backLabel} delay={400} closeDelay={0}>
+        <Button
+          isIconOnly={!inOverlay}
+          size="sm"
+          variant="light"
+          radius="full"
+          aria-label={backLabel}
+          onPress={onBack}
+          className={inOverlay ? 'h-8 gap-1 px-2.5 text-xs font-medium text-default-300 hover:bg-white/[0.08] hover:text-foreground' : 'h-8 w-8 min-w-8 text-default-500 hover:text-foreground'}
+        >
           <ChevronLeft className="size-[18px]" />
+          {inOverlay && <span>{t('loupe.backToGrid')}</span>}
         </Button>
       </Tooltip>
       <TitleAndSearch tabs={tabsRef} />
@@ -159,7 +179,7 @@ export function TitleBar() {
                 t('review.tabs.all')
               ) : (
                 <span className="inline-flex items-center gap-1.5">
-                  {roomy && <DecisionDot decision={value} size={6} />}
+                  {roomy && <DecisionDot decision={value} size={13} />}
                   {t(`review.tabs.${value}`)}
                 </span>
               ),
@@ -183,9 +203,13 @@ export function TitleBar() {
             <DropdownItem
               key="rerun"
               startContent={refine ? <Microscope className="size-4" /> : <RefreshCw className="size-4" />}
-              onPress={() => project && void useAppStore.getState().analyze(project)}
+              onPress={() => {
+                if (!project) return
+                if (refine) void useAppStore.getState().analyze(project, project.settings, false)
+                else setConfirmFresh(true)
+              }}
             >
-              {refine ? t('analysis.rerunMaximum') : t('analysis.rerun')}
+              {refine ? t('analysis.rerunMaximum') : t('analysis.rerunFresh')}
             </DropdownItem>
             <DropdownItem key="reveal" startContent={<FolderSearch className="size-4" />} onPress={() => project && void api().revealInFolder(project.rootPath)}>
               {isMac() ? t('common.revealInFinder') : t('common.revealInExplorer')}
@@ -206,6 +230,16 @@ export function TitleBar() {
           {t('review.export')}
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirmFresh}
+        title={t('analysis.rerunFreshTitle')}
+        body={t('analysis.rerunFreshBody')}
+        confirmLabel={t('analysis.rerunFreshConfirm')}
+        onConfirm={() => {
+          if (project) void useAppStore.getState().analyze(project, project.settings, true)
+        }}
+        onClose={() => setConfirmFresh(false)}
+      />
     </WindowBar>
   )
 }

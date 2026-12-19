@@ -204,7 +204,8 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
                 Some(s) => s,
                 None => engine.settings.read().cull.clone(),
             };
-            engine.start_analysis(&project_id, settings)?;
+            let fresh = arg::<Option<bool>>(args, "fresh")?.unwrap_or(false);
+            engine.start_analysis_with_options(&project_id, settings, fresh)?;
             Ok(Value::Null)
         }
         "cancel_analysis" => {

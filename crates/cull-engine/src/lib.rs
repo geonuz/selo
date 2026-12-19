@@ -841,8 +841,19 @@ impl Engine {
 
     /// Start (or resume) the analysis of a project in the background.
     /// Photos already analysed with the same file and models are skipped.
-    /// Maximum precision needs Plus (Standard otherwise).
     pub fn start_analysis(self: &Arc<Self>, project_id: &str, settings: CullSettings) -> Result<()> {
+        self.start_analysis_with_options(project_id, settings, false)
+    }
+
+    /// Start the analysis of a project in the background. When `fresh` is true,
+    /// cached AI analyses are cleared first so every photo is re-analysed from 0%
+    /// (user marks, ratings, notes and votes are preserved).
+    pub fn start_analysis_with_options(
+        self: &Arc<Self>,
+        project_id: &str,
+        settings: CullSettings,
+        fresh: bool,
+    ) -> Result<()> {
         let mut row = self.project_row(project_id)?;
         let cancel = {
             let mut running = self.running.lock();
@@ -853,6 +864,17 @@ impl Engine {
             running.insert(project_id.to_string(), flag.clone());
             flag
         };
+        if fresh {
+            self.store.lock().clear_analyses(project_id)?;
+            row.analyzed_at = None;
+            if let Some(state) = self.states.lock().get(project_id).cloned() {
+                let mut st = state.lock();
+                st.analyses.clear();
+                st.assessments.clear();
+                st.groups.clear();
+                st.scenes.clear();
+            }
+        }
         row.settings = settings;
         self.store.lock().upsert_project(&row)?;
         let engine = self.clone();

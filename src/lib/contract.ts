@@ -35,7 +35,7 @@ export type Reason =
   | 'lowAesthetic'
 export type GroupKind = 'burst' | 'similar' | 'exact'
 export type Sensitivity = 'strict' | 'balanced' | 'lenient'
-export type Flag = 'none' | 'pick' | 'reject'
+export type Flag = 'none' | 'pick' | 'alternative' | 'review' | 'reject'
 export type ColorLabel = 'none' | 'red' | 'yellow' | 'green' | 'blue' | 'purple'
 export type FinalDecision = 'selected' | 'alternative' | 'toReview' | 'rejected'
 /** 3-bucket decision mapping used for Lightroom/Bridge XMP sidecars (`PerDecision<T>`). */
@@ -47,7 +47,7 @@ export type SelectionStage = 'none' | 'shortlist' | 'final'
 /** Independent reviewer vote in 2-person joint selection mode. */
 export type Vote = 'none' | 'pick' | 'veto'
 /** Which subset of photos to include in studio delivery exports. */
-export type ExportScope = 'selected' | 'finalOnly' | 'shortlistAndFinal'
+export type ExportScope = 'selected' | 'selectedAndAlternative' | 'finalOnly' | 'shortlistAndFinal'
 /** `loading`: the Maximum pack's models load, before the first photo. */
 export type Stage = 'scanning' | 'loading' | 'analyzing' | 'grouping' | 'done'
 export interface NormRect {
@@ -774,8 +774,8 @@ export interface CullApi {
   getProject(projectId: string): Promise<ProjectData>
   updateProjectMeta(projectId: string, patch: ProjectMetaPatch): Promise<ProjectSummary>
 
-  /** Returns immediately; progress via events. Never needs an account. */
-  startAnalysis(projectId: string, settings: CullSettings): Promise<void>
+  /** Returns immediately; progress via events. Never needs an account. `fresh` discards cached AI measures. */
+  startAnalysis(projectId: string, settings: CullSettings, fresh?: boolean): Promise<void>
   cancelAnalysis(projectId: string): Promise<void>
   /** re-run decisions on cached measures (instant, no re-analysis) */
   recompute(projectId: string, settings: CullSettings): Promise<ProjectData>

@@ -60,7 +60,7 @@ export interface AppState {
   openProject: (project: ProjectSummary) => Promise<void>
   removeProject: (projectId: string) => Promise<void>
   /** analyse `project` with its criteria (or `settings`), on the analysis screen */
-  analyze: (project: ProjectSummary, settings?: CullSettings) => Promise<void>
+  analyze: (project: ProjectSummary, settings?: CullSettings, fresh?: boolean) => Promise<void>
   /** start the pending first analysis with the criteria chosen for it, optionally kept as the defaults */
   confirmAnalysis: (settings: CullSettings, remember: boolean, meta?: ProjectMetaPatch) => Promise<void>
   dismissAnalysis: () => void
@@ -249,9 +249,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  analyze: async (project, settings = project.settings) => {
+  analyze: async (project, settings = project.settings, fresh = false) => {
     useWorkspaceStore.getState().reset()
-    useAnalysisStore.getState().prepare({ ...project, settings })
+    useAnalysisStore.getState().prepare({ ...project, settings }, fresh)
     set({ screen: 'analysis', dialog: null, pendingAnalysis: null })
     try {
       const data = await api().getProject(project.id)
@@ -259,7 +259,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch {
       /* the analysis streams the photos anyway */
     }
-    await useAnalysisStore.getState().start(project.id, settings)
+    await useAnalysisStore.getState().start(project.id, settings, fresh)
   },
 
   confirmAnalysis: async (settings, remember, meta) => {

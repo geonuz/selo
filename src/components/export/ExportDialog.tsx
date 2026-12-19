@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DECISION_BG } from '@/components/ui/Decision'
+import { DecisionDot } from '@/components/ui/Decision'
 import type { ExportOptions, ExportScope } from '@/lib/contract'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -160,16 +160,13 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const dateOrder = useReviewStore((s) => s.dateOrder)
   const phase = useExportStore((s) => s.phase)
   const run = useExportStore((s) => s.run)
-  const stageCounts = useReviewStore((s) => s.stageCounts)
 
   const [options, setOptions] = useState<ExportOptions>(() => {
     const base = remembered ?? DEFAULT_EXPORT
     const savedScope = base.scope ?? 'selected'
-    // Never trap the user on an empty scope inherited from another project.
-    if (!remembered && stageCounts.final > 0) return { ...base, scope: 'finalOnly' }
-    if (savedScope === 'finalOnly' && stageCounts.final === 0) return { ...base, scope: 'selected' }
-    if (savedScope === 'shortlistAndFinal' && stageCounts.shortlist === 0) return { ...base, scope: 'selected' }
-    return base
+    // Keep only the two unified scopes (`selected` or `selectedAndAlternative`).
+    if (savedScope === 'selectedAndAlternative') return base
+    return { ...base, scope: 'selected' }
   })
   const [separator, setSeparator] = useState<'newline' | 'comma'>('newline')
   const [withExtension, setWithExtension] = useState(false)
@@ -278,8 +275,11 @@ function ExportContent({ onClose }: { onClose: () => void }) {
 
   const scopeOptions: { value: ExportScope; label: string; count: number }[] = [
     { value: 'selected', label: t('selo.export.scopeSelected', { count: formatNumber(counts.selected) }), count: counts.selected },
-    { value: 'shortlistAndFinal', label: t('selo.export.scopeShortlist', { count: formatNumber(counts.shortlistAndFinal) }), count: counts.shortlistAndFinal },
-    { value: 'finalOnly', label: t('selo.export.scopeFinal', { count: formatNumber(counts.final) }), count: counts.final },
+    {
+      value: 'selectedAndAlternative',
+      label: t('selo.export.scopeShortlist', { count: formatNumber(counts.selected + counts.alternative) }),
+      count: counts.selected + counts.alternative,
+    },
   ]
 
   return (
@@ -292,9 +292,9 @@ function ExportContent({ onClose }: { onClose: () => void }) {
           <h2 className="text-xl font-semibold tracking-tight text-foreground">{t('export.title')}</h2>
           <p className="mt-0.5 flex items-center gap-3 text-[13px] text-default-500">
             <span className="truncate">{project.name}</span>
-            {(['selected', 'toReview', 'rejected'] as const).map((d) => (
+            {(['selected', 'alternative', 'toReview', 'rejected'] as const).map((d) => (
               <span key={d} className="inline-flex items-center gap-1.5">
-                <span className={cn('size-1.5 rounded-full', DECISION_BG[d])} />
+                <DecisionDot decision={d} size={11} />
                 <span className="tabular">{formatNumber(counts[d])}</span>
               </span>
             ))}
@@ -303,7 +303,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
       </div>
 
       <ModalBody className="gap-2.5 px-7 py-4 [@media(max-height:760px)]:py-3">
-        {(counts.shortlistAndFinal > 0 || counts.final > 0 || scope !== 'selected') && (
+        {(counts.alternative > 0 || scope !== 'selected') && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/[0.03] px-4 py-2.5 ring-1 ring-white/[0.06]">
             <span className="text-xs font-medium text-default-500">{t('selo.export.scopeLabel')}</span>
             <div className="flex flex-wrap gap-1.5">

@@ -1,6 +1,6 @@
-import { Award, BadgeCheck, Check, Clock, Flag, Heart, Layers, ScanFace, StickyNote } from 'lucide-react'
+import { Award, Check, Clock, Layers, ScanFace, StickyNote } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
-import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
+import { DecisionDot } from '@/components/ui/Decision'
 import { LabelSwatch, StarsBadge } from '@/components/ui/Marks'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
 import { resolveReviewerNames } from '@/lib/chapters'
@@ -165,61 +165,46 @@ export const PhotoCard = memo(function PhotoCard({
             )}
           </div>
         )}
-        {(photo.mark.stage !== 'none' || hasVotes || groupFaces) && (
-          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-between gap-1">
-            {photo.mark.stage !== 'none' ? (
-              <span
-                className={cn(
-                  'inline-flex h-5 min-w-0 items-center gap-1 truncate rounded-full px-2 text-[10px] font-semibold shadow-md',
-                  photo.mark.stage === 'final' ? 'bg-[#dfa24e] text-[#16110b]' : 'bg-rose-500/90 text-white',
-                )}
-              >
-                {photo.mark.stage === 'final' ? <BadgeCheck className="size-3 shrink-0" aria-hidden /> : <Heart className="size-3 shrink-0 fill-current" aria-hidden />}
-                <span className="truncate">{t(photo.mark.stage === 'final' ? 'selo.funnel.stageFinal' : 'selo.funnel.stageShortlist')}</span>
-              </span>
-            ) : (
-              <span />
-            )}
-            {(hasVotes || groupFaces) && (
-              <div className="flex shrink-0 items-center gap-1">
-                {hasVotes && reviewers && (
-                  <div
-                    className={cn(
-                      'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
-                      mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
-                    )}
-                  >
-                    {photo.mark.voteA !== 'none' && (
-                      <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
-                        {reviewers.a.slice(0, 2)}
-                        {photo.mark.voteA === 'pick' ? '✓' : '✕'}
-                      </span>
-                    )}
-                    {photo.mark.voteB !== 'none' && (
-                      <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
-                        {reviewers.b.slice(0, 2)}
-                        {photo.mark.voteB === 'pick' ? '✓' : '✕'}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {groupFaces && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={onFaceAuditBadge}
-                    title={t('selo.faceAudit.openBtn', { count: photo.faces.length })}
-                    className={cn(
-                      'pointer-events-auto inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md transition-colors',
-                      closedFaceCount > 0 ? 'bg-rose-600/90 text-white hover:bg-rose-500' : 'bg-black/65 text-white/90 hover:bg-black/85',
-                    )}
-                  >
-                    <ScanFace className="size-3" aria-hidden />
-                    <span className="tabular">{t('selo.faceAudit.cardBadge', { count: formatNumber(photo.faces.length) })}</span>
-                  </button>
-                )}
-              </div>
-            )}
+        {(hasVotes || groupFaces) && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-end gap-1">
+            <div className="flex shrink-0 items-center gap-1">
+              {hasVotes && reviewers && (
+                <div
+                  className={cn(
+                    'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
+                    mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
+                  )}
+                >
+                  {photo.mark.voteA !== 'none' && (
+                    <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
+                      {reviewers.a.slice(0, 2)}
+                      {photo.mark.voteA === 'pick' ? '✓' : '✕'}
+                    </span>
+                  )}
+                  {photo.mark.voteB !== 'none' && (
+                    <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
+                      {reviewers.b.slice(0, 2)}
+                      {photo.mark.voteB === 'pick' ? '✓' : '✕'}
+                    </span>
+                  )}
+                </div>
+              )}
+              {groupFaces && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={onFaceAuditBadge}
+                  title={t('selo.faceAudit.openBtn', { count: photo.faces.length })}
+                  className={cn(
+                    'pointer-events-auto inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md transition-colors',
+                    closedFaceCount > 0 ? 'bg-rose-600/90 text-white hover:bg-rose-500' : 'bg-black/65 text-white/90 hover:bg-black/85',
+                  )}
+                >
+                  <ScanFace className="size-3" aria-hidden />
+                  <span className="tabular">{t('selo.faceAudit.cardBadge', { count: formatNumber(photo.faces.length) })}</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
         {inDuplicates && best && (
@@ -251,7 +236,7 @@ export const PhotoCard = memo(function PhotoCard({
         )}
       </div>
       <div className="flex items-center gap-1.5 px-1" style={{ height: CARD_INFO_HEIGHT }}>
-        <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={pending} size={7} />
+        <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={pending} size={13} />
         <span className={cn('min-w-0 flex-1 truncate text-xs', rejected ? 'text-default-400' : 'text-default-600')}>{photo.fileName}</span>
         <LabelSwatch label={photo.mark.label} size={8} />
         {hasNote && (
@@ -260,7 +245,6 @@ export const PhotoCard = memo(function PhotoCard({
           </span>
         )}
         <StarsBadge rating={photo.mark.rating} />
-        {photo.mark.flag !== 'none' && <Flag className={cn('size-3', DECISION_TEXT[photo.decision], photo.mark.flag === 'pick' && 'fill-current')} aria-hidden />}
         {/* The best of an unfolded or walked burst, wherever it sits in it. */}
         {best && !inDuplicates && (!closed || walking) && (
           <span title={t('compare.best')} className="flex">

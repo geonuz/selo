@@ -44,8 +44,8 @@ export interface AnalysisState {
   supportOffered: boolean
   /** the support dialog is open over the result, before the review */
   supportOpen: boolean
-  prepare: (project: ProjectSummary) => void
-  start: (projectId: string, settings: CullSettings) => Promise<void>
+  prepare: (project: ProjectSummary, fresh?: boolean) => void
+  start: (projectId: string, settings: CullSettings, fresh?: boolean) => Promise<void>
   onPhotos: (projectId: string, photos: PhotoView[]) => void
   cancel: () => Promise<void>
   onProgress: (progress: Progress & { projectId: string; counts?: DecisionCounts; moves?: DecisionMove[] }) => void
@@ -79,10 +79,23 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   supportOffered: false,
   supportOpen: false,
 
-  prepare: (project) => {
+  prepare: (project, fresh = false) => {
     decided = new Map()
-    hasAuthoritativeCounts = false
-    set({ project, projectId: project.id, recent: [], moves: [], counts: ZERO, lastSummary: null, error: null, cancelled: false, supportOffered: false, supportOpen: false })
+    const hasPartial = (project.analyzedCount ?? 0) > 0
+    const resumeCounts = !fresh && hasPartial ? project.counts : ZERO
+    hasAuthoritativeCounts = !fresh && hasPartial
+    set({
+      project,
+      projectId: project.id,
+      recent: [],
+      moves: [],
+      counts: resumeCounts,
+      lastSummary: null,
+      error: null,
+      cancelled: false,
+      supportOffered: false,
+      supportOpen: false,
+    })
   },
 
   onPhotos: (projectId, photos) => {
@@ -106,12 +119,16 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
     set({ recent: recent.slice(-RECENT_MAX) })
   },
 
-  start: async (projectId, settings) => {
+  start: async (projectId, settings, fresh = false) => {
+    const prev = get()
+    const resuming = !fresh && prev.projectId === projectId && (prev.project?.analyzedCount ?? 0) > 0
     decided = new Map()
-    hasAuthoritativeCounts = false
+    hasAuthoritativeCounts = resuming
+    const initialDone = resuming ? prev.project?.analyzedCount ?? 0 : 0
+    const initialTotal = resuming ? prev.project?.photoCount ?? 0 : 0
     set({
       projectId,
-      counts: ZERO,
+      counts: resuming ? prev.counts : ZERO,
       moves: [],
       lastSummary: null,
       running: true,
@@ -121,10 +138,10 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
       error: null,
       supportOffered: false,
       supportOpen: false,
-      progress: { stage: 'scanning', done: 0, total: 0, current: null, photosPerSecond: 0, etaMs: null },
+      progress: { stage: 'scanning', done: initialDone, total: initialTotal, current: null, photosPerSecond: 0, etaMs: null },
     })
     try {
-      await api().startAnalysis(projectId, settings)
+      await api().startAnalysis(projectId, settings, fresh)
     } catch (error) {
       const e = toCullError(error)
       get().onError({ projectId, code: e.code, message: e.message })

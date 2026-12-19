@@ -581,6 +581,8 @@ pub enum Flag {
     #[default]
     None,
     Pick,
+    Alternative,
+    Review,
     Reject,
 }
 
@@ -773,6 +775,8 @@ pub enum FinalDecision {
 pub fn final_decision(ai: Option<Verdict>, mark: &UserMark) -> FinalDecision {
     match mark.flag {
         Flag::Pick => FinalDecision::Selected,
+        Flag::Alternative => FinalDecision::Alternative,
+        Flag::Review => FinalDecision::ToReview,
         Flag::Reject => FinalDecision::Rejected,
         Flag::None => match ai {
             Some(Verdict::Keep) => FinalDecision::Selected,
@@ -824,6 +828,10 @@ mod tests {
     fn user_flag_wins() {
         let pick = UserMark { flag: Flag::Pick, ..Default::default() };
         assert_eq!(final_decision(Some(Verdict::Reject), &pick), FinalDecision::Selected);
+        let alt = UserMark { flag: Flag::Alternative, ..Default::default() };
+        assert_eq!(final_decision(Some(Verdict::Keep), &alt), FinalDecision::Alternative);
+        let rev = UserMark { flag: Flag::Review, ..Default::default() };
+        assert_eq!(final_decision(Some(Verdict::Reject), &rev), FinalDecision::ToReview);
         let none = UserMark::default();
         assert_eq!(final_decision(Some(Verdict::Maybe), &none), FinalDecision::ToReview);
     }

@@ -77,6 +77,7 @@ export function stripExtension(fileName: string): string {
 
 export function matchesExportScope(photo: PhotoView, scope: ExportScope): boolean {
   if (photo.decision === 'rejected') return false
+  if (scope === 'selectedAndAlternative') return photo.decision === 'selected' || photo.decision === 'alternative'
   if (scope === 'finalOnly') return photo.mark.stage === 'final'
   if (scope === 'shortlistAndFinal') return photo.mark.stage === 'shortlist' || photo.mark.stage === 'final'
   return photo.decision === 'selected'

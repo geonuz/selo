@@ -184,8 +184,10 @@ pub(crate) fn props_for(payload: &XmpPayload, existing: &[(String, String, Strin
     }
 
     let write_flag = match (payload.flag, payload.flag_source) {
-        // Unflagged (To review): the flag Pelli wrote goes back to none.
-        (Flag::None, _) => value(existing, PELLI_NS, "Pick").is_some() && flag_is_pellis(existing),
+        // Unflagged (To review / Alternative): the flag Pelli wrote goes back to none.
+        (Flag::None | Flag::Alternative | Flag::Review, _) => {
+            value(existing, PELLI_NS, "Pick").is_some() && flag_is_pellis(existing)
+        }
         (_, XmpSource::Photographer) => true,
         (_, XmpSource::Decision) => flag_is_pellis(existing),
     };
@@ -193,7 +195,7 @@ pub(crate) fn props_for(payload: &XmpPayload, existing: &[(String, String, Strin
         let (pick, good) = match payload.flag {
             Flag::Pick => ("1", Some("true")),
             Flag::Reject => ("-1", Some("false")),
-            Flag::None => ("0", None),
+            Flag::None | Flag::Alternative | Flag::Review => ("0", None),
         };
         props.push(Prop { ns: XMPDM_NS, local: "pick", value: Some(pick.to_string()) });
         props.push(Prop { ns: XMPDM_NS, local: "good", value: good.map(str::to_string) });

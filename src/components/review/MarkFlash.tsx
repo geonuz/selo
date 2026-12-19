@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { BadgeCheck, Ban, Check, FlagOff, Heart, Star, ThumbsUp, X } from 'lucide-react'
+import { BadgeCheck, Ban, CircleHelp, CircleX, FlagOff, Heart, Star, ThumbsUp } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LABEL_COLOR } from '@/components/ui/Marks'
 import { resolveReviewerNames } from '@/lib/chapters'
@@ -85,15 +85,31 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.flag === 'pick') {
     return (
       <>
-        <Check className="size-[18px] text-success" strokeWidth={2.6} aria-hidden />
-        {t('marks.flash.picked')}
+        <BadgeCheck className="size-[18px] text-[#f0ca8e]" strokeWidth={2.4} aria-hidden />
+        {t('verdict.selected')}
+      </>
+    )
+  }
+  if (patch.flag === 'alternative') {
+    return (
+      <>
+        <Heart className="size-[18px] fill-rose-400 text-rose-400" strokeWidth={2.2} aria-hidden />
+        {t('verdict.alternative')}
+      </>
+    )
+  }
+  if (patch.flag === 'review') {
+    return (
+      <>
+        <CircleHelp className="size-[18px] text-amber-300" strokeWidth={2.2} aria-hidden />
+        {t('verdict.toReview')}
       </>
     )
   }
   if (patch.flag === 'reject') {
     return (
       <>
-        <X className="size-[18px] text-danger" strokeWidth={2.6} aria-hidden />
+        <CircleX className="size-[18px] text-danger" strokeWidth={2.4} aria-hidden />
         {t('marks.flash.rejected')}
       </>
     )

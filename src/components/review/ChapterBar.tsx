@@ -119,12 +119,11 @@ export function ChapterBar() {
   const project = useReviewStore((s) => s.project)
   const scenes = useReviewStore((s) => s.scenes)
   const photos = useReviewStore((s) => s.photos)
-  const stageCounts = useReviewStore((s) => s.stageCounts)
   const activeSceneId = useReviewStore((s) => s.filters.sceneId)
   const setScene = useReviewStore((s) => s.setScene)
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
 
-  const mode = stageCounts.final > 0 ? 'final' : stageCounts.shortlist > 0 ? 'shortlist' : 'selected'
+  const mode = 'selected' as const
 
   const chapters = useMemo(() => {
     if (!project || scenes.length < 2) return []
@@ -172,12 +171,12 @@ export function ChapterBar() {
           {chapters.map((ch, idx) => {
             const active = activeSceneId === ch.id
             const time = formatChapterTime(ch.startMs, ch.endMs)
-            const dotColor = SEGMENT_COLORS[idx % SEGMENT_COLORS.length]
+            const badgeNum = String(idx + 1).padStart(2, '0')
             return (
               <div
                 key={ch.id}
                 className={cn(
-                  'inline-flex h-7 shrink-0 items-center gap-1 rounded-full pl-2.5 pr-1.5 text-[11px] font-medium ring-1 transition-all',
+                  'inline-flex h-7 shrink-0 items-center gap-1 rounded-full pl-1.5 pr-1.5 text-[11px] font-medium ring-1 transition-all',
                   active
                     ? 'bg-[#dfa24e]/20 text-[#f5d7a3] ring-[#dfa24e]/55'
                     : ch.needsAttention
@@ -191,7 +190,15 @@ export function ChapterBar() {
                   onClick={() => setScene(active ? null : ch.id)}
                   className="focus-ring inline-flex h-full items-center gap-1.5 rounded-full"
                 >
-                  <span className={cn('size-1.5 shrink-0 rounded-full', dotColor)} aria-hidden />
+                  <span
+                    className={cn(
+                      'tabular inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] font-bold tracking-tight',
+                      active ? 'bg-[#dfa24e] text-[#16110b]' : 'bg-white/[0.1] text-default-300',
+                    )}
+                    aria-hidden
+                  >
+                    {badgeNum}
+                  </span>
                   <span className="max-w-[120px] truncate">{ch.label}</span>
                   {time && <span className="hidden text-[10px] opacity-55 sm:inline">{time}</span>}
                   <span className={cn('tabular rounded-full px-1.5 py-px text-[10px] font-semibold', ch.needsAttention ? 'bg-amber-500/20 text-amber-200' : 'bg-black/25')}>

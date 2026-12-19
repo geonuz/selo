@@ -53,7 +53,8 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     getProject: (projectId) => call(COMMANDS.getProject, { projectId }),
     updateProjectMeta: (projectId, patch) => call(COMMANDS.updateProjectMeta, { projectId, patch }),
 
-    startAnalysis: (projectId, settings) => call(COMMANDS.startAnalysis, { projectId, settings }),
+    startAnalysis: (projectId, settings, fresh) =>
+      call(COMMANDS.startAnalysis, fresh ? { projectId, settings, fresh: true } : { projectId, settings }),
     cancelAnalysis: (projectId) => call(COMMANDS.cancelAnalysis, { projectId }),
     recompute: (projectId, settings) => call(COMMANDS.recompute, { projectId, settings }),
 

@@ -102,8 +102,8 @@ export function computeConsensusCounts(photos: Readonly<Record<string, PhotoView
     if (b !== 'none') votedB += 1
     if (a === 'pick' && b === 'pick') {
       bothPick += 1
-      // Allow mutual human picks to override AI rejections; only skip explicit manual rejects.
-      if (p.mark.flag !== 'reject' && p.mark.stage !== 'final') promotableMutual += 1
+      // Allow mutual human picks to promote into Final Selection (`selected`); skip explicit manual rejects.
+      if (p.mark.flag !== 'reject' && p.decision !== 'selected') promotableMutual += 1
     } else if (a === 'pick' || b === 'pick') {
       onePick += 1
     }

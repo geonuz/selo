@@ -221,7 +221,18 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
       </Section>
 
       {group && group.photoIds.length > 1 && (
-        <Section title={t('inspector.group')} aside={<span className="tabular text-xs text-default-500">{t('inspector.groupRank', { rank: frames.indexOf(photo.id) + 1, count: frames.length })}</span>}>
+        <Section
+          title={t('inspector.group')}
+          aside={
+            <span className="tabular text-xs text-default-500">
+              {t('inspector.groupRank', {
+                pos: frames.indexOf(photo.id) + 1,
+                rank: Math.max(1, group.photoIds.indexOf(photo.id) + 1),
+                count: frames.length,
+              })}
+            </span>
+          }
+        >
           <GroupStrip ids={frames} best={group.photoIds[0]} current={photo.id} />
           <Button
             size="sm"

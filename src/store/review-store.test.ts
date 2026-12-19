@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type CullApi } from '@/lib/contract'
 import { setApi } from '@/lib/api'
 import { createMockApi } from '@/lib/api/mock'
-import { pickCompareWinner } from '@/hooks/use-workspace-keyboard'
+import { applyCompareDraft, pickCompareWinner } from '@/hooks/use-workspace-keyboard'
 import { setNotifier, type ToastInput } from '@/lib/notify'
 import { burstFrames, groupOrder } from '@/lib/review/view'
 import { usePrefsStore } from './prefs-store'
@@ -230,25 +230,36 @@ describe('review store', () => {
     setNotifier(() => {})
   })
 
-  it('chooses in the compare view with the same rule: the page shown, the selected photos of the others', async () => {
+  it('stages picks in compare tournament draft without mutating until applied, and supports undo', async () => {
     await setup()
     const s = useReviewStore.getState()
-    const pick = (decision: string, not: string[]) => s.visibleIds.find((id) => s.photos[id].decision === decision && !not.includes(id)) as string
-    const page = s.visibleIds.slice(0, 4)
-    const selected = pick('selected', page)
-    const toReview = pick('toReview', page)
+    const page = s.visibleIds.slice(0, 6)
+    const beforeFlags = Object.fromEntries(page.map((id) => [id, s.photos[id].mark.flag]))
     useWorkspaceStore.getState().reset()
-    useWorkspaceStore.getState().openCompare([...page, selected, toReview])
+    useWorkspaceStore.getState().openCompare(page, 'burst')
     pickCompareWinner(1)
     await flush()
+    // Drafted only: database/store marks have not changed yet, and compare moved to page 2.
+    expect(useWorkspaceStore.getState().mode).toBe('compare')
+    expect(useWorkspaceStore.getState().comparePage).toBe(1)
+    expect(useWorkspaceStore.getState().draftWinners).toEqual([page[1]])
+    expect(useWorkspaceStore.getState().draftEliminated).toEqual([page[0], page[2], page[3]])
+    expect(useReviewStore.getState().photos[page[1]].mark.flag).toBe(beforeFlags[page[1]])
+
+    // Cancel discards draft completely.
+    useWorkspaceStore.getState().closeOverlay()
+    expect(useReviewStore.getState().photos[page[0]].mark.flag).toBe(beforeFlags[page[0]])
+
+    // Re-open, pick, and apply in batch -> winners picked, eliminated rejected, one undo restores all.
+    useWorkspaceStore.getState().openCompare(page, 'burst')
+    pickCompareWinner(1)
+    await applyCompareDraft('selected')
     const now = useReviewStore.getState()
     expect(now.photos[page[1]].mark.flag).toBe('pick')
-    for (const id of [page[0], page[2], page[3], selected]) expect(now.photos[id].decision).toBe('rejected')
-    // Never shown: stays to review.
-    expect(now.photos[toReview].decision).toBe('toReview')
+    for (const id of [page[0], page[2], page[3]]) expect(now.photos[id].decision).toBe('rejected')
     expect(useWorkspaceStore.getState().mode).toBe('grid')
     await useReviewStore.getState().undo()
-    expect(useReviewStore.getState().photos[selected].decision).toBe('selected')
+    expect(useReviewStore.getState().photos[page[0]].mark.flag).toBe(beforeFlags[page[0]])
   })
 
   it('flashes the mark of a single photo, not of a multi-selection', async () => {
@@ -302,32 +313,30 @@ describe('review store', () => {
     expect(useReviewStore.getState().filters.tab).toBe('rejected')
   })
 
-  it('tracks 3-stage funnel picks, retouch notes, and target quota metadata', async () => {
+  it('tracks unified 4-tier toggles, retouch notes, and target quota metadata', async () => {
     const { mock } = await setup()
-    const [a, b] = useReviewStore.getState().visibleIds
-    await useReviewStore.getState().toggleStage('shortlist', { ids: [a] })
-    await useReviewStore.getState().toggleStage('final', { ids: [b] })
+    const allIds = useReviewStore.getState().visibleIds
+    const a = allIds[0]
+    const b = allIds.find((id) => id !== a && useReviewStore.getState().photos[id].decision !== 'selected') as string
+    await useReviewStore.getState().toggleDecision('alternative', { ids: [a] })
+    await useReviewStore.getState().toggleDecision('selected', { ids: [b] })
     await useReviewStore.getState().mark({ retouchNote: '팔뚝 정리' }, { ids: [b], advance: false })
 
     const s = useReviewStore.getState()
-    expect(s.stageCounts.shortlist).toBe(2)
-    expect(s.stageCounts.final).toBe(1)
     expect(s.stageCounts.noted).toBe(1)
-    expect(s.stageCounts.selected).toBeGreaterThanOrEqual(2)
-    expect(s.photos[a].mark.stage).toBe('shortlist')
-    expect(s.photos[b].mark.stage).toBe('final')
+    expect(s.photos[a].decision).toBe('alternative')
+    expect(s.photos[b].decision).toBe('selected')
     expect(s.photos[b].mark.retouchNote).toBe('팔뚝 정리')
 
-    // Rejecting a finalized photo automatically clears its stage so it never leaks into final exports.
-    await useReviewStore.getState().mark({ flag: 'reject' }, { ids: [b], advance: false })
-    expect(useReviewStore.getState().photos[b].mark.stage).toBe('none')
-    expect(useReviewStore.getState().stageCounts.final).toBe(0)
-    await useReviewStore.getState().toggleStage('final', { ids: [b] })
+    // Moving a selected photo to rejected removes it from selected.
+    await useReviewStore.getState().toggleDecision('rejected', { ids: [b] })
+    expect(useReviewStore.getState().photos[b].decision).toBe('rejected')
+    await useReviewStore.getState().toggleDecision('selected', { ids: [b] })
+    expect(useReviewStore.getState().photos[b].decision).toBe('selected')
 
-    s.setFunnel('final')
-    expect(useReviewStore.getState().visibleIds).toEqual([b])
-    s.setFunnel('shortlist')
+    s.setTab('alternative')
     expect(useReviewStore.getState().visibleIds).toContain(a)
+    s.setTab('selected')
     expect(useReviewStore.getState().visibleIds).toContain(b)
 
     await useReviewStore.getState().updateProjectMeta({ targetCount: 60, reserveCount: 5, eventType: 'doljanchi' })
@@ -341,7 +350,9 @@ describe('review store', () => {
 
   it('supports 2-person joint mode voting, consensus filters, mutual promotion, and custom chapter labels', async () => {
     const { mock } = await setup()
-    const [a, b, c] = useReviewStore.getState().visibleIds
+    const allIds = useReviewStore.getState().visibleIds
+    const a = allIds.find((id) => useReviewStore.getState().photos[id].decision !== 'selected') as string
+    const [b, c] = allIds.filter((id) => id !== a)
     useReviewStore.getState().setJointMode(true)
     useReviewStore.getState().setActiveReviewer('a')
     await useReviewStore.getState().vote('pick', { ids: [a], advance: false })
@@ -363,7 +374,7 @@ describe('review store', () => {
 
     const promoted = await useReviewStore.getState().promoteMutualPicksToFinal()
     expect(promoted).toBe(1)
-    expect(useReviewStore.getState().photos[a].mark.stage).toBe('final')
+    expect(useReviewStore.getState().photos[a].decision).toBe('selected')
     expect(useReviewStore.getState().consensusCounts.promotableMutual).toBe(0)
 
     // AI-rejected photo mutually picked by both reviewers is still promotable and overrides AI verdict.
@@ -379,7 +390,7 @@ describe('review store', () => {
     expect(await useReviewStore.getState().promoteMutualPicksToFinal()).toBe(1)
     expect(useReviewStore.getState().photos[aiRejected!.id]).toMatchObject({
       decision: 'selected',
-      mark: expect.objectContaining({ flag: 'pick', stage: 'final' }),
+      mark: expect.objectContaining({ flag: 'pick' }),
     })
 
     // Turning joint mode off clears any active consensus filter so photos are not hidden.
@@ -402,27 +413,30 @@ describe('review store', () => {
     expect(persisted.scenes[0].label).toBe('신부대기실')
   })
 
-  it('auto-advances through bursts in Burst World-Cup mode and exits cleanly after the last burst', async () => {
+  it('supports multi-round Selection World Cup (promote from Shortlist and trim Final picks)', async () => {
     await setup()
-    const bursts = useReviewStore.getState().groupList.filter((g) => g.photoIds.length >= 2)
-    expect(bursts.length).toBeGreaterThanOrEqual(2)
-    const queue = [bursts[0].id, bursts[1].id]
+    const ids = useReviewStore.getState().visibleIds.slice(0, 6)
+    await useReviewStore.getState().markMany([{ ids, patch: { flag: 'alternative' } }])
     useWorkspaceStore.getState().reset()
-    useWorkspaceStore.getState().startWorldCup(queue, bursts[0].photoIds, 0)
-    expect(useWorkspaceStore.getState().worldCup).toBe(true)
-    expect(useWorkspaceStore.getState().worldCupIndex).toBe(0)
+    useWorkspaceStore.getState().openCompare(ids, 'promote')
+    expect(useWorkspaceStore.getState().compareMode).toBe('promote')
 
+    // Round 1: page 0 -> pick index 0, page 1 -> pick index 0
     pickCompareWinner(0)
-    await flush()
-    // Stayed in compare view and jumped directly to burst 2.
-    expect(useWorkspaceStore.getState().mode).toBe('compare')
-    expect(useWorkspaceStore.getState().worldCupIndex).toBe(1)
-    expect(useWorkspaceStore.getState().compareIds).toEqual(bursts[1].photoIds)
+    expect(useWorkspaceStore.getState().comparePage).toBe(1)
+    pickCompareWinner(0)
+    expect(useWorkspaceStore.getState().draftWinners).toEqual([ids[0], ids[4]])
 
-    pickCompareWinner(0)
-    await flush()
-    // Finished the queue: returned to grid.
+    // Advance to Round 2 (Final) with the 2 winners, pick ids[4]
+    useWorkspaceStore.getState().advanceCompareRound()
+    expect(useWorkspaceStore.getState().compareRound).toBe(2)
+    expect(useWorkspaceStore.getState().compareIds).toEqual([ids[0], ids[4]])
+    pickCompareWinner(1)
+    await applyCompareDraft('selected')
+
+    // Winner promoted to Final Pick (`selected`), others remain Shortlist (`alternative`).
+    expect(useReviewStore.getState().photos[ids[4]].decision).toBe('selected')
+    expect(useReviewStore.getState().photos[ids[0]].decision).toBe('alternative')
     expect(useWorkspaceStore.getState().mode).toBe('grid')
-    expect(useWorkspaceStore.getState().worldCup).toBe(false)
   })
 })

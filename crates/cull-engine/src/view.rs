@@ -291,9 +291,11 @@ pub enum ExportScope {
     /// All selected photos (`FinalDecision::Selected`).
     #[default]
     Selected,
-    /// Only photos promoted to the `Final` stage (`최종 확정`).
+    /// Final picks plus candidate/alternative picks (`Selected` | `Alternative`).
+    SelectedAndAlternative,
+    /// Legacy alias: only photos promoted to the `Final` stage.
     FinalOnly,
-    /// Photos in either `Shortlist` (`찜`) or `Final` (`최종 확정`).
+    /// Legacy alias: photos in either `Shortlist` or `Final`.
     ShortlistAndFinal,
 }
 

@@ -1,5 +1,5 @@
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
-import { BadgeCheck, Clock, Heart, LayoutGrid, Play, SlidersHorizontal, Sparkles, Target, Trophy, Users } from 'lucide-react'
+import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
+import { Clock, Heart, Play, Scissors, SlidersHorizontal, Sparkles, Target, Trophy, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { resolveReviewerNames } from '@/lib/chapters'
 import { cn } from '@/lib/cn'
@@ -8,7 +8,7 @@ import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { computeQuotaStatus } from '@/lib/retouch'
-import type { ConsensusFilter, FunnelFilter } from '@/lib/review/view'
+import type { ConsensusFilter } from '@/lib/review/view'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -26,8 +26,6 @@ const EVENT_TYPES: EventType[] = ['general', 'wedding', 'doljanchi']
 export function SelectionBar() {
   const t = useT()
   const project = useReviewStore((s) => s.project)
-  const funnel = useReviewStore((s) => s.filters.funnel)
-  const setFunnel = useReviewStore((s) => s.setFunnel)
   const consensus = useReviewStore((s) => s.filters.consensus)
   const setConsensus = useReviewStore((s) => s.setConsensus)
   const jointMode = useReviewStore((s) => s.jointMode)
@@ -36,17 +34,17 @@ export function SelectionBar() {
   const setActiveReviewer = useReviewStore((s) => s.setActiveReviewer)
   const promoteMutualPicksToFinal = useReviewStore((s) => s.promoteMutualPicksToFinal)
   const stageCounts = useReviewStore((s) => s.stageCounts)
+  const tabCounts = useReviewStore((s) => s.tabCounts)
   const consensusCounts = useReviewStore((s) => s.consensusCounts)
   const selectedCount = stageCounts.selected
   const totalCount = useReviewStore((s) => s.dateOrder.length)
   const analyzedCount = useReviewStore((s) => Object.values(s.photos).filter((p) => p.status === 'analyzed').length)
   const scenesCount = useReviewStore((s) => s.scenes.length)
-  const groupList = useReviewStore((s) => s.groupList)
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
 
   const chaptersOpen = useWorkspaceStore((s) => s.chaptersOpen)
   const toggleChapters = useWorkspaceStore((s) => s.toggleChapters)
-  const startWorldCup = useWorkspaceStore((s) => s.startWorldCup)
+  const openCompare = useWorkspaceStore((s) => s.openCompare)
 
   const [open, setOpen] = useState(false)
   const [draftTarget, setDraftTarget] = useState<string>(project?.targetCount ? String(project.targetCount) : '')
@@ -69,26 +67,31 @@ export function SelectionBar() {
   const reviewers = resolveReviewerNames(project, t)
   const draftReviewers = resolveReviewerNames({ eventType: draftEvent, reviewerA: '', reviewerB: '' }, t)
 
-  // Once the user starts promoting photos to Final, track Final against the quota;
-  // before that, track Selected (or Shortlist if shortlisted) so the gauge is immediately useful.
-  const trackedCount = stageCounts.final > 0 ? stageCounts.final : stageCounts.shortlist > 0 ? stageCounts.shortlist : selectedCount
-  const trackedLabel =
-    stageCounts.final > 0
-      ? t('selo.funnel.final')
-      : stageCounts.shortlist > 0
-        ? t('selo.funnel.shortlist')
-        : t('review.tabs.selected')
+  // Unified 4-tier model: quota always tracks the Final Selection (`selected`) bucket.
+  const trackedCount = selectedCount
+  const trackedLabel = t('review.tabs.selected')
 
   const quota = project.targetCount ? computeQuotaStatus(trackedCount, project.targetCount, project.reserveCount) : null
 
   const promotableMutualCount = consensusCounts.promotableMutual
 
-  const burstGroups = groupList.filter((g) => g.photoIds.length >= 2)
+  const canPromoteWorldCup = tabCounts.alternative >= 2
+  const canTrimWorldCup = Boolean(quota && quota.delta > 0 && selectedCount >= 2)
 
-  const launchWorldCup = () => {
-    if (!burstGroups.length) return
-    const queue = burstGroups.map((g) => g.id)
-    startWorldCup(queue, burstGroups[0].photoIds, 0)
+  const launchPromoteWorldCup = () => {
+    const state = useReviewStore.getState()
+    const ids = state.dateOrder
+      .filter((id) => state.photos[id]?.status === 'analyzed' && state.photos[id]?.decision === 'alternative')
+      .sort((a, b) => (state.photos[b]?.assessment?.score ?? 0) - (state.photos[a]?.assessment?.score ?? 0))
+    if (ids.length >= 2) openCompare(ids, 'promote')
+  }
+
+  const launchTrimWorldCup = () => {
+    const state = useReviewStore.getState()
+    const ids = state.dateOrder
+      .filter((id) => state.photos[id]?.status === 'analyzed' && state.photos[id]?.decision === 'selected')
+      .sort((a, b) => (state.photos[a]?.assessment?.score ?? 0) - (state.photos[b]?.assessment?.score ?? 0))
+    if (ids.length >= 2) openCompare(ids, 'trim')
   }
 
   const saveGoal = () => {
@@ -114,30 +117,6 @@ export function SelectionBar() {
       })
     }
   }
-
-  const funnelOptions: { value: FunnelFilter; label: string; count: number; icon: typeof LayoutGrid; activeClass: string }[] = [
-    {
-      value: 'all',
-      label: t('selo.funnel.all'),
-      count: totalCount,
-      icon: LayoutGrid,
-      activeClass: 'bg-white/[0.12] text-white ring-white/15',
-    },
-    {
-      value: 'shortlist',
-      label: t('selo.funnel.shortlist'),
-      count: stageCounts.shortlist,
-      icon: Heart,
-      activeClass: 'bg-rose-500/20 text-rose-200 ring-rose-400/40',
-    },
-    {
-      value: 'final',
-      label: t('selo.funnel.final'),
-      count: stageCounts.final,
-      icon: BadgeCheck,
-      activeClass: 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-[#dfa24e]/55',
-    },
-  ]
 
   const consensusOptions: { value: ConsensusFilter; label: string; count?: number; activeClass: string }[] = [
     { value: 'all', label: t('selo.joint.filterAll'), activeClass: 'bg-white/[0.14] text-white ring-white/20' },
@@ -182,31 +161,6 @@ export function SelectionBar() {
     <div className="shrink-0 border-b border-white/[0.06] bg-[#141414]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <nav aria-label={t('selo.funnel.label')} className="flex items-center gap-1.5">
-            {funnelOptions.map((opt) => {
-              const Icon = opt.icon
-              const active = funnel === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFunnel(opt.value)}
-                  className={cn(
-                    'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ring-1 transition-all duration-150',
-                    active ? opt.activeClass : 'bg-white/[0.03] text-default-400 ring-white/[0.06] hover:bg-white/[0.07] hover:text-foreground',
-                  )}
-                >
-                  <Icon className={cn('size-3.5', opt.value === 'shortlist' && active && 'fill-current')} aria-hidden />
-                  <span>{opt.label}</span>
-                  <span className="tabular rounded-full bg-black/25 px-1.5 py-px text-[11px] font-semibold">{formatNumber(opt.count)}</span>
-                </button>
-              )
-            })}
-          </nav>
-
-          <span className="mx-0.5 hidden h-4 w-px bg-white/10 sm:inline-block" aria-hidden />
-
           {scenesCount >= 2 && (
             <button
               type="button"
@@ -244,22 +198,66 @@ export function SelectionBar() {
             )}
           </button>
 
-          {burstGroups.length > 0 && (
+          {canPromoteWorldCup && canTrimWorldCup ? (
+            <Dropdown placement="bottom-start">
+              <DropdownTrigger>
+                <button
+                  type="button"
+                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+                >
+                  <Trophy className="size-3.5" aria-hidden />
+                  <span>{t('selo.worldcup.startBtn')}</span>
+                </button>
+              </DropdownTrigger>
+              <DropdownMenu aria-label={t('selo.worldcup.startBtn')} variant="flat">
+                <DropdownItem key="trim" startContent={<Scissors className="size-4 text-[#dfa24e]" />} onPress={launchTrimWorldCup}>
+                  {t('selo.worldcup.menuTrim', { current: formatNumber(selectedCount), target: formatNumber(project.targetCount ?? 0) })}
+                </DropdownItem>
+                <DropdownItem key="promote" startContent={<Heart className="size-4 text-rose-400" />} onPress={launchPromoteWorldCup}>
+                  {t('selo.worldcup.menuPromote', { count: formatNumber(tabCounts.alternative) })}
+                </DropdownItem>
+              </DropdownMenu>
+            </Dropdown>
+          ) : canTrimWorldCup ? (
             <button
               type="button"
-              onClick={launchWorldCup}
+              onClick={launchTrimWorldCup}
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+            >
+              <Trophy className="size-3.5" aria-hidden />
+              <span>{t('selo.worldcup.menuTrim', { current: formatNumber(selectedCount), target: formatNumber(project.targetCount ?? 0) })}</span>
+            </button>
+          ) : canPromoteWorldCup ? (
+            <button
+              type="button"
+              onClick={launchPromoteWorldCup}
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.03] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.06] transition-all duration-150 hover:bg-[#dfa24e]/18 hover:text-[#f5d7a3] hover:ring-[#dfa24e]/45"
             >
               <Trophy className="size-3.5" aria-hidden />
               <span>{t('selo.worldcup.startBtn')}</span>
-              <span className="tabular rounded-full bg-black/25 px-1.5 py-px text-[10px] font-semibold">{formatNumber(burstGroups.length)}</span>
+              <span className="tabular rounded-full bg-black/25 px-1.5 py-px text-[10px] font-semibold">{formatNumber(tabCounts.alternative)}</span>
             </button>
-          )}
+          ) : null}
 
           {!project.analyzedAt && analyzedCount < totalCount && (
             <button
               type="button"
-              onClick={() => void useAppStore.getState().analyze(project)}
+              onClick={() =>
+                void useAppStore.getState().analyze(
+                  {
+                    ...project,
+                    analyzedCount,
+                    counts: {
+                      selected: tabCounts.selected,
+                      alternative: tabCounts.alternative,
+                      toReview: tabCounts.toReview,
+                      rejected: tabCounts.rejected,
+                    },
+                  },
+                  project.settings,
+                  false,
+                )
+              }
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
             >
               <Play className="size-3 fill-current" aria-hidden />

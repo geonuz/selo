@@ -160,6 +160,8 @@ fn flag_str(f: Flag) -> &'static str {
     match f {
         Flag::None => "none",
         Flag::Pick => "pick",
+        Flag::Alternative => "alternative",
+        Flag::Review => "review",
         Flag::Reject => "reject",
     }
 }
@@ -167,6 +169,8 @@ fn flag_str(f: Flag) -> &'static str {
 fn parse_flag(s: &str) -> Flag {
     match s {
         "pick" => Flag::Pick,
+        "alternative" => Flag::Alternative,
+        "review" => Flag::Review,
         "reject" => Flag::Reject,
         _ => Flag::None,
     }
@@ -463,6 +467,14 @@ impl Store {
 
     pub fn delete_project(&self, id: &str) -> Result<(), EngineError> {
         self.conn.execute("DELETE FROM project WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Clears stored AI analyses for a project so a fresh re-analysis starts from 0%,
+    /// while preserving all photographer marks (flags, ratings, color labels, notes, votes).
+    pub fn clear_analyses(&self, project_id: &str) -> Result<(), EngineError> {
+        self.conn.execute("DELETE FROM analysis WHERE project_id = ?1", params![project_id])?;
+        self.conn.execute("UPDATE project SET analyzed_at = NULL WHERE id = ?1", params![project_id])?;
         Ok(())
     }
 

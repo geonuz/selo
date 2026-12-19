@@ -27,36 +27,50 @@ export function zoomTarget(photoId: string | null): { x: number; y: number } {
   return face ? { x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h * 0.45 } : { x: 0.5, y: 0.5 }
 }
 
-/** Advances to the next valid burst in Burst World-Cup mode, or finishes cleanly. */
-export function advanceWorldCupBurst(): void {
-  const ws = useWorkspaceStore.getState()
-  const review = useReviewStore.getState()
-  for (let i = ws.worldCupIndex + 1; i < ws.worldCupQueue.length; i++) {
-    const gid = ws.worldCupQueue[i]
-    const group = review.groups[gid]
-    if (group && group.photoIds.length >= 2) {
-      ws.advanceWorldCup(i, group.photoIds)
-      return
-    }
-  }
-  ws.closeOverlay()
-  notify({ title: t('selo.worldcup.finished'), tone: 'success' })
-}
-
 /**
- * Choose (1–4) in the compare view, the same rule as S: keeps that photo,
- * rejects the others shown on this page and the other selected photos of the
- * comparison; to-review photos of other pages, never seen, don't move.
- * In Burst World-Cup mode, jumps straight to the next burst group.
+ * Draft-pick (1–4) in the compare view: adds the chosen photo to the draft winners
+ * tray, sends the other photos of this page to the draft eliminated tray, and
+ * advances to the next page without writing to the database until the user applies.
  */
 export function pickCompareWinner(index: number): void {
   const ws = useWorkspaceStore.getState()
   const page = ws.compareIds.slice(ws.comparePage * COMPARE_PAGE_SIZE, ws.comparePage * COMPARE_PAGE_SIZE + COMPARE_PAGE_SIZE)
   const winner = page[index]
   if (!winner) return
-  void useReviewStore.getState().choose({ id: winner, seen: page, pool: ws.compareIds, advance: false })
-  if (ws.worldCup) advanceWorldCupBurst()
-  else ws.closeOverlay()
+  ws.pickCompareDraft(winner, page)
+}
+
+/**
+ * Applies the completed compare tournament draft in one undoable batch, then closes compare.
+ * - `burst`: winners -> `selected` or `alternative`; eliminated -> `rejected`
+ * - `promote`: winners -> `selected` (candidates not chosen stay `alternative`)
+ * - `trim`: winners stay `selected`; eliminated -> `alternative`
+ */
+export async function applyCompareDraft(target: 'selected' | 'alternative' = 'selected'): Promise<void> {
+  const ws = useWorkspaceStore.getState()
+  const winners = ws.draftWinners
+  if (!winners.length) return
+  const winnerSet = new Set(winners)
+  const eliminated = ws.draftEliminated.filter((id) => !winnerSet.has(id))
+  const changes: { ids: string[]; patch: { flag: 'pick' | 'alternative' | 'reject' } }[] = []
+
+  if (ws.compareMode === 'promote') {
+    changes.push({ ids: winners, patch: { flag: 'pick' } })
+  } else if (ws.compareMode === 'trim') {
+    changes.push({ ids: winners, patch: { flag: 'pick' } })
+    if (eliminated.length) changes.push({ ids: eliminated, patch: { flag: 'alternative' } })
+  } else {
+    changes.push({ ids: winners, patch: { flag: target === 'alternative' ? 'alternative' : 'pick' } })
+    if (eliminated.length) changes.push({ ids: eliminated, patch: { flag: 'reject' } })
+  }
+
+  await useReviewStore.getState().markMany(changes, winners[0])
+  ws.closeOverlay()
+  notify({
+    title: t('compare.appliedToast', { count: winners.length }),
+    tone: 'success',
+    action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
+  })
 }
 
 function run(action: ShortcutAction): void {
@@ -73,10 +87,13 @@ function run(action: ShortcutAction): void {
       if (ws.mode === 'loupe') ws.resetZoom()
       break
     case 'flag':
-      void review.mark({ flag: action.flag })
+      if (action.flag === 'pick') void review.toggleDecision('selected')
+      else if (action.flag === 'alternative') void review.toggleDecision('alternative')
+      else if (action.flag === 'reject') void review.toggleDecision('rejected')
+      else void review.mark({ flag: action.flag })
       break
     case 'stage':
-      void review.toggleStage(action.stage)
+      void review.toggleDecision(action.stage === 'final' ? 'selected' : 'alternative')
       break
     case 'vote':
       if (review.jointMode) void review.vote(action.vote)

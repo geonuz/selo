@@ -375,19 +375,23 @@ pub(crate) struct AnalysisJob<'a> {
 }
 
 impl AnalysisJob<'_> {
+    #[allow(clippy::too_many_arguments)]
     fn emit_progress(
         &self,
         stage: Stage,
         done: u32,
         total: u32,
+        session_done: u32,
+        session_total: u32,
         current: Option<String>,
         started: Instant,
         counts: Option<DecisionCounts>,
         moves: Option<&[DecisionMove]>,
     ) {
         let elapsed = started.elapsed().as_secs_f32().max(0.001);
-        let rate = done as f32 / elapsed;
-        let eta = (rate > 0.0 && total > done).then(|| ((total - done) as f32 / rate * 1000.0) as u64);
+        let rate = session_done as f32 / elapsed;
+        let remaining = session_total.saturating_sub(session_done);
+        let eta = (rate > 0.0 && remaining > 0).then(|| (remaining as f32 / rate * 1000.0) as u64);
         let p = Progress { stage, done, total, current, photos_per_second: rate, eta_ms: eta };
         let mut v = serde_json::to_value(p).unwrap_or_default();
         v["projectId"] = self.project.id.clone().into();
@@ -416,7 +420,7 @@ impl AnalysisJob<'_> {
         let state = engine.state(&pid)?;
 
         // Fresh scan so new files are picked up.
-        self.emit_progress(Stage::Scanning, 0, 0, None, started, None, None);
+        self.emit_progress(Stage::Scanning, 0, 0, 0, 0, None, started, None, None);
         let opts = cull_decode::ScanOptions { recursive: self.project.recursive, ..Default::default() };
         let assets = cull_decode::scan_folder(&self.project.root_path, &opts)?;
         engine.store.lock().sync_photos(&pid, &assets)?;
@@ -432,7 +436,7 @@ impl AnalysisJob<'_> {
         let wants_maximum = models.is_some() && self.wants_maximum();
         if wants_maximum && engine.maximum_ready() {
             // Some seconds before the first photo: say so.
-            self.emit_progress(Stage::Loading, 0, 0, None, started, None, None);
+            self.emit_progress(Stage::Loading, 0, 0, 0, 0, None, started, None, None);
         }
         let maximum = if wants_maximum { engine.maximum_models() } else { None };
         let precision = if maximum.is_some() { Precision::Maximum } else { Precision::Standard };
@@ -494,7 +498,26 @@ impl AnalysisJob<'_> {
     ) -> Result<AnalysisSummary> {
         let engine = self.engine;
         let pid = self.project.id.as_str();
-        let total = todo.len() as u32;
+        let session_total = todo.len() as u32;
+        let (project_total, already_done, initial_counts) = {
+            let st = state.lock();
+            let pt = st.assets.len() as u32;
+            let done0 = pt.saturating_sub(session_total);
+            (pt.max(session_total), done0, (done0 > 0).then(|| st.counts()))
+        };
+        if already_done > 0 {
+            self.emit_progress(
+                Stage::Analyzing,
+                already_done,
+                project_total,
+                0,
+                session_total,
+                None,
+                started,
+                initial_counts,
+                None,
+            );
+        }
         // A RAW with a sidecar keeps the ratings another tool wrote there.
         let with_sidecar: HashSet<&str> =
             todo.iter().filter(|(a, _)| a.xmp_sidecar.is_some()).map(|(a, _)| a.id.as_str()).collect();
@@ -553,7 +576,7 @@ impl AnalysisJob<'_> {
             });
 
             // Collector (this thread).
-            let mut done = 0u32;
+            let mut session_done = 0u32;
             let mut batch: Vec<AnalysisRow> = Vec::new();
             let mut pending_views: Vec<String> = Vec::new();
             let mut last_flush = Instant::now();
@@ -583,7 +606,7 @@ impl AnalysisJob<'_> {
                     continue;
                 }
                 if let Ok(row) = msg {
-                    done += 1;
+                    session_done += 1;
                     pending_views.push(row.photo_id.clone());
                     batch.push(row);
                 }
@@ -657,8 +680,10 @@ impl AnalysisJob<'_> {
                     last_flush = Instant::now();
                     self.emit_progress(
                         Stage::Analyzing,
-                        done,
-                        total,
+                        already_done + session_done,
+                        project_total,
+                        session_done,
+                        session_total,
                         None,
                         started,
                         live_counts,
@@ -673,7 +698,17 @@ impl AnalysisJob<'_> {
         })?;
 
         let cancelled = self.cancel.load(Ordering::Relaxed);
-        self.emit_progress(Stage::Grouping, total, total, None, started, None, None);
+        self.emit_progress(
+            Stage::Grouping,
+            project_total,
+            project_total,
+            session_total,
+            session_total,
+            None,
+            started,
+            None,
+            None,
+        );
         let mut project = self.project.clone();
         let summary = {
             let mut st = state.lock();
@@ -726,7 +761,17 @@ impl AnalysisJob<'_> {
             project.precision = Some(precision);
         }
         engine.store.lock().upsert_project(&project)?;
-        self.emit_progress(Stage::Done, total, total, None, started, Some(summary.counts), None);
+        self.emit_progress(
+            Stage::Done,
+            project_total,
+            project_total,
+            session_total,
+            session_total,
+            None,
+            started,
+            Some(summary.counts),
+            None,
+        );
         engine.events().emit("analysis-done", serde_json::to_value(&summary)?);
         Ok(summary)
     }

@@ -35,6 +35,9 @@ fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -
     }
     match scope {
         ExportScope::Selected => decision == FinalDecision::Selected,
+        ExportScope::SelectedAndAlternative => {
+            matches!(decision, FinalDecision::Selected | FinalDecision::Alternative)
+        }
         ExportScope::FinalOnly => mark.stage == SelectionStage::Final,
         ExportScope::ShortlistAndFinal => {
             matches!(mark.stage, SelectionStage::Shortlist | SelectionStage::Final)

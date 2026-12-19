@@ -3,11 +3,37 @@ import type { DecisionCounts, FinalDecision, PhotoView, UserMark, Verdict } from
 /** Mirror of `cull_types::final_decision`: the photographer's flag wins. */
 export function finalDecision(verdict: Verdict | null | undefined, mark: UserMark): FinalDecision {
   if (mark.flag === 'pick') return 'selected'
+  if (mark.flag === 'alternative') return 'alternative'
+  if (mark.flag === 'review') return 'toReview'
   if (mark.flag === 'reject') return 'rejected'
   if (verdict === 'keep') return 'selected'
   if (verdict === 'alternate') return 'alternative'
   if (verdict === 'reject') return 'rejected'
   return 'toReview'
+}
+
+/**
+ * Computes the next user `Flag` when toggling a photo into or out of a target category.
+ * Clicking an already-active category moves the photo out of it (restoring AI verdict when
+ * different, or stepping down to a sensible neighbouring bucket so the toggle always reacts).
+ */
+export function toggledFlagForDecision(
+  photo: PhotoView,
+  target: 'selected' | 'alternative' | 'rejected',
+): 'none' | 'pick' | 'alternative' | 'review' | 'reject' {
+  const ai = photo.assessment?.verdict
+  const active = photo.decision === target
+  if (!active) {
+    return target === 'selected' ? 'pick' : target === 'alternative' ? 'alternative' : 'reject'
+  }
+  // Already in `target`: toggle out.
+  if (target === 'selected') {
+    return ai === 'keep' ? 'alternative' : 'none'
+  }
+  if (target === 'alternative') {
+    return ai === 'alternate' ? 'review' : 'none'
+  }
+  return ai === 'reject' ? 'review' : 'none'
 }
 
 export function applyMarkPatch(photo: PhotoView, patch: Partial<UserMark>): PhotoView {
