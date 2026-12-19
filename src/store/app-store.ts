@@ -64,6 +64,8 @@ export interface AppState {
   /** start the pending first analysis with the criteria chosen for it, optionally kept as the defaults */
   confirmAnalysis: (settings: CullSettings, remember: boolean, meta?: ProjectMetaPatch) => Promise<void>
   dismissAnalysis: () => void
+  /** stop the running analysis and go to partial results (if any) or home */
+  cancelAnalysis: () => Promise<void>
   /** leave the analysis results for the review, on the most useful tab */
   reviewResults: () => void
   dismissOpenError: () => void
@@ -77,7 +79,7 @@ export interface AppState {
 function openBestTab(): void {
   const review = useReviewStore.getState()
   const counts = review.tabCounts
-  review.setTab(counts.toReview > 0 ? 'toReview' : counts.selected > 0 ? 'selected' : 'rejected')
+  review.setTab(counts.toReview > 0 ? 'toReview' : counts.selected > 0 ? 'selected' : counts.rejected > 0 ? 'rejected' : 'all')
 }
 
 /** Saves the computer's language as the app's (first launch). */
@@ -261,6 +263,32 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   dismissAnalysis: () => set({ dialog: null, pendingAnalysis: null }),
+
+  cancelAnalysis: async () => {
+    const analysis = useAnalysisStore.getState()
+    const projectId = analysis.projectId
+    const analyzedCount = analysis.counts.selected + analysis.counts.toReview + analysis.counts.rejected
+    await analysis.cancel()
+    if (!projectId) {
+      get().goHome()
+      return
+    }
+    const review = useReviewStore.getState()
+    const hasAnalyzedInReview =
+      review.projectId === projectId && Object.values(review.photos).some((p) => p.status === 'analyzed')
+    if (analyzedCount > 0 || hasAnalyzedInReview) {
+      try {
+        const data = await api().getProject(projectId)
+        useReviewStore.getState().load(data, { keepView: false })
+      } catch {
+        /* keep already-streamed photos in review store */
+      }
+      get().reviewResults()
+      void get().refreshProjects()
+    } else {
+      get().goHome()
+    }
+  },
 
   reviewResults: () => {
     openBestTab()

@@ -444,11 +444,12 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
   const short = useMediaQuery('(max-height: 820px)')
   const progress = useAnalysisStore((s) => s.progress)
   const summary = useAnalysisStore((s) => s.lastSummary)
-  const cancel = useAnalysisStore((s) => s.cancel)
+  const cancelAnalysis = useAppStore((s) => s.cancelAnalysis)
   const liveCounts = useAnalysisStore((s) => s.counts)
   const reviewResults = useAppStore((s) => s.reviewResults)
   const openDialog = useAppStore((s) => s.openDialog)
   const goHome = useAppStore((s) => s.goHome)
+  const [cancelling, setCancelling] = useState(false)
   const { piles, flights, landed, stage, source, targets } = useFlights(done)
 
   const counts: DecisionCounts = done && summary ? summary.counts : liveCounts
@@ -565,8 +566,13 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
             <motion.button
               key="cancel"
               type="button"
-              onClick={() => void cancel()}
-              className="focus-ring rounded-full px-4 py-2 text-[13px] text-white/45 transition-colors hover:bg-white/5 hover:text-white/80 active:scale-[0.96]"
+              disabled={cancelling}
+              onClick={() => {
+                if (cancelling) return
+                setCancelling(true)
+                void cancelAnalysis().finally(() => setCancelling(false))
+              }}
+              className="focus-ring rounded-full px-4 py-2 text-[13px] text-white/45 transition-colors hover:bg-white/5 hover:text-white/80 active:scale-[0.96] disabled:opacity-40"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { delay: 0.6 } }}
               exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -610,13 +616,38 @@ function Failed() {
   )
 }
 
+function Cancelled() {
+  const t = useT()
+  const counts = useAnalysisStore((s) => s.counts)
+  const reviewResults = useAppStore((s) => s.reviewResults)
+  const goHome = useAppStore((s) => s.goHome)
+  const analyzed = counts.selected + counts.toReview + counts.rejected
+  return (
+    <motion.div key="cancelled" className="flex max-w-md flex-col items-center text-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      <h1 className="text-[22px] font-semibold text-white">{t('analysis.cancelled')}</h1>
+      {analyzed > 0 && <p className="mt-2 text-sm text-white/55">{t('common.photos', { count: analyzed })}</p>}
+      <div className="mt-8 flex gap-3">
+        {analyzed > 0 && (
+          <Button radius="full" className="btn-brand h-11 px-6 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={reviewResults}>
+            {t('analysisScreen.review')}
+          </Button>
+        )}
+        <Button radius="full" className="glass glass-hover h-11 px-6 text-white/90" onPress={goHome}>
+          {t('analysisScreen.back')}
+        </Button>
+      </div>
+    </motion.div>
+  )
+}
+
 /** Full-window analysis: the orb at work and the photos sorted into piles, then the result. */
 export function AnalysisScreen() {
   const project = useAnalysisStore((s) => s.project)
   const running = useAnalysisStore((s) => s.running)
+  const cancelled = useAnalysisStore((s) => s.cancelled)
   const summary = useAnalysisStore((s) => s.lastSummary)
   const error = useAnalysisStore((s) => s.error)
-  const phase = running ? 'running' : summary ? 'result' : error ? 'failed' : 'running'
+  const phase = running ? 'running' : summary ? 'result' : error ? 'failed' : cancelled ? 'cancelled' : 'running'
 
   return (
     <div className="dark relative flex h-full flex-col overflow-hidden text-white">
@@ -628,7 +659,9 @@ export function AnalysisScreen() {
       </WindowBar>
       <main className="relative z-10 flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden px-8 py-6">
         <div className="my-auto flex w-full justify-center">
-          <AnimatePresence mode="wait">{phase === 'failed' ? <Failed key="failed" /> : <Session key="session" phase={phase} />}</AnimatePresence>
+          <AnimatePresence mode="wait">
+            {phase === 'failed' ? <Failed key="failed" /> : phase === 'cancelled' ? <Cancelled key="cancelled" /> : <Session key="session" phase={phase} />}
+          </AnimatePresence>
         </div>
       </main>
     </div>

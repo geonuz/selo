@@ -22,6 +22,7 @@ export interface AnalysisState {
   /** decisions of the photos analysed by this run only (a rerun starts from zero) */
   counts: DecisionCounts
   running: boolean
+  cancelled: boolean
   settings: CullSettings | null
   progress: Progress | null
   startedAt: number | null
@@ -58,6 +59,7 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   recent: [],
   counts: ZERO,
   running: false,
+  cancelled: false,
   settings: null,
   progress: null,
   startedAt: null,
@@ -68,7 +70,7 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 
   prepare: (project) => {
     decided = new Map()
-    set({ project, projectId: project.id, recent: [], counts: ZERO, lastSummary: null, error: null, supportOffered: false, supportOpen: false })
+    set({ project, projectId: project.id, recent: [], counts: ZERO, lastSummary: null, error: null, cancelled: false, supportOffered: false, supportOpen: false })
   },
 
   onPhotos: (projectId, photos) => {
@@ -99,6 +101,7 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
       counts: ZERO,
       lastSummary: null,
       running: true,
+      cancelled: false,
       settings,
       startedAt: Date.now(),
       error: null,
@@ -117,7 +120,7 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   cancel: async () => {
     const { projectId, running } = get()
     if (!projectId || !running) return
-    set({ running: false, progress: null, lastSummary: null, supportOffered: false, supportOpen: false })
+    set({ running: false, cancelled: true, lastSummary: null, supportOffered: false, supportOpen: false })
     try {
       await api().cancelAnalysis(projectId)
     } finally {
