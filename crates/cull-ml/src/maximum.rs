@@ -293,13 +293,16 @@ impl MaximumModels {
             tags.push(tag.to_string());
             Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
         } else {
-            log::info!("cull-ml: optional maximum model {RFDETR} not installed; continuing with DINOv2 + CLIP ViT-L/14");
+            log::info!(
+                "cull-ml: optional maximum model {RFDETR} not installed; continuing with DINOv2 + CLIP ViT-L/14"
+            );
             None
         };
 
         let retina = if let Some((tag, path)) = optional_verified(dir, RETINA)? {
-            let (first, spec) = build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
-                .map_err(|e| e.in_pack(RETINA))?;
+            let (first, spec) =
+                build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
+                    .map_err(|e| e.in_pack(RETINA))?;
             tags.push(tag.to_string());
             Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
         } else {
@@ -395,16 +398,12 @@ impl MaximumModels {
         match role {
             Role::Dino => self.dino.with(|s| role.output(s)),
             Role::ClipVision => self.clip.pool.with(|s| role.output(s)),
-            Role::Rfdetr => self
-                .rfdetr
-                .as_ref()
-                .ok_or_else(|| MlError::MissingModel(RFDETR.into()))?
-                .with(|s| role.output(s)),
-            Role::Retina => self
-                .retina
-                .as_ref()
-                .ok_or_else(|| MlError::MissingModel(RETINA.into()))?
-                .with(|s| role.output(s)),
+            Role::Rfdetr => {
+                self.rfdetr.as_ref().ok_or_else(|| MlError::MissingModel(RFDETR.into()))?.with(|s| role.output(s))
+            }
+            Role::Retina => {
+                self.retina.as_ref().ok_or_else(|| MlError::MissingModel(RETINA.into()))?.with(|s| role.output(s))
+            }
             Role::ClipText => {
                 let text = MaximumText::from_file(self.text_path.clone(), self.text_threads)?;
                 text_output(&text)

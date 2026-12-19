@@ -228,11 +228,8 @@ impl Totals {
         let shoots = self.shoots.len() as u32;
         let since = self.shoots.iter().map(|s| s.shot_at).min();
         self.shoots.sort_by(|a, b| b.shot_at.cmp(&a.shot_at).then_with(|| a.name.cmp(&b.name)));
-        let mut cameras: Vec<CameraStats> = self
-            .cameras
-            .into_iter()
-            .map(|(name, (photos, selected))| CameraStats { name, photos, selected })
-            .collect();
+        let mut cameras: Vec<CameraStats> =
+            self.cameras.into_iter().map(|(name, (photos, selected))| CameraStats { name, photos, selected }).collect();
         cameras.sort_by(|a, b| b.photos.cmp(&a.photos).then_with(|| a.name.cmp(&b.name)));
         cameras.truncate(TOP_CAMERAS);
         let mut rejections: BTreeMap<String, u32> = self
@@ -251,11 +248,7 @@ impl Totals {
             months: self
                 .months
                 .into_iter()
-                .map(|((y, m), (photos, selected))| MonthStats {
-                    month: format!("{y:04}-{m:02}"),
-                    photos,
-                    selected,
-                })
+                .map(|((y, m), (photos, selected))| MonthStats { month: format!("{y:04}-{m:02}"), photos, selected })
                 .collect(),
             cameras,
             speed: runs

@@ -31,10 +31,7 @@ pub(super) fn csv_escape(field: &str) -> String {
     }
 }
 
-pub(super) fn build_retouch_csv(
-    items: &[&Item],
-    is_ko: bool,
-) -> String {
+pub(super) fn build_retouch_csv(items: &[&Item], is_ko: bool) -> String {
     let header = if is_ko {
         "\u{FEFF}No,파일명,원본경로,단계,별점,보정요청사항\r\n"
     } else {

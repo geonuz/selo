@@ -40,9 +40,9 @@ use cull_types::{
     final_decision, ExifInfo, FaceObservation, FileKind, FinalDecision, MlObservations, NormRect, PhotoAsset,
     Precision, Progress, SourceFile, Stage, TechnicalMetrics,
 };
-use serde::Serialize;
 use image::RgbImage;
 use parking_lot::Mutex;
+use serde::Serialize;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
@@ -142,11 +142,7 @@ fn work_to_do(
 }
 
 /// Count of photos in `todo` analysed during this run (measures saved since `since_ms`).
-fn analysed_in_run(
-    todo: &[(PhotoAsset, Need)],
-    analyses: &HashMap<String, AnalysisRow>,
-    since_ms: i64,
-) -> u32 {
+fn analysed_in_run(todo: &[(PhotoAsset, Need)], analyses: &HashMap<String, AnalysisRow>, since_ms: i64) -> u32 {
     todo.iter()
         .filter(|(_, need)| *need == Need::Full)
         .filter(|(a, _)| analyses.get(&a.id).is_some_and(|r| r.metrics.is_some() && r.analyzed_at >= since_ms))

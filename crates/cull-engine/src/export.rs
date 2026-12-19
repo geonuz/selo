@@ -171,8 +171,7 @@ impl Engine {
 
         // 4. File-name list for studios or Lightroom's filter ("Filename contains").
         let is_ko = self.language() == "ko";
-        let delivered: Vec<&Item> =
-            items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
+        let delivered: Vec<&Item> = items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
 
         if opts.file_list {
             let stems: Vec<&str> = delivered.iter().map(|i| i.0.stem.as_str()).collect();
@@ -237,8 +236,7 @@ impl Engine {
         self.store.lock().update_assets_batch(project_id, &assets)?;
         let state = self.state(project_id)?;
         let mut st = state.lock();
-        let index: HashMap<String, usize> =
-            st.assets.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
+        let index: HashMap<String, usize> = st.assets.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         for asset in assets {
             if let Some(&i) = index.get(&asset.id) {
                 st.assets[i] = asset;

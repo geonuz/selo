@@ -12,7 +12,11 @@ use std::time::Duration;
 const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 /// The photo files to copy (RAW and/or JPEG twin) and its sidecar.
-pub(super) fn files_to_copy(asset: &PhotoAsset, include_raw: bool, include_jpeg: bool) -> (Vec<PathBuf>, Option<PathBuf>) {
+pub(super) fn files_to_copy(
+    asset: &PhotoAsset,
+    include_raw: bool,
+    include_jpeg: bool,
+) -> (Vec<PathBuf>, Option<PathBuf>) {
     let all: Vec<&cull_types::SourceFile> = std::iter::once(&asset.primary).chain(asset.companions.iter()).collect();
     let paired = all.len() > 1;
     let mut media: Vec<PathBuf> = all

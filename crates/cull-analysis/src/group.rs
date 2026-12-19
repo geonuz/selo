@@ -99,7 +99,11 @@ fn cosine_unit(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
     }
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let cos = dot / (na * nb);
-    if cos.is_finite() { cos } else { -1.0 }
+    if cos.is_finite() {
+        cos
+    } else {
+        -1.0
+    }
 }
 
 struct SetupCluster {
@@ -117,9 +121,7 @@ struct SetupCluster {
 impl SetupCluster {
     fn new(idx: usize, pos: usize, photo: &PhotoFacts<'_>, photo_norm: f32) -> Self {
         let (space, centroid, centroid_norm) = match photo.embedding {
-            Some(e) if !e.is_empty() && photo_norm > 0.0 => {
-                (Some(photo.embedding_space), Some(e.to_vec()), photo_norm)
-            }
+            Some(e) if !e.is_empty() && photo_norm > 0.0 => (Some(photo.embedding_space), Some(e.to_vec()), photo_norm),
             _ => (None, None, 0.0),
         };
         let t = photo.exif.captured_at_ms;
@@ -418,7 +420,8 @@ pub(crate) fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSett
 
     let mut dips: Vec<(usize, f32)> = Vec::new();
     for i in min_chapter..n.saturating_sub(min_chapter) {
-        if let (Some((left, nl)), Some((right, nr))) = (avg_emb(i.saturating_sub(win)..i), avg_emb(i..(i + win).min(n))) {
+        if let (Some((left, nl)), Some((right, nr))) = (avg_emb(i.saturating_sub(win)..i), avg_emb(i..(i + win).min(n)))
+        {
             let sim = cosine_unit(&left, nl, &right, nr);
             if sim < 0.72 {
                 dips.push((i, sim));

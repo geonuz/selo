@@ -532,13 +532,9 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     }
     assert!(picked.contains("xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\""), "{picked}");
     let rejected = read("IMG_0301.xmp");
-    for part in [
-        "xmp:Rating=\"-1\"",
-        "xmp:Label=\"Red\"",
-        "xmpDM:pick=\"-1\"",
-        "xmpDM:good=\"false\"",
-        "pelli:Flag=\"reject\"",
-    ] {
+    for part in
+        ["xmp:Rating=\"-1\"", "xmp:Label=\"Red\"", "xmpDM:pick=\"-1\"", "xmpDM:good=\"false\"", "pelli:Flag=\"reject\""]
+    {
         assert!(rejected.contains(part), "{part}: {rejected}");
     }
     // The photographer's own flag in Pelli wins over Lightroom's; their

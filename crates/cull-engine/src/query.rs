@@ -572,16 +572,56 @@ const COLOURS: &[&str] = &[
 /// German and Korean colours come before their noun ("rotes Kleid", "빨간 한복");
 /// French, Spanish and Italian ones after it ("robe rouge").
 const COLOURS_BEFORE: &[&str] = &[
-    "rot", "blau", "grun", "gelb", "schwarz", "weiss", "grau", "braun", "silber", "silbern",
-    "빨간", "빨강", "빨간색", "파란", "파랑", "파란색", "초록", "초록색", "녹색", "노란", "노랑", "노란색",
-    "검은", "검정", "검은색", "하얀", "하양", "흰", "흰색", "분홍", "분홍색", "핑크", "보라", "보라색",
-    "주황", "주황색", "회색", "갈색", "금색", "골드", "은색", "실버", "베이지",
+    "rot",
+    "blau",
+    "grun",
+    "gelb",
+    "schwarz",
+    "weiss",
+    "grau",
+    "braun",
+    "silber",
+    "silbern",
+    "빨간",
+    "빨강",
+    "빨간색",
+    "파란",
+    "파랑",
+    "파란색",
+    "초록",
+    "초록색",
+    "녹색",
+    "노란",
+    "노랑",
+    "노란색",
+    "검은",
+    "검정",
+    "검은색",
+    "하얀",
+    "하양",
+    "흰",
+    "흰색",
+    "분홍",
+    "분홍색",
+    "핑크",
+    "보라",
+    "보라색",
+    "주황",
+    "주황색",
+    "회색",
+    "갈색",
+    "금색",
+    "골드",
+    "은색",
+    "실버",
+    "베이지",
 ];
 
 /// Strip common trailing Korean postpositions (조사) so "신부가" or "부케를"
 /// resolves to "신부" / "부케" in the glossary.
 fn korean_stem(word: &str) -> Option<(&'static str, &'static str)> {
-    const PARTICLES: &[&str] = &["에서", "으로", "이랑", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "랑", "로"];
+    const PARTICLES: &[&str] =
+        &["에서", "으로", "이랑", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "랑", "로"];
     if !word.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)) {
         return None;
     }
@@ -690,9 +730,10 @@ pub fn to_clip_prompt(query: &str) -> String {
                 continue;
             }
             let entry = GLOSSARY.iter().copied().find(|&(key, _)| key == phrase);
-            let matched = entry
-                .or_else(|| inflected_colour(&phrase))
-                .or_else(|| if n == 1 { korean_stem(&phrase) } else { None });
+            let matched =
+                entry
+                    .or_else(|| inflected_colour(&phrase))
+                    .or_else(|| if n == 1 { korean_stem(&phrase) } else { None });
             if let Some((key, en)) = matched {
                 items.push(en.to_string(), COLOURS_BEFORE.contains(&key));
                 translated = true;

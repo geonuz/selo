@@ -516,10 +516,7 @@ impl Features {
             if open_vals.len() >= GROUP_PHOTO_MIN_FACES {
                 group_open = open_vals;
             }
-            group_smiles = comparable
-                .iter()
-                .filter_map(|f| f.expression.and_then(|x| clean(x.smile)))
-                .collect();
+            group_smiles = comparable.iter().filter_map(|f| f.expression.and_then(|x| clean(x.smile))).collect();
         }
         let main_smile = main.and_then(|f| f.expression.and_then(|x| clean(x.smile)));
         let smile = if !group_smiles.is_empty() {
@@ -897,7 +894,11 @@ fn emb_cosine(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
     }
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let cos = dot / (na * nb);
-    if cos.is_finite() { cos } else { 0.0 }
+    if cos.is_finite() {
+        cos
+    } else {
+        0.0
+    }
 }
 
 /// 4-tier event selection verdict engine (`Keep` / `Alternate` / `Maybe` / `Reject`):
@@ -1131,7 +1132,8 @@ pub(crate) fn assess_with_target(
                 .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
             let s_span = (s_max - s_min).max(1.0);
 
-            let norms: Vec<f32> = scene_best.iter().map(|&i| photos[i].embedding.map(emb_norm).unwrap_or(0.0)).collect();
+            let norms: Vec<f32> =
+                scene_best.iter().map(|&i| photos[i].embedding.map(emb_norm).unwrap_or(0.0)).collect();
             let mut used = vec![false; scene_best.len()];
             let mut max_sim = vec![0.0f32; scene_best.len()];
             let mut picked_positions: Vec<usize> = Vec::with_capacity(k);
@@ -1147,11 +1149,8 @@ pub(crate) fn assess_with_target(
                     let sid = scene_of[idx];
                     let quota = scene_quota.get(&sid).copied().unwrap_or(0.0);
                     let have = scene_picked.get(&sid).copied().unwrap_or(0) as f32;
-                    let chapter_bonus = if quota > 0.0 && have < quota {
-                        0.18 * ((quota - have) / quota).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
+                    let chapter_bonus =
+                        if quota > 0.0 && have < quota { 0.18 * ((quota - have) / quota).clamp(0.0, 1.0) } else { 0.0 };
                     let sim_raw = max_sim[pos];
                     let redundancy = match photos[idx].embedding_space {
                         EmbeddingSpace::DinoV2 => ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0),

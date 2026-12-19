@@ -113,11 +113,7 @@ impl Host for TauriHost {
                 if self.0.opener().open_path(&clean_str, None::<&str>).is_ok() {
                     return Ok(());
                 }
-                std::process::Command::new("explorer.exe")
-                    .arg(&clean)
-                    .spawn()
-                    .map(|_| ())
-                    .map_err(host_err)
+                std::process::Command::new("explorer.exe").arg(&clean).spawn().map(|_| ()).map_err(host_err)
             } else {
                 if self.0.opener().reveal_item_in_dir(&clean).is_ok() {
                     return Ok(());
@@ -200,8 +196,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 /// of the engine, whose records name photos and folders (often a client's
 /// name), nor the telemetry payloads, nor other crates (HTTP clients, the
 /// webview).
-const FILE_LOG_MODULES: &[&str] =
-    &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics"];
+const FILE_LOG_MODULES: &[&str] = &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics"];
 
 /// What the log file keeps: [`FILE_LOG_MODULES`], Info and above.
 fn file_log_allowed(meta: &log::Metadata) -> bool {
@@ -305,18 +300,9 @@ mod tests {
             normalize_windows_shell_path(r"\\?\UNC\nas\photo\행사\돌잔치"),
             PathBuf::from(r"\\nas\photo\행사\돌잔치")
         );
-        assert_eq!(
-            normalize_windows_shell_path(r"\\?\C:\Users\test\photos"),
-            PathBuf::from(r"C:\Users\test\photos")
-        );
-        assert_eq!(
-            normalize_windows_shell_path(r"\\nas\photo\행사"),
-            PathBuf::from(r"\\nas\photo\행사")
-        );
-        assert_eq!(
-            normalize_windows_shell_path(r"\\?\Volume{1234}\photos"),
-            PathBuf::from(r"\\?\Volume{1234}\photos")
-        );
+        assert_eq!(normalize_windows_shell_path(r"\\?\C:\Users\test\photos"), PathBuf::from(r"C:\Users\test\photos"));
+        assert_eq!(normalize_windows_shell_path(r"\\nas\photo\행사"), PathBuf::from(r"\\nas\photo\행사"));
+        assert_eq!(normalize_windows_shell_path(r"\\?\Volume{1234}\photos"), PathBuf::from(r"\\?\Volume{1234}\photos"));
     }
 
     #[test]

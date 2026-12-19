@@ -45,7 +45,9 @@ pub mod view;
 use crate::pipeline::AnalysisJob;
 use crate::store::{AnalysisRow, CachedSummary, ProjectRow, Store};
 use crate::view::*;
-use cull_types::{final_decision, Assessment, CullSettings, ExifInfo, FileKind, PhotoAsset, Scene, SimilarGroup, UserMark};
+use cull_types::{
+    final_decision, Assessment, CullSettings, ExifInfo, FileKind, PhotoAsset, Scene, SimilarGroup, UserMark,
+};
 use parking_lot::{Condvar, Mutex, RwLock};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -331,9 +333,11 @@ impl ProjectState {
             .assets
             .iter()
             .filter(|a| self.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Keep))
-            .chain(self.assets.iter().filter(|a| {
-                self.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Alternate)
-            }))
+            .chain(
+                self.assets
+                    .iter()
+                    .filter(|a| self.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Alternate)),
+            )
             .chain(self.assets.iter())
             .find_map(|a| self.analyses.get(&a.id).and_then(|r| r.thumb_path.clone()))
             .filter(|p| p.exists());
@@ -347,10 +351,7 @@ impl ProjectState {
     }
 
     pub(crate) fn analyzed_count(&self) -> u32 {
-        self.assets
-            .iter()
-            .filter(|a| self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some()))
-            .count() as u32
+        self.assets.iter().filter(|a| self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some())).count() as u32
     }
 
     pub(crate) fn counts(&self) -> DecisionCounts {
@@ -900,8 +901,7 @@ impl Engine {
         let state = self.state(project_id)?;
         let mut st = state.lock();
         let (changed, positions) = {
-            let index: HashMap<&str, usize> =
-                st.assets.iter().enumerate().map(|(i, a)| (a.id.as_str(), i)).collect();
+            let index: HashMap<&str, usize> = st.assets.iter().enumerate().map(|(i, a)| (a.id.as_str(), i)).collect();
             let mut staged: HashMap<&str, UserMark> = HashMap::with_capacity(photo_ids.len());
             let mut changed = Vec::with_capacity(photo_ids.len());
             let mut positions = Vec::with_capacity(photo_ids.len());
@@ -909,9 +909,7 @@ impl Engine {
                 let Some(&pos) = index.get(id.as_str()) else {
                     return Err(EngineError::PhotoNotFound(id.clone()));
                 };
-                let mark = staged
-                    .entry(id.as_str())
-                    .or_insert_with(|| st.marks.get(id).cloned().unwrap_or_default());
+                let mark = staged.entry(id.as_str()).or_insert_with(|| st.marks.get(id).cloned().unwrap_or_default());
                 patch.apply(mark);
                 changed.push((id.clone(), mark.clone()));
                 positions.push(pos);
@@ -938,9 +936,7 @@ impl Engine {
     /// A job is under way: an analysis, an export, or the Maximum pack
     /// (download or preparation).
     pub fn busy(&self) -> bool {
-        !self.running.lock().is_empty()
-            || self.exports.load(Ordering::SeqCst) > 0
-            || self.pack.is_busy()
+        !self.running.lock().is_empty() || self.exports.load(Ordering::SeqCst) > 0 || self.pack.is_busy()
     }
 
     /// Start (or resume) the analysis of a project in the background.

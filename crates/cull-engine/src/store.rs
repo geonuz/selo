@@ -544,10 +544,8 @@ impl Store {
 
     /// Present photos of a project, in scan order (natural `rel_path` order).
     pub fn photos(&self, project_id: &str) -> Result<Vec<PhotoAsset>, EngineError> {
-        let mut out = self.read_assets(
-            project_id,
-            "SELECT asset_json FROM photo WHERE project_id = ?1 AND present = 1",
-        )?;
+        let mut out =
+            self.read_assets(project_id, "SELECT asset_json FROM photo WHERE project_id = ?1 AND present = 1")?;
         out.sort_by(|a, b| cull_decode::natural_cmp(&a.rel_path, &b.rel_path));
         Ok(out)
     }

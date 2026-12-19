@@ -3,10 +3,7 @@
 mod common;
 
 use common::Rng;
-use cull_analysis::{
-    assess_with_target, group_setups, split_scenes, split_scenes_visual, EmbeddingSpace,
-    PhotoFacts,
-};
+use cull_analysis::{assess_with_target, group_setups, split_scenes, split_scenes_visual, EmbeddingSpace, PhotoFacts};
 use cull_types::{
     Assessment, CullSettings, ExifInfo, FaceExpression, FaceObservation, GroupKind, HeadPose, NormPoint, NormRect,
     Reason, Sensitivity, SimilarGroup, SubjectKind, SubjectObservation, TechnicalMetrics, Verdict,
@@ -191,9 +188,8 @@ fn grouping_respects_cameras_windows_and_max_span() {
     let ps = vec![P::new("x", Some(0.0), 0.9, base), P::new("y", Some(200.0), 0.9, base ^ 1)];
     assert!(group_setups(&facts(&ps), &CullSettings::default()).is_empty());
     // A chain of similar portraits every 30 s for 20 minutes: groups ≤ 15 min.
-    let ps: Vec<P> = (0..40)
-        .map(|i| P::new(&format!("c{i:02}"), Some(30.0 * i as f64), 0.9, base ^ i as u64))
-        .collect();
+    let ps: Vec<P> =
+        (0..40).map(|i| P::new(&format!("c{i:02}"), Some(30.0 * i as f64), 0.9, base ^ i as u64)).collect();
     let g = group_setups(&facts(&ps), &CullSettings::default());
     assert_eq!(g.len(), 2, "{g:?}");
     for grp in &g {

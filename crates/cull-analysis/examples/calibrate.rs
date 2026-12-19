@@ -469,10 +469,7 @@ fn bench(sources: &[(String, RgbImage)]) {
         std::hint::black_box(cull_analysis::eye_sharpness(&big, &hand));
         std::hint::black_box(cull_analysis::skin_exposure(&big, &hand));
     }
-    println!(
-        "  eye_sharpness + skin_exposure, 300×300 face: {:.3} ms",
-        t.elapsed().as_secs_f64() * 1000.0 / 200.0
-    );
+    println!("  eye_sharpness + skin_exposure, 300×300 face: {:.3} ms", t.elapsed().as_secs_f64() * 1000.0 / 200.0);
 
     // 5 000-photo synthetic wedding for the verdicts and groups.
     let n = 5000;
