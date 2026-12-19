@@ -310,10 +310,19 @@ describe('review store', () => {
     await useReviewStore.getState().mark({ retouchNote: '팔뚝 정리' }, { ids: [b], advance: false })
 
     const s = useReviewStore.getState()
-    expect(s.stageCounts).toEqual({ shortlist: 2, final: 1, noted: 1 })
+    expect(s.stageCounts.shortlist).toBe(2)
+    expect(s.stageCounts.final).toBe(1)
+    expect(s.stageCounts.noted).toBe(1)
+    expect(s.stageCounts.selected).toBeGreaterThanOrEqual(2)
     expect(s.photos[a].mark.stage).toBe('shortlist')
     expect(s.photos[b].mark.stage).toBe('final')
     expect(s.photos[b].mark.retouchNote).toBe('팔뚝 정리')
+
+    // Rejecting a finalized photo automatically clears its stage so it never leaks into final exports.
+    await useReviewStore.getState().mark({ flag: 'reject' }, { ids: [b], advance: false })
+    expect(useReviewStore.getState().photos[b].mark.stage).toBe('none')
+    expect(useReviewStore.getState().stageCounts.final).toBe(0)
+    await useReviewStore.getState().toggleStage('final', { ids: [b] })
 
     s.setFunnel('final')
     expect(useReviewStore.getState().visibleIds).toEqual([b])

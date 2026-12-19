@@ -227,7 +227,7 @@ const initial = {
   visibleIds: [],
   groupRows: [],
   tabCounts: { selected: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
-  stageCounts: { shortlist: 0, final: 0, noted: 0 },
+  stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
   reasonCounts: {},
   cameraCounts: [],
   focusId: null,

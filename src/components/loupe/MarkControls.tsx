@@ -25,7 +25,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
   const finalized = photo.mark.stage === 'final'
   // 36 px tall, 40 px to the pointer.
   const pill =
-    'focus-ring relative inline-flex h-9 items-center gap-1.5 rounded-full pl-3 pr-3.5 text-[13px] font-semibold transition-[background-color,color,box-shadow,scale] duration-200 ease-out after:absolute after:-inset-y-0.5 after:inset-x-0 active:scale-[0.96]'
+    'focus-ring relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-3 pr-3.5 text-[13px] font-semibold transition-[background-color,color,box-shadow,scale] duration-200 ease-out after:absolute after:-inset-y-0.5 after:inset-x-0 active:scale-[0.96]'
   return (
     <div className="flex items-center gap-1">
       <button

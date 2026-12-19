@@ -10,7 +10,8 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
 }
 
 export function applyMarkPatch(photo: PhotoView, patch: Partial<UserMark>): PhotoView {
-  const mark: UserMark = { ...photo.mark, ...patch }
+  const nextStage = patch.flag === 'reject' && patch.stage === undefined ? 'none' : (patch.stage ?? photo.mark.stage)
+  const mark: UserMark = { ...photo.mark, ...patch, stage: nextStage }
   return { ...photo, mark, decision: finalDecision(photo.assessment?.verdict, mark) }
 }
 

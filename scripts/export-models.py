@@ -165,13 +165,16 @@ def export_blendshapes(out_dir: Path, work_dir: Path) -> Path:
             if name == old_out:
                 node.output[i] = "blendshapes"
 
-    # Replace auto_pad on Conv nodes with explicit pads where needed for CoreML/ORT stability.
+    # Drop redundant auto_pad only when explicit pads are already present; removing
+    # auto_pad without pads would silently change SAME_UPPER padding into VALID (0).
     for node in graph.node:
         if node.op_type == "Conv":
-            attrs = [a for a in node.attribute if a.name != "auto_pad"]
-            if len(attrs) != len(node.attribute):
-                del node.attribute[:]
-                node.attribute.extend(attrs)
+            has_pads = any(a.name == "pads" for a in node.attribute)
+            if has_pads:
+                attrs = [a for a in node.attribute if a.name != "auto_pad"]
+                if len(attrs) != len(node.attribute):
+                    del node.attribute[:]
+                    node.attribute.extend(attrs)
 
     onnx.checker.check_model(model)
     dest = out_dir / "face_blendshapes_v2.onnx"

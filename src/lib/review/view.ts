@@ -67,31 +67,36 @@ export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits
   if (filters.sceneId !== null && photo.sceneId !== filters.sceneId) return false
   if (filters.camera !== null && (photo.exif.camera ?? '') !== filters.camera) return false
   if (filters.reason !== null && !hasReason(photo, filters.reason)) return false
-  if (filters.funnel === 'shortlist' && photo.mark.stage !== 'shortlist' && photo.mark.stage !== 'final') return false
-  if (filters.funnel === 'final' && photo.mark.stage !== 'final') return false
+  if (filters.funnel === 'shortlist' && (photo.decision === 'rejected' || (photo.mark.stage !== 'shortlist' && photo.mark.stage !== 'final'))) return false
+  if (filters.funnel === 'final' && (photo.decision === 'rejected' || photo.mark.stage !== 'final')) return false
   return true
 }
 
 export interface StageCounts {
+  selected: number
   shortlist: number
   final: number
   noted: number
 }
 
 export function computeStageCounts(photos: Readonly<Record<string, PhotoView>>): StageCounts {
+  let selected = 0
   let shortlist = 0
   let final = 0
   let noted = 0
   for (const p of Object.values(photos)) {
-    if (p.mark.stage === 'final') {
-      final += 1
-      shortlist += 1
-    } else if (p.mark.stage === 'shortlist') {
-      shortlist += 1
+    if (p.status === 'analyzed' && p.decision === 'selected') selected += 1
+    if (p.decision !== 'rejected') {
+      if (p.mark.stage === 'final') {
+        final += 1
+        shortlist += 1
+      } else if (p.mark.stage === 'shortlist') {
+        shortlist += 1
+      }
     }
     if (p.mark.retouchNote.trim().length > 0) noted += 1
   }
-  return { shortlist, final, noted }
+  return { selected, shortlist, final, noted }
 }
 
 /** Decision tab; photos still waiting for the analysis only show in "all". */

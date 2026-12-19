@@ -1053,7 +1053,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         return photoIds.flatMap((id) => {
           const r = ps.byId.get(id)
           if (!r) return []
-          ps.marks.set(id, { ...(ps.marks.get(id) ?? EMPTY_MARK), ...patch })
+          const prev = ps.marks.get(id) ?? EMPTY_MARK
+          const nextStage = patch.flag === 'reject' && patch.stage === undefined ? 'none' : (patch.stage ?? prev.stage)
+          ps.marks.set(id, { ...prev, ...patch, stage: nextStage })
           return [view(ps, r)]
         })
       }, 40),
@@ -1091,12 +1093,14 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         exports -= 1
       })
       const scope: ExportScope = exportOptions.scope ?? 'selected'
-      const matchesScope = (v: PhotoView) =>
-        scope === 'finalOnly'
+      const matchesScope = (v: PhotoView) => {
+        if (v.decision === 'rejected') return false
+        return scope === 'finalOnly'
           ? v.mark.stage === 'final'
           : scope === 'shortlistAndFinal'
             ? v.mark.stage === 'shortlist' || v.mark.stage === 'final'
             : v.decision === 'selected'
+      }
       const selected = views.filter(matchesScope)
       const rejected = views.filter((v) => v.decision === 'rejected')
       telemetryLog('export_completed', { photos: views.length, xmp: exportOptions.xmp.enabled, copied: exportOptions.copySelected.enabled, moved: exportOptions.moveRejected.enabled })

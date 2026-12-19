@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Check, FlagOff, Star, X } from 'lucide-react'
+import { BadgeCheck, Check, FlagOff, Heart, Star, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LABEL_COLOR } from '@/components/ui/Marks'
 import type { UserMark } from '@/lib/contract'
@@ -9,6 +9,30 @@ import { useReviewStore, type MarkFlash as Flash } from '@/store/review-store'
 const SHOWN_MS = 800
 
 function content(t: Translate, patch: Partial<UserMark>): ReactNode {
+  if (patch.stage === 'final') {
+    return (
+      <>
+        <BadgeCheck className="size-[18px] text-[#a599f5]" strokeWidth={2.4} aria-hidden />
+        {t('selo.funnel.stageFinal')}
+      </>
+    )
+  }
+  if (patch.stage === 'shortlist') {
+    return (
+      <>
+        <Heart className="size-[18px] fill-rose-400 text-rose-400" strokeWidth={2.2} aria-hidden />
+        {t('selo.funnel.stageShortlist')}
+      </>
+    )
+  }
+  if (patch.stage === 'none' && patch.flag === undefined) {
+    return (
+      <>
+        <FlagOff className="size-4 text-white/60" aria-hidden />
+        {t('marks.flash.unflagged')}
+      </>
+    )
+  }
   if (patch.flag === 'pick') {
     return (
       <>
@@ -78,10 +102,12 @@ export function MarkFlash() {
     return () => window.clearTimeout(timer)
   }, [flash])
 
+  const body = shown ? content(t, shown.patch) : null
+
   return (
     <div role="status" className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
       <AnimatePresence initial={false}>
-        {shown && (
+        {body && (
           <motion.div
             key="flash"
             initial={{ opacity: 0, scale: 0.96 }}
@@ -90,7 +116,7 @@ export function MarkFlash() {
             transition={reduce ? { duration: 0 } : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
             className="flex h-11 items-center gap-2 rounded-2xl bg-black/65 px-4 text-[14px] font-semibold text-white shadow-lg shadow-black/25 backdrop-blur-md"
           >
-            {content(t, shown.patch)}
+            {body}
           </motion.div>
         )}
       </AnimatePresence>

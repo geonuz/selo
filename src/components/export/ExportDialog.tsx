@@ -164,8 +164,11 @@ function ExportContent({ onClose }: { onClose: () => void }) {
 
   const [options, setOptions] = useState<ExportOptions>(() => {
     const base = remembered ?? DEFAULT_EXPORT
-    // Default to finalOnly when the user has promoted final picks and hasn't explicitly overridden.
+    const savedScope = base.scope ?? 'selected'
+    // Never trap the user on an empty scope inherited from another project.
     if (!remembered && stageCounts.final > 0) return { ...base, scope: 'finalOnly' }
+    if (savedScope === 'finalOnly' && stageCounts.final === 0) return { ...base, scope: 'selected' }
+    if (savedScope === 'shortlistAndFinal' && stageCounts.shortlist === 0) return { ...base, scope: 'selected' }
     return base
   })
   const [separator, setSeparator] = useState<'newline' | 'comma'>('newline')
@@ -300,7 +303,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
       </div>
 
       <ModalBody className="gap-2.5 px-7 py-4 [@media(max-height:760px)]:py-3">
-        {(counts.shortlistAndFinal > 0 || counts.final > 0) && (
+        {(counts.shortlistAndFinal > 0 || counts.final > 0 || scope !== 'selected') && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/[0.03] px-4 py-2.5 ring-1 ring-white/[0.06]">
             <span className="text-xs font-medium text-default-500">{t('selo.export.scopeLabel')}</span>
             <div className="flex flex-wrap gap-1.5">
@@ -414,7 +417,48 @@ function ExportContent({ onClose }: { onClose: () => void }) {
               enabled,
             })
           }
-        />
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {counts.raw > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    set('zipSelected', {
+                      ...(options.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }),
+                      includeRaw: !(options.zipSelected?.includeRaw ?? true),
+                    })
+                  }
+                  className={cn(
+                    'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    (options.zipSelected?.includeRaw ?? true) ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
+                  )}
+                >
+                  RAW
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    set('zipSelected', {
+                      ...(options.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }),
+                      includeJpeg: !(options.zipSelected?.includeJpeg ?? true),
+                    })
+                  }
+                  className={cn(
+                    'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    (options.zipSelected?.includeJpeg ?? true) ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-400 hover:bg-white/[0.1]',
+                  )}
+                >
+                  JPEG
+                </button>
+              </>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-xs text-default-500">
+              <HardDrive className="size-3.5 shrink-0" aria-hidden />
+              <span className="tabular font-semibold text-default-700">{t('export.cards.copySize', { size: formatBytes(scopedBytes) })}</span>
+            </span>
+          </div>
+        </OutputCard>
 
         <OutputCard icon={Images} title={t('export.cards.copy', { count: scopedPhotos.length })} body={t('export.cards.copyBody')} on={options.copySelected.enabled} onToggle={(enabled) => set('copySelected', { ...options.copySelected, enabled })}>
           <div className="flex items-center gap-2">

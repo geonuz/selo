@@ -13,7 +13,7 @@ use cull_types::{
     final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, SelectionStage, UserMark,
 };
 use std::fs::Metadata;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,6 +30,9 @@ pub const ZIP_ARCHIVE_NAME: &str = "selo-selected.zip";
 const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -> bool {
+    if decision == FinalDecision::Rejected {
+        return false;
+    }
     match scope {
         ExportScope::Selected => decision == FinalDecision::Selected,
         ExportScope::FinalOnly => mark.stage == SelectionStage::Final,
@@ -39,11 +42,19 @@ fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -
     }
 }
 
-fn stage_label(stage: SelectionStage) -> &'static str {
-    match stage {
-        SelectionStage::None => "선택",
-        SelectionStage::Shortlist => "1차 찜",
-        SelectionStage::Final => "최종 확정",
+fn stage_label(stage: SelectionStage, is_ko: bool) -> &'static str {
+    if is_ko {
+        match stage {
+            SelectionStage::None => "선택",
+            SelectionStage::Shortlist => "1차 찜",
+            SelectionStage::Final => "최종 확정",
+        }
+    } else {
+        match stage {
+            SelectionStage::None => "Selected",
+            SelectionStage::Shortlist => "Shortlist",
+            SelectionStage::Final => "Final",
+        }
     }
 }
 
@@ -172,6 +183,7 @@ impl Engine {
         }
 
         // 4. File-name list for studios or Lightroom's filter ("Filename contains").
+        let is_ko = self.language() == "ko";
         let delivered: Vec<&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)> =
             items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
 
@@ -187,7 +199,7 @@ impl Engine {
         // 5. Retouching Order CSV (UTF-8 BOM so Excel opens Korean cleanly).
         if opts.retouch_csv {
             let path = project.root_path.join(RETOUCH_CSV_NAME);
-            let csv = build_retouch_csv(&delivered);
+            let csv = build_retouch_csv(&delivered, is_ko);
             match crate::pipeline::write_atomic(&path, csv.as_bytes()) {
                 Ok(()) => report.csv_path = Some(path.to_string_lossy().into_owned()),
                 Err(e) => fail(&mut report, "", e.to_string()),
@@ -197,15 +209,18 @@ impl Engine {
         // 6. Self-contained printable HTML Contact Sheet (print-to-PDF ready).
         if opts.contact_sheet {
             let path = project.root_path.join(CONTACT_SHEET_NAME);
-            let html = build_contact_sheet(&project.name, project.target_count, &delivered);
+            let html = build_contact_sheet(&project.name, project.target_count, &delivered, is_ko);
             match crate::pipeline::write_atomic(&path, html.as_bytes()) {
                 Ok(()) => report.contact_sheet_path = Some(path.to_string_lossy().into_owned()),
                 Err(e) => fail(&mut report, "", e.to_string()),
             }
         }
 
-        // 7. ZIP archive of selected files (STORED method, zero-overhead for JPEGs/RAWs).
+        // 7. ZIP archive of selected files (STORED method, streaming + ZIP64 support).
         if opts.zip_selected.enabled {
+            // Reload assets in case move_rejected updated paths on disk.
+            let latest_assets: Vec<PhotoAsset> = state.lock().assets.clone();
+            let find_latest = |id: &str| latest_assets.iter().find(|a| a.id == id).cloned();
             let dest_dir = opts
                 .zip_selected
                 .destination
@@ -216,7 +231,7 @@ impl Engine {
             let files: Vec<PathBuf> = delivered
                 .iter()
                 .flat_map(|(asset, ..)| {
-                    let asset = find(&asset.id).unwrap_or_else(|| asset.clone());
+                    let asset = find_latest(&asset.id).unwrap_or_else(|| asset.clone());
                     let (media, _) =
                         files_to_copy(&asset, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
                     media
@@ -377,17 +392,26 @@ fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, dir: &Path)
 // ---------------------------------------------------------------------------
 
 fn csv_escape(field: &str) -> String {
-    if field.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", field.replace('"', "\"\""))
+    // Prevent Excel formula evaluation for retouching notes like "-5kg 팔뚝" or "+밝게".
+    let safe: std::borrow::Cow<'_, str> =
+        if field.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{field}").into() } else { field.into() };
+    if safe.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
-        field.to_string()
+        safe.into_owned()
     }
 }
 
 fn build_retouch_csv(
     items: &[&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)],
+    is_ko: bool,
 ) -> String {
-    let mut out = String::from("\u{FEFF}No,파일명,원본경로,단계,별점,보정요청사항\r\n");
+    let header = if is_ko {
+        "\u{FEFF}No,파일명,원본경로,단계,별점,보정요청사항\r\n"
+    } else {
+        "\u{FEFF}No,FileName,Path,Stage,Rating,RetouchNote\r\n"
+    };
+    let mut out = String::from(header);
     for (idx, (asset, _, mark, _, _)) in items.iter().enumerate() {
         let file_name = asset
             .primary
@@ -399,7 +423,7 @@ fn build_retouch_csv(
             (idx + 1).to_string(),
             csv_escape(&file_name),
             csv_escape(&asset.rel_path),
-            csv_escape(stage_label(mark.stage)),
+            csv_escape(stage_label(mark.stage, is_ko)),
             mark.rating.to_string(),
             csv_escape(&mark.retouch_note),
         ];
@@ -428,8 +452,18 @@ fn build_contact_sheet(
     project_name: &str,
     target_count: Option<u32>,
     items: &[&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)],
+    is_ko: bool,
 ) -> String {
-    let quota = target_count.map(|n| format!(" / 목표 {n}장")).unwrap_or_default();
+    let quota = target_count
+        .map(|n| if is_ko { format!(" / 목표 {n}장") } else { format!(" / target {n}") })
+        .unwrap_or_default();
+    let lang = if is_ko { "ko" } else { "en" };
+    let sheet_suffix = if is_ko { "selo 셀렉 시트" } else { "selo contact sheet" };
+    let summary_label = if is_ko {
+        format!("선택 {}장{quota} · selo", items.len())
+    } else {
+        format!("Selected {}{quota} · selo", items.len())
+    };
     let mut cards = String::new();
     for (idx, (asset, _, mark, _, thumb)) in items.iter().enumerate() {
         let file_name = asset
@@ -452,7 +486,7 @@ fn build_contact_sheet(
             format!("<p class=\"note\">{}</p>", html_escape(mark.retouch_note.trim()))
         };
         let badge = if mark.stage != SelectionStage::None {
-            format!("<span class=\"badge\">{}</span>", html_escape(stage_label(mark.stage)))
+            format!("<span class=\"badge\">{}</span>", html_escape(stage_label(mark.stage, is_ko)))
         } else {
             String::new()
         };
@@ -464,11 +498,11 @@ fn build_contact_sheet(
     }
     format!(
         r#"<!DOCTYPE html>
-<html lang="ko">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>{title} — selo 셀렉 시트</title>
+<title>{title} — {sheet_suffix}</title>
 <style>
   * {{ box-sizing: border-box; }}
   body {{ margin: 0; padding: 28px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif; background: #fafafa; color: #18181b; }}
@@ -491,7 +525,7 @@ fn build_contact_sheet(
 <body>
 <header>
   <h1>{title}</h1>
-  <div class="summary">선택 {count}장{quota} · selo</div>
+  <div class="summary">{summary_label}</div>
 </header>
 <main class="grid">
 {cards}
@@ -499,27 +533,54 @@ fn build_contact_sheet(
 </body>
 </html>
 "#,
+        lang = lang,
         title = html_escape(project_name),
-        count = items.len(),
-        quota = html_escape(&quota),
+        sheet_suffix = html_escape(sheet_suffix),
+        summary_label = html_escape(&summary_label),
         cards = cards
     )
 }
 
-fn crc32_ieee(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut j = 0;
+        while j < 8 {
+            c = if (c & 1) != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            j += 1;
         }
+        table[i] = c;
+        i += 1;
     }
-    !crc
+    table
+};
+
+fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
+    for &b in data {
+        crc = CRC32_TABLE[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    crc
 }
 
-/// Write a standard ZIP archive using STORED (uncompressed) entries with UTF-8 names.
-/// Atomic via temporary file in the same directory.
+fn file_crc32_and_size(path: &Path, buf: &mut [u8]) -> std::io::Result<(u32, u64)> {
+    let mut f = std::fs::File::open(path)?;
+    let mut crc = 0xFFFF_FFFFu32;
+    let mut total = 0u64;
+    loop {
+        let n = f.read(buf)?;
+        if n == 0 {
+            break;
+        }
+        crc = crc32_update(crc, &buf[..n]);
+        total += n as u64;
+    }
+    Ok((!crc, total))
+}
+
+/// Write a standard ZIP (with automatic ZIP64 extension above 4 GB) using STORED entries
+/// and streaming I/O so large RAW shoots use constant memory.
 fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| EngineError::io(parent, e))?;
@@ -527,14 +588,17 @@ fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
     let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| ZIP_ARCHIVE_NAME.into());
     let tmp = dest.with_file_name(format!(".{name}.selo-tmp"));
 
+    const ZIP32_LIMIT: u64 = 0xFFFF_FFFF;
+
     let result = (|| -> std::io::Result<()> {
-        let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-        let mut central: Vec<(Vec<u8>, u32, u32, u32)> = Vec::with_capacity(files.len());
+        let mut out = std::io::BufWriter::with_capacity(256 * 1024, std::fs::File::create(&tmp)?);
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut central: Vec<(Vec<u8>, u32, u64, u64)> = Vec::with_capacity(files.len());
         let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut offset: u32 = 0;
+        let mut offset: u64 = 0;
 
         for src in files {
-            let data = std::fs::read(src)?;
+            let (crc, size) = file_crc32_and_size(src, &mut buf)?;
             let base = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into());
             let mut entry_name = base.clone();
             let mut dup = 1u32;
@@ -545,65 +609,134 @@ fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
                 dup += 1;
             }
             let name_bytes = entry_name.into_bytes();
-            let crc = crc32_ieee(&data);
-            let size = u32::try_from(data.len()).map_err(|_| std::io::Error::other("file exceeds 4 GB ZIP limit"))?;
             let name_len = u16::try_from(name_bytes.len()).map_err(|_| std::io::Error::other("file name too long"))?;
+            let need_z64_local = size >= ZIP32_LIMIT;
+            let local_extra_len: u16 = if need_z64_local { 20 } else { 0 };
+            let local_size_field: u32 = if need_z64_local { 0xFFFF_FFFF } else { size as u32 };
+            let ver_needed: u16 = if need_z64_local { 45 } else { 20 };
 
-            // Local file header (30 bytes + name)
-            out.write_all(&0x0403_4B50u32.to_le_bytes())?; // signature
-            out.write_all(&20u16.to_le_bytes())?; // version needed (2.0)
+            // Local file header (30 bytes + name + optional ZIP64 extra)
+            out.write_all(&0x0403_4B50u32.to_le_bytes())?;
+            out.write_all(&ver_needed.to_le_bytes())?;
             out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 filename flag
-            out.write_all(&0u16.to_le_bytes())?; // compression method: STORED
-            out.write_all(&0u16.to_le_bytes())?; // mod time
-            out.write_all(&0u16.to_le_bytes())?; // mod date
-            out.write_all(&crc.to_le_bytes())?;
-            out.write_all(&size.to_le_bytes())?;
-            out.write_all(&size.to_le_bytes())?;
-            out.write_all(&name_len.to_le_bytes())?;
-            out.write_all(&0u16.to_le_bytes())?; // extra length
-            out.write_all(&name_bytes)?;
-            out.write_all(&data)?;
-
-            central.push((name_bytes.clone(), crc, size, offset));
-            offset = offset
-                .checked_add(30 + name_bytes.len() as u32 + size)
-                .ok_or_else(|| std::io::Error::other("ZIP archive exceeds 4 GB"))?;
-        }
-
-        let cd_start = offset;
-        let mut cd_size: u32 = 0;
-        for (name_bytes, crc, size, local_offset) in &central {
-            let name_len = name_bytes.len() as u16;
-            out.write_all(&0x0201_4B50u32.to_le_bytes())?; // central dir signature
-            out.write_all(&20u16.to_le_bytes())?; // version made by
-            out.write_all(&20u16.to_le_bytes())?; // version needed
-            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 flag
             out.write_all(&0u16.to_le_bytes())?; // STORED
             out.write_all(&0u16.to_le_bytes())?; // mod time
             out.write_all(&0u16.to_le_bytes())?; // mod date
             out.write_all(&crc.to_le_bytes())?;
-            out.write_all(&size.to_le_bytes())?;
-            out.write_all(&size.to_le_bytes())?;
+            out.write_all(&local_size_field.to_le_bytes())?;
+            out.write_all(&local_size_field.to_le_bytes())?;
             out.write_all(&name_len.to_le_bytes())?;
-            out.write_all(&0u16.to_le_bytes())?; // extra len
+            out.write_all(&local_extra_len.to_le_bytes())?;
+            out.write_all(&name_bytes)?;
+            if need_z64_local {
+                out.write_all(&0x0001u16.to_le_bytes())?; // ZIP64 extra tag
+                out.write_all(&16u16.to_le_bytes())?; // data size
+                out.write_all(&size.to_le_bytes())?;
+                out.write_all(&size.to_le_bytes())?;
+            }
+
+            // Stream file contents in 256 KB chunks.
+            let mut src_file = std::fs::File::open(src)?;
+            let mut written = 0u64;
+            loop {
+                let n = src_file.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])?;
+                written += n as u64;
+            }
+            if written != size {
+                return Err(std::io::Error::other("source file changed while creating ZIP"));
+            }
+
+            central.push((name_bytes.clone(), crc, size, offset));
+            offset += 30 + name_bytes.len() as u64 + local_extra_len as u64 + size;
+        }
+
+        let cd_start = offset;
+        let mut cd_size: u64 = 0;
+        let mut archive_needs_z64 = central.len() >= 0xFFFF || cd_start >= ZIP32_LIMIT;
+
+        for (name_bytes, crc, size, local_offset) in &central {
+            let name_len = name_bytes.len() as u16;
+            let z64_size = *size >= ZIP32_LIMIT;
+            let z64_off = *local_offset >= ZIP32_LIMIT;
+            let mut extra = Vec::new();
+            if z64_size || z64_off {
+                archive_needs_z64 = true;
+                let payload_len = (if z64_size { 16 } else { 0 }) + (if z64_off { 8 } else { 0 });
+                extra.extend_from_slice(&0x0001u16.to_le_bytes());
+                extra.extend_from_slice(&(payload_len as u16).to_le_bytes());
+                if z64_size {
+                    extra.extend_from_slice(&size.to_le_bytes());
+                    extra.extend_from_slice(&size.to_le_bytes());
+                }
+                if z64_off {
+                    extra.extend_from_slice(&local_offset.to_le_bytes());
+                }
+            }
+            let ver: u16 = if extra.is_empty() { 20 } else { 45 };
+            let sz32: u32 = if z64_size { 0xFFFF_FFFF } else { *size as u32 };
+            let off32: u32 = if z64_off { 0xFFFF_FFFF } else { *local_offset as u32 };
+
+            out.write_all(&0x0201_4B50u32.to_le_bytes())?;
+            out.write_all(&ver.to_le_bytes())?;
+            out.write_all(&ver.to_le_bytes())?;
+            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8
+            out.write_all(&0u16.to_le_bytes())?; // STORED
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&crc.to_le_bytes())?;
+            out.write_all(&sz32.to_le_bytes())?;
+            out.write_all(&sz32.to_le_bytes())?;
+            out.write_all(&name_len.to_le_bytes())?;
+            out.write_all(&(extra.len() as u16).to_le_bytes())?;
             out.write_all(&0u16.to_le_bytes())?; // comment len
             out.write_all(&0u16.to_le_bytes())?; // disk start
             out.write_all(&0u16.to_le_bytes())?; // internal attr
             out.write_all(&0u32.to_le_bytes())?; // external attr
-            out.write_all(&local_offset.to_le_bytes())?;
+            out.write_all(&off32.to_le_bytes())?;
             out.write_all(name_bytes)?;
-            cd_size += 46 + name_bytes.len() as u32;
+            out.write_all(&extra)?;
+            cd_size += 46 + name_bytes.len() as u64 + extra.len() as u64;
         }
 
-        let count = u16::try_from(central.len()).map_err(|_| std::io::Error::other("too many ZIP entries"))?;
-        out.write_all(&0x0605_4B50u32.to_le_bytes())?; // EOCD signature
-        out.write_all(&0u16.to_le_bytes())?; // disk num
-        out.write_all(&0u16.to_le_bytes())?; // cd start disk
-        out.write_all(&count.to_le_bytes())?;
-        out.write_all(&count.to_le_bytes())?;
-        out.write_all(&cd_size.to_le_bytes())?;
-        out.write_all(&cd_start.to_le_bytes())?;
-        out.write_all(&0u16.to_le_bytes())?; // comment len
+        if cd_size >= ZIP32_LIMIT {
+            archive_needs_z64 = true;
+        }
+        let count64 = central.len() as u64;
+        if archive_needs_z64 {
+            let z64_eocd_offset = cd_start + cd_size;
+            // ZIP64 End of Central Directory Record (56 bytes)
+            out.write_all(&0x0606_4B50u32.to_le_bytes())?;
+            out.write_all(&44u64.to_le_bytes())?;
+            out.write_all(&45u16.to_le_bytes())?;
+            out.write_all(&45u16.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
+            out.write_all(&count64.to_le_bytes())?;
+            out.write_all(&count64.to_le_bytes())?;
+            out.write_all(&cd_size.to_le_bytes())?;
+            out.write_all(&cd_start.to_le_bytes())?;
+            // ZIP64 End of Central Directory Locator (20 bytes)
+            out.write_all(&0x0706_4B50u32.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
+            out.write_all(&z64_eocd_offset.to_le_bytes())?;
+            out.write_all(&1u32.to_le_bytes())?;
+        }
+
+        let count16 = count64.min(0xFFFF) as u16;
+        let cd_size32 = cd_size.min(ZIP32_LIMIT) as u32;
+        let cd_start32 = cd_start.min(ZIP32_LIMIT) as u32;
+        out.write_all(&0x0605_4B50u32.to_le_bytes())?;
+        out.write_all(&0u16.to_le_bytes())?;
+        out.write_all(&0u16.to_le_bytes())?;
+        out.write_all(&count16.to_le_bytes())?;
+        out.write_all(&count16.to_le_bytes())?;
+        out.write_all(&cd_size32.to_le_bytes())?;
+        out.write_all(&cd_start32.to_le_bytes())?;
+        out.write_all(&0u16.to_le_bytes())?;
         out.flush()?;
         drop(out);
 
@@ -741,16 +874,34 @@ mod tests {
         let entry = (a, FinalDecision::Selected, mark, None, None);
         let list = [&entry];
 
-        let csv = build_retouch_csv(&list);
+        let csv = build_retouch_csv(&list, true);
         assert!(csv.starts_with('\u{FEFF}'));
         assert!(csv.contains("IMG_0001.JPG"));
         assert!(csv.contains("최종 확정"));
         assert!(csv.contains("\"팔뚝 정리, 배경 사람 제거\""));
 
-        let html = build_contact_sheet("본식 스냅", Some(50), &list);
+        let csv_en = build_retouch_csv(&list, false);
+        assert!(csv_en.contains("FileName,Path,Stage"));
+        assert!(csv_en.contains(",Final,"));
+
+        // Formula-like retouch notes are neutralized for Excel.
+        assert_eq!(csv_escape("-5kg 팔뚝 정리"), "'-5kg 팔뚝 정리");
+        assert_eq!(csv_escape("+밝게, 피부"), "\"'+밝게, 피부\"");
+
+        // Rejected photos never match any delivery scope even if stage was set earlier.
+        assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::FinalOnly));
+        assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::ShortlistAndFinal));
+
+        // Known IEEE CRC-32 test vector: "123456789" -> 0xCBF43926.
+        assert_eq!(!crc32_update(0xFFFF_FFFF, b"123456789"), 0xCBF4_3926);
+
+        let html = build_contact_sheet("본식 스냅", Some(50), &list, true);
         assert!(html.contains("본식 스냅"));
         assert!(html.contains("목표 50장"));
         assert!(html.contains("팔뚝 정리, 배경 사람 제거"));
+
+        let html_en = build_contact_sheet("Wedding", Some(50), &list, false);
+        assert!(html_en.contains("Selected 1 / target 50"));
 
         let zip_path = tmp.path().join("out.zip");
         write_zip_stored(&zip_path, &[img]).unwrap();

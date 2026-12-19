@@ -24,7 +24,7 @@ export function SelectionBar() {
   const funnel = useReviewStore((s) => s.filters.funnel)
   const setFunnel = useReviewStore((s) => s.setFunnel)
   const stageCounts = useReviewStore((s) => s.stageCounts)
-  const selectedCount = useReviewStore((s) => s.tabCounts.selected)
+  const selectedCount = stageCounts.selected
   const totalCount = useReviewStore((s) => s.dateOrder.length)
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
 

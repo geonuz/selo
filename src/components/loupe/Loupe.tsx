@@ -176,9 +176,12 @@ export function Loupe() {
             {...chrome.barHover}
             data-loupe-bar
             inert={!chrome.shown}
-            className={cn('absolute bottom-3 left-1/2 z-10 -translate-x-1/2 transition-opacity duration-300', chrome.shown ? 'opacity-100' : 'pointer-events-none opacity-0')}
+            className={cn(
+              'absolute bottom-3 left-1/2 z-10 max-w-[calc(100%-24px)] -translate-x-1/2 transition-opacity duration-300',
+              chrome.shown ? 'opacity-100' : 'pointer-events-none opacity-0',
+            )}
           >
-            <div className="glass-strong flex items-center gap-1 rounded-full p-1.5 pl-2 animate-rise-in">
+            <div className="glass-strong flex items-center gap-1 overflow-x-auto rounded-full p-1.5 pl-2 animate-rise-in">
               <Tooltip content={`${t('loupe.backToGrid')} (Esc)`} delay={400} closeDelay={0}>
                 <button type="button" aria-label={t('loupe.backToGrid')} onClick={close} className="focus-ring relative flex size-9 items-center justify-center after:absolute after:-inset-0.5 rounded-full text-white/70 hover:bg-white/10 hover:text-white">
                   <LayoutGrid className="size-4" />

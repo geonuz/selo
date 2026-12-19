@@ -179,6 +179,10 @@ impl MarkPatch {
     pub fn apply(&self, mark: &mut UserMark) {
         if let Some(f) = self.flag {
             mark.flag = f;
+            // Rejecting a photo clears any shortlist/final stage unless stage is explicitly set.
+            if f == cull_types::Flag::Reject && self.stage.is_none() {
+                mark.stage = SelectionStage::None;
+            }
         }
         if let Some(r) = self.rating {
             mark.rating = r.min(5);
