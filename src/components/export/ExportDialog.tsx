@@ -15,7 +15,7 @@ import {
   Tags,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecisionDot } from '@/components/ui/Decision'
 import type { ExportOptions, ExportScope } from '@/lib/contract'
 import { api } from '@/lib/api'
@@ -209,12 +209,17 @@ function ExportContent({ onClose }: { onClose: () => void }) {
     [scopedPhotos, separator, withExtension, includeNotes],
   )
 
+  const copiedTimerRef = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(copiedTimerRef.current), [])
+
   const copyQuickList = async () => {
     if (!quickListText) return
     try {
       await navigator.clipboard.writeText(quickListText)
       setCopiedList(true)
-      setTimeout(() => setCopiedList(false), 1800)
+      window.clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = window.setTimeout(() => setCopiedList(false), 1800)
     } catch {
       /* clipboard blocked in non-secure context */
     }
@@ -250,13 +255,17 @@ function ExportContent({ onClose }: { onClose: () => void }) {
     zipOn
   const needsScopedPhotos =
     options.fileList || Boolean(options.retouchCsv) || Boolean(options.contactSheet) || options.copySelected.enabled || zipOn
+  const zipFormatsEmpty =
+    zipOn && counts.raw > 0 && !(options.zipSelected?.includeRaw ?? true) && !(options.zipSelected?.includeJpeg ?? true)
   const problem = !localOn
     ? t('export.nothing')
-    : needsScopedPhotos && scopedPhotos.length === 0
-      ? t('selo.export.emptyScope')
-      : options.copySelected.enabled && !options.copySelected.destination
-        ? t('export.needDestination')
-        : null
+    : zipFormatsEmpty
+      ? t('export.nothing')
+      : needsScopedPhotos && scopedPhotos.length === 0
+        ? t('selo.export.emptyScope')
+        : options.copySelected.enabled && !options.copySelected.destination
+          ? t('export.needDestination')
+          : null
 
   const confirm = () => {
     const mapping = xmpExportMapping(usePrefsStore.getState().xmpMapping, useI18nStore.getState().language)
@@ -269,8 +278,12 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   }
 
   const pickDestination = async () => {
-    const path = await api().pickFolder()
-    if (path) set('copySelected', { ...options.copySelected, enabled: true, destination: path })
+    try {
+      const path = await api().pickFolder()
+      if (path) setOptions((o) => ({ ...o, copySelected: { ...o.copySelected, enabled: true, destination: path } }))
+    } catch {
+      /* folder picker cancelled or failed */
+    }
   }
 
   const scopeOptions: { value: ExportScope; label: string; count: number }[] = [
@@ -424,9 +437,11 @@ function ExportContent({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={() =>
-                    set('zipSelected', {
-                      ...(options.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }),
-                      includeRaw: !(options.zipSelected?.includeRaw ?? true),
+                    setOptions((o) => {
+                      const prev = o.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }
+                      const nextRaw = !prev.includeRaw
+                      if (!nextRaw && !prev.includeJpeg) return o
+                      return { ...o, zipSelected: { ...prev, includeRaw: nextRaw } }
                     })
                   }
                   className={cn(
@@ -439,9 +454,11 @@ function ExportContent({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={() =>
-                    set('zipSelected', {
-                      ...(options.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }),
-                      includeJpeg: !(options.zipSelected?.includeJpeg ?? true),
+                    setOptions((o) => {
+                      const prev = o.zipSelected ?? { enabled: true, destination: null, includeRaw: true, includeJpeg: true }
+                      const nextJpeg = !prev.includeJpeg
+                      if (!nextJpeg && !prev.includeRaw) return o
+                      return { ...o, zipSelected: { ...prev, includeJpeg: nextJpeg } }
                     })
                   }
                   className={cn(

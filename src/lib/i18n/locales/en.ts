@@ -145,11 +145,11 @@ export const en: Catalogue<typeof fr> = {
     },
     empty: {
       selected: 'No photo selected yet',
-      selectedHint: 'Press P to keep a photo.',
+      selectedHint: 'Press R to select a photo.',
       toReview: 'Nothing left to review: everything is culled',
       toReviewHint: 'All that’s left is exporting your selection.',
       rejected: 'No rejected photo',
-      rejectedHint: 'The AI found no defect. Press X to reject.',
+      rejectedHint: 'The AI found no defect. Press Q to reject.',
       all: 'No photos',
       duplicates: 'No duplicates',
       duplicatesHint: 'No bursts or near-identical shots in this shoot.',
@@ -372,7 +372,7 @@ export const en: Catalogue<typeof fr> = {
     escape: 'Close, deselect',
     autoAdvance: 'Move to the next photo after marking',
     space: 'Space',
-    arrowsHint: 'In the loupe, ↑ keeps and ↓ rejects. In the grid, they move between rows.',
+    arrowsHint: 'Use Q (Reject), W (Hold), E (Candidate), and R (Select) everywhere; arrow keys are navigation-only.',
     compareHint: 'To compare any photos: select them ({mod}-click), then press C.',
   },
   export: {

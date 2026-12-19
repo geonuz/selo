@@ -125,12 +125,21 @@ impl OwnedFacts {
 
 /// Write a file atomically (temp + rename) creating parent dirs.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| EngineError::io(parent, e))?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| EngineError::io(&tmp, e))?;
-    std::fs::rename(&tmp, path).map_err(|e| EngineError::io(path, e))
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp{}.{seq}", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(EngineError::io(&tmp, e));
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(EngineError::io(path, e));
+    }
+    Ok(())
 }
 
 /// Region used to judge the focus of a face whose eyes cannot be placed: the
@@ -709,10 +718,10 @@ impl AnalysisJob<'_> {
             None,
             None,
         );
-        let mut project = self.project.clone();
+        let latest = engine.store.lock().project(pid)?.unwrap_or_else(|| self.project.clone());
         let summary = {
             let mut st = state.lock();
-            st.decide(&project.settings, project.target_count);
+            st.decide(&latest.settings, latest.target_count);
             let mut counts = DecisionCounts::default();
             let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
             let mut analyzed = 0;
@@ -754,13 +763,9 @@ impl AnalysisJob<'_> {
                 precision,
             }
         };
-        if !cancelled {
-            project.analyzed_at = Some(now_ms());
-        }
-        if summary.analyzed > 0 {
-            project.precision = Some(precision);
-        }
-        engine.store.lock().upsert_project(&project)?;
+        let analyzed_at = if !cancelled { Some(now_ms()) } else { None };
+        let new_precision = if summary.analyzed > 0 { Some(precision) } else { None };
+        engine.store.lock().finish_analysis(pid, analyzed_at, new_precision)?;
         self.emit_progress(
             Stage::Done,
             project_total,

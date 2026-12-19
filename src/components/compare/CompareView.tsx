@@ -302,13 +302,20 @@ export function CompareView() {
       lastMouseRef.current = { x: e.clientX, y: e.clientY }
       const cur = sessionRef.current
       if (!cur) return
-      cur.dx = e.clientX - cur.originX
-      cur.dy = e.clientY - cur.originY
-      if (!cur.visible && Math.hypot(cur.dx, cur.dy) >= CROSS_DEADZONE) {
-        window.clearTimeout(holdTimerRef.current)
-        cur.visible = true
+      if (!cur.visible) {
+        const dragDist = Math.hypot(e.clientX - cur.originX, e.clientY - cur.originY)
+        if (dragDist >= CROSS_DEADZONE) {
+          window.clearTimeout(holdTimerRef.current)
+          cur.visible = true
+          cur.dx = e.clientX - cur.centerX
+          cur.dy = e.clientY - cur.centerY
+          setCrossSession({ ...cur })
+        }
+        return
       }
-      if (cur.visible) setCrossSession({ ...cur })
+      cur.dx = e.clientX - cur.centerX
+      cur.dy = e.clientY - cur.centerY
+      setCrossSession({ ...cur })
     }
 
     const onPointerUp = () => {

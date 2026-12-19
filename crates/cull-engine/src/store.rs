@@ -306,6 +306,7 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Store, EngineError> {
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -478,6 +479,27 @@ impl Store {
         Ok(())
     }
 
+    pub fn finish_analysis(
+        &self,
+        project_id: &str,
+        analyzed_at: Option<i64>,
+        precision: Option<Precision>,
+    ) -> Result<(), EngineError> {
+        self.conn.execute(
+            "UPDATE project
+             SET analyzed_at = COALESCE(?2, analyzed_at),
+                 precision = COALESCE(?3, precision)
+             WHERE id = ?1",
+            params![project_id, analyzed_at, precision.map(precision_str)],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_thumb_paths(&self) -> Result<(), EngineError> {
+        self.conn.execute("UPDATE analysis SET thumb_path = NULL", [])?;
+        Ok(())
+    }
+
     // -- photos ------------------------------------------------------------
 
     /// Replace the photo list of a project with a fresh scan: new photos are
@@ -507,8 +529,10 @@ impl Store {
         let rows = st.query_map(params![project_id], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for json in rows {
-            if let Ok(asset) = serde_json::from_str::<PhotoAsset>(&json?) {
-                out.push(asset);
+            let raw = json?;
+            match serde_json::from_str::<PhotoAsset>(&raw) {
+                Ok(asset) => out.push(asset),
+                Err(e) => log::warn!("skipping corrupted photo asset JSON in {project_id}: {e}"),
             }
         }
         out.sort_by(|a, b| natural_cmp(&a.rel_path, &b.rel_path));
@@ -600,13 +624,39 @@ impl Store {
                 file_size: r.get::<_, i64>(1)? as u64,
                 file_mtime: r.get(2)?,
                 models: r.get(3)?,
-                exif: exif.and_then(|s| serde_json::from_str(&s).ok()),
-                metrics: metrics.and_then(|s| serde_json::from_str(&s).ok()),
-                faces: faces.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
+                exif: exif.and_then(|s| match serde_json::from_str(&s) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        log::warn!("corrupted exif JSON in {project_id}: {e}");
+                        None
+                    }
+                }),
+                metrics: metrics.and_then(|s| match serde_json::from_str(&s) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        log::warn!("corrupted metrics JSON in {project_id}: {e}");
+                        None
+                    }
+                }),
+                faces: faces
+                    .and_then(|s| match serde_json::from_str(&s) {
+                        Ok(v) => Some(v),
+                        Err(e) => {
+                            log::warn!("corrupted faces JSON in {project_id}: {e}");
+                            None
+                        }
+                    })
+                    .unwrap_or_default(),
                 aesthetic: r.get(7)?,
                 embedding: embedding.as_deref().map(blob_to_embedding),
                 search_embedding: search_embedding.as_deref().map(blob_to_embedding),
-                subject: subject.and_then(|s| serde_json::from_str(&s).ok()),
+                subject: subject.and_then(|s| match serde_json::from_str(&s) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        log::warn!("corrupted subject JSON in {project_id}: {e}");
+                        None
+                    }
+                }),
                 thumb_path: r.get::<_, Option<String>>(9)?.map(PathBuf::from),
                 error: r.get(10)?,
                 duration_ms: r.get::<_, i64>(11)? as u64,

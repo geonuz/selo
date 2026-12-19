@@ -17,6 +17,8 @@ export function compareCandidates(): string[] {
   const gid = review.photos[focus]?.assessment?.groupId
   if (gid !== null && gid !== undefined && review.groups[gid]) return review.groups[gid].photoIds
   const index = review.visibleIds.indexOf(focus)
+  if (index === -1) return []
+  if (index === review.visibleIds.length - 1 && index > 0) return review.visibleIds.slice(index - 1, index + 1)
   return review.visibleIds.slice(index, index + 2)
 }
 
@@ -67,46 +69,56 @@ export function requestCloseCompare(): void {
   ws.closeOverlay()
 }
 
+let applyingCompare = false
+
 /**
  * Applies all modified per-photo 4-tier decisions in one undoable batch, then closes compare.
  */
 export async function applyCompareDraft(): Promise<void> {
-  const ws = useWorkspaceStore.getState()
-  const review = useReviewStore.getState()
-  const buckets: Record<'pick' | 'alternative' | 'review' | 'reject', string[]> = {
-    pick: [],
-    alternative: [],
-    review: [],
-    reject: [],
-  }
-  let changedCount = 0
-  let firstChangedId: string | undefined
+  if (applyingCompare) return
+  applyingCompare = true
+  try {
+    const ws = useWorkspaceStore.getState()
+    const review = useReviewStore.getState()
+    const buckets: Record<'pick' | 'alternative' | 'review' | 'reject', string[]> = {
+      pick: [],
+      alternative: [],
+      review: [],
+      reject: [],
+    }
+    let changedCount = 0
+    let firstChangedId: string | undefined
 
-  for (const [id, next] of Object.entries(ws.draftDecisions)) {
-    const photo = review.photos[id]
-    if (!photo || photo.decision === next) continue
-    changedCount += 1
-    if (!firstChangedId) firstChangedId = id
-    const flag = next === 'selected' ? 'pick' : next === 'alternative' ? 'alternative' : next === 'toReview' ? 'review' : 'reject'
-    buckets[flag].push(id)
-  }
+    for (const [id, next] of Object.entries(ws.draftDecisions)) {
+      const photo = review.photos[id]
+      if (!photo || photo.decision === next) continue
+      changedCount += 1
+      if (!firstChangedId) firstChangedId = id
+      const flag = next === 'selected' ? 'pick' : next === 'alternative' ? 'alternative' : next === 'toReview' ? 'review' : 'reject'
+      buckets[flag].push(id)
+    }
 
-  if (changedCount === 0) {
+    if (changedCount === 0) {
+      ws.closeOverlay()
+      return
+    }
+
+    const changes = (Object.entries(buckets) as [('pick' | 'alternative' | 'review' | 'reject'), string[]][])
+      .filter(([, ids]) => ids.length > 0)
+      .map(([flag, ids]) => ({ ids, patch: { flag } }))
+
+    await review.markMany(changes, firstChangedId)
     ws.closeOverlay()
-    return
+    notify({
+      title: t('compare.appliedToast', { count: changedCount }),
+      tone: 'success',
+      action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
+    })
+  } catch (error) {
+    notify({ title: t('errors.generic'), description: String(error instanceof Error ? error.message : ''), tone: 'danger' })
+  } finally {
+    applyingCompare = false
   }
-
-  const changes = (Object.entries(buckets) as [('pick' | 'alternative' | 'review' | 'reject'), string[]][])
-    .filter(([, ids]) => ids.length > 0)
-    .map(([flag, ids]) => ({ ids, patch: { flag } }))
-
-  await review.markMany(changes, firstChangedId)
-  ws.closeOverlay()
-  notify({
-    title: t('compare.appliedToast', { count: changedCount }),
-    tone: 'success',
-    action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
-  })
 }
 
 const ZOOM_STEPS = [1, 1.5, 2.25, 3, 4] as const
@@ -251,11 +263,21 @@ export function useWorkspaceKeyboard(): void {
         return
       }
       if (app.dialog || app.openError || app.screen !== 'workspace') return
-      // ⌘+ / ⌘− : bigger or smaller thumbnails (the grid has no slider).
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-'].includes(e.key) && useWorkspaceStore.getState().mode === 'grid') {
+      // ⌘+ / ⌘− : resize grid thumbnails, or zoom photo in Loupe/Compare (blocks WebView2 page zoom).
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && ['=', '+', '-'].includes(e.key)) {
         e.preventDefault()
-        const prefs = usePrefsStore.getState()
-        prefs.setThumbSize(prefs.thumbSize + (e.key === '-' ? -40 : 40))
+        const ws = useWorkspaceStore.getState()
+        if (ws.mode === 'grid') {
+          const prefs = usePrefsStore.getState()
+          prefs.setThumbSize(prefs.thumbSize + (e.key === '-' ? -40 : 40))
+        } else {
+          const review = useReviewStore.getState()
+          const targetId =
+            ws.mode === 'compare'
+              ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
+              : review.focusId
+          stepZoom(e.key === '-' ? -1 : 1, targetId)
+        }
         return
       }
       if (isTypingTarget(e.target) || leftToControl(e.key, e.target as KeyTarget | null)) return

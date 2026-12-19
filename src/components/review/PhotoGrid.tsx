@@ -78,7 +78,7 @@ export function PhotoGrid() {
       aria-colcount={layout.columns}
       data-grid-root
       tabIndex={0}
-      className="focus-ring-inset relative h-full overflow-y-auto overscroll-contain outline-none"
+      className="focus-ring relative h-full overflow-y-auto overscroll-contain outline-none"
     >
       <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
         {width > 0 &&

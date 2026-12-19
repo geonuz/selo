@@ -7,10 +7,8 @@ import { api } from '@/lib/api'
 import type { StatsOverview } from '@/lib/contract'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
-import { usePlusStore } from '@/store/plus-store'
 import { EASE } from './parts'
 import { StatsDetailView } from './StatsDetail'
-import { StatsLocked } from './StatsLocked'
 
 const FADE = {
   initial: { opacity: 0, y: 6 },
@@ -25,7 +23,6 @@ const FADE = {
  */
 export function StatsView({ onBack }: { onBack: () => void }) {
   const t = useT()
-  const plus = usePlusStore((s) => s.status.active)
   const [stats, setStats] = useState<StatsOverview | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -38,14 +35,13 @@ export function StatsView({ onBack }: { onBack: () => void }) {
     }
   }, [])
 
-  // Again when Plus arrives (bought from this view) or leaves.
   useEffect(() => {
     void load()
-  }, [load, plus])
+  }, [load])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || useAppStore.getState().dialog !== null || usePlusStore.getState().dialogOpen || e.defaultPrevented) return
+      if (e.key !== 'Escape' || useAppStore.getState().dialog !== null || e.defaultPrevented) return
       e.preventDefault()
       onBack()
     }
@@ -90,12 +86,10 @@ export function StatsView({ onBack }: { onBack: () => void }) {
                 </Button>
               }
             />
-          ) : stats === null ? null : stats.shoots === 0 ? (
+          ) : stats === null ? null : stats.shoots === 0 || !stats.detail ? (
             <EmptyState icon={ChartColumn} title={t('stats.empty.title')} body={t('stats.empty.body')} className="mt-10" />
-          ) : stats.detail ? (
-            <StatsDetailView stats={stats} detail={stats.detail} onOpen={open} />
           ) : (
-            <StatsLocked stats={stats} />
+            <StatsDetailView stats={stats} detail={stats.detail} onOpen={open} />
           )}
         </div>
       </div>

@@ -39,7 +39,7 @@ export function Tile({ label, value, hint, hero = false }: { label: string; valu
         hero ? 'border border-[#f0ca8e]/25 bg-gradient-to-br from-[#dfa24e]/[0.24] via-[#dfa24e]/[0.1] to-[#dfa24e]/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]' : 'glass',
       )}
     >
-      {hero && <span aria-hidden className="pointer-events-none absolute -right-12 -top-16 size-44 rounded-full bg-[radial-gradient(closest-side,rgba(124,106,240,0.42),transparent)]" />}
+      {hero && <span aria-hidden className="pointer-events-none absolute -right-12 -top-16 size-44 rounded-full bg-[radial-gradient(closest-side,rgba(var(--brand-rgb),0.36),transparent)]" />}
       <p className="relative truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-white/45">{label}</p>
       <div className="relative mt-2.5 text-[32px] font-semibold leading-none tracking-[-0.03em] text-white tabular short:text-[28px]">{value}</div>
       {hint && <div className="relative mt-3 text-[12px] leading-snug text-white/50">{hint}</div>}
@@ -87,7 +87,7 @@ export function Meter({ value, tone = 'brand', index = 0, className }: { value: 
   )
 }
 
-const DECISIONS: FinalDecision[] = ['selected', 'toReview', 'rejected']
+const DECISIONS: FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
 /** Selected, to review, rejected: one bar in the verdict colours of the app. */
 export function DecisionBar({ counts, className }: { counts: DecisionCounts; className?: string }) {

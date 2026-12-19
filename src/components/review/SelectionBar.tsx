@@ -87,6 +87,10 @@ export function SelectionBar() {
     if (ids.length >= 2) openCompare(ids, 'trim')
   }
 
+  const [savingGoal, setSavingGoal] = useState(false)
+  const [promoting, setPromoting] = useState(false)
+  const [resuming, setResuming] = useState(false)
+
   const saveGoal = () => {
     const parsed = Number.parseInt(draftTarget.trim(), 10)
     const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
@@ -95,11 +99,19 @@ export function SelectionBar() {
   }
 
   const saveAndRefillAi = async () => {
-    const parsed = Number.parseInt(draftTarget.trim(), 10)
-    const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-    await updateProjectMeta({ targetCount, reserveCount: 0 })
-    await recompute(project.settings)
-    setGoalOpen(false)
+    if (savingGoal) return
+    setSavingGoal(true)
+    try {
+      const parsed = Number.parseInt(draftTarget.trim(), 10)
+      const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+      await updateProjectMeta({ targetCount, reserveCount: 0 })
+      await recompute(project.settings)
+      setGoalOpen(false)
+    } catch {
+      notify({ title: t('errors.generic'), tone: 'danger' })
+    } finally {
+      setSavingGoal(false)
+    }
   }
 
   const saveReviewers = (a = draftReviewerA, b = draftReviewerB) => {
@@ -108,13 +120,19 @@ export function SelectionBar() {
   }
 
   const handlePromoteMutual = async () => {
-    const count = await promoteMutualPicksToFinal()
-    if (count > 0) {
-      notify({
-        title: t('selo.joint.promotedToast', { count: formatNumber(count) }),
-        tone: 'success',
-        action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
-      })
+    if (promoting) return
+    setPromoting(true)
+    try {
+      const count = await promoteMutualPicksToFinal()
+      if (count > 0) {
+        notify({
+          title: t('selo.joint.promotedToast', { count: formatNumber(count) }),
+          tone: 'success',
+          action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
+        })
+      }
+    } finally {
+      setPromoting(false)
     }
   }
 
@@ -219,24 +237,31 @@ export function SelectionBar() {
           {!project.analyzedAt && analyzedCount < totalCount && (
             <button
               type="button"
-              onClick={() =>
-                void useAppStore.getState().analyze(
-                  {
-                    ...project,
-                    photoCount: totalCount,
-                    analyzedCount,
-                    counts: {
-                      selected: tabCounts.selected,
-                      alternative: tabCounts.alternative,
-                      toReview: tabCounts.toReview,
-                      rejected: tabCounts.rejected,
+              disabled={resuming}
+              onClick={async () => {
+                if (resuming) return
+                setResuming(true)
+                try {
+                  await useAppStore.getState().analyze(
+                    {
+                      ...project,
+                      photoCount: totalCount,
+                      analyzedCount,
+                      counts: {
+                        selected: tabCounts.selected,
+                        alternative: tabCounts.alternative,
+                        toReview: tabCounts.toReview,
+                        rejected: tabCounts.rejected,
+                      },
                     },
-                  },
-                  project.settings,
-                  false,
-                )
-              }
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+                    project.settings,
+                    false,
+                  )
+                } finally {
+                  setResuming(false)
+                }
+              }}
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28 disabled:opacity-50"
             >
               <Play className="size-3 fill-current" aria-hidden />
               <span>{t('analysis.resume', { done: formatNumber(analyzedCount), total: formatNumber(totalCount) })}</span>
@@ -326,11 +351,11 @@ export function SelectionBar() {
                 <div className="border-t border-white/[0.07] pt-3">
                   <button
                     type="button"
-                    disabled={recomputing}
+                    disabled={recomputing || savingGoal}
                     onClick={() => void saveAndRefillAi()}
                     className="focus-ring flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-medium text-default-300 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.1] hover:text-foreground disabled:opacity-50"
                   >
-                    <RefreshCw className={cn('size-3.5 text-[#dfa24e]', recomputing && 'animate-spin')} aria-hidden />
+                    <RefreshCw className={cn('size-3.5 text-[#dfa24e]', (recomputing || savingGoal) && 'animate-spin')} aria-hidden />
                     <span>{t('selo.goal.refillAi', { target: formatNumber(Number.parseInt(draftTarget.trim(), 10)) })}</span>
                   </button>
                   <p className="mt-1.5 text-[11px] leading-snug text-default-400">{t('selo.goal.refillAiHint')}</p>
@@ -494,8 +519,9 @@ export function SelectionBar() {
           {promotableMutualCount > 0 && (
             <button
               type="button"
+              disabled={promoting}
               onClick={() => void handlePromoteMutual()}
-              className="focus-ring btn-brand inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold"
+              className="focus-ring btn-brand inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold disabled:opacity-50"
             >
               <Sparkles className="size-3.5" aria-hidden />
               <span>{t('selo.joint.promoteBtn', { count: formatNumber(promotableMutualCount) })}</span>

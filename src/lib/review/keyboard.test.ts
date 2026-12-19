@@ -19,9 +19,11 @@ describe('keyboard shortcuts (unified Option A)', () => {
     expect(resolveShortcut(key('9'), 'grid')).toEqual({ type: 'label', label: 'blue' })
   })
 
-  it('reads digits from the physical row on AZERTY keyboards', () => {
+  it('reads digits from the physical row on AZERTY keyboards and ignores Shift+symbol on QWERTY', () => {
     expect(resolveShortcut({ ...key('&'), code: 'Digit1' }, 'grid')).toEqual({ type: 'rating', rating: 1 })
     expect(resolveShortcut({ ...key('è'), code: 'Digit7' }, 'grid')).toEqual({ type: 'label', label: 'yellow' })
+    expect(resolveShortcut({ ...key('!'), code: 'Digit1', shiftKey: true }, 'grid')).toBeNull()
+    expect(resolveShortcut({ ...key('^'), code: 'Digit6', shiftKey: true }, 'loupe')).toBeNull()
   })
 
   it('keeps arrows strictly for navigation across all modes', () => {
@@ -86,6 +88,10 @@ describe('keyboard shortcuts (unified Option A)', () => {
     expect(resolveShortcut(key('ArrowRight'), 'compare')).toEqual({ type: 'page', delta: 1 })
     expect(resolveShortcut(key('ArrowLeft'), 'compare')).toEqual({ type: 'page', delta: -1 })
     expect(resolveShortcut(key('r'), 'compare')).toBeNull()
+    expect(resolveShortcut(key('z', { ctrlKey: true }), 'compare')).toBeNull()
+    expect(resolveShortcut(key('a', { ctrlKey: true }), 'compare')).toBeNull()
+    expect(resolveShortcut(key('e', { ctrlKey: true }), 'compare')).toBeNull()
+    expect(resolveShortcut(key('f', { ctrlKey: true }), 'compare')).toBeNull()
   })
 
   it('maps joint selection mode keys Y (pick), N (veto), and Tab (switch reviewer) in grid and loupe', () => {

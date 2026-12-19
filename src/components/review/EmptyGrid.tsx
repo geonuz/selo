@@ -1,5 +1,5 @@
 import { Button } from '@heroui/react'
-import { CircleCheck, Copy, Flag, FilterX, ImageOff, Loader, PartyPopper, SearchX } from 'lucide-react'
+import { Bookmark, CircleCheck, Flag, FilterX, ImageOff, Loader, PartyPopper, SearchX } from 'lucide-react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useT } from '@/lib/i18n'
 import { useAnalysisStore } from '@/store/analysis-store'
@@ -27,12 +27,12 @@ export function EmptyGrid() {
     switch (tab) {
       case 'selected':
         return { icon: Flag, title: t('review.empty.selected'), body: t('review.empty.selectedHint') }
+      case 'alternative':
+        return { icon: Bookmark, title: t('compare.bucketEmpty', { label: t('verdict.alternative') }), body: undefined }
       case 'toReview':
         return { icon: PartyPopper, title: t('review.empty.toReview'), body: t('review.empty.toReviewHint') }
       case 'rejected':
         return { icon: CircleCheck, title: t('review.empty.rejected'), body: t('review.empty.rejectedHint') }
-      case 'duplicates':
-        return { icon: Copy, title: t('review.empty.duplicates'), body: t('review.empty.duplicatesHint') }
       default:
         return { icon: ImageOff, title: t('review.empty.all'), body: undefined }
     }

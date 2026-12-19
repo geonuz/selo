@@ -41,11 +41,14 @@ export interface KeyInput {
 const LABEL_KEYS: Record<number, ColorLabel> = { 6: 'red', 7: 'yellow', 8: 'green', 9: 'blue' }
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 
-/** Digit of the physical number row / keypad (AZERTY users need no Shift). */
+/** Digit of the physical number row / keypad (ignores Shift+symbol like !@#$ on QWERTY). */
 function digitOf(e: KeyInput): number | null {
-  const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code)
-  if (m) return Number(m[1])
-  return /^\d$/.test(e.key) ? Number(e.key) : null
+  if (/^\d$/.test(e.key)) return Number(e.key)
+  if (!e.shiftKey) {
+    const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code)
+    if (m) return Number(m[1])
+  }
+  return null
 }
 
 function zoomStepDir(e: KeyInput): 1 | -1 | null {
@@ -67,6 +70,17 @@ export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutActio
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
 
+  if (context === 'compare') {
+    if (e.altKey || mod) return null
+    if (key === 'Escape' || key === 'c') return { type: 'escape' }
+    if (key === '?') return { type: 'help' }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') return { type: 'page', delta: key === 'ArrowLeft' ? -1 : 1 }
+    if (key === 'z') return { type: 'zoom' }
+    const step = zoomStepDir(e)
+    if (step !== null) return { type: 'zoomStep', dir: step }
+    return null
+  }
+
   if (mod && !e.altKey) {
     if (key === 'a') return { type: 'selectAll' }
     if (key === 'f') return { type: 'search' }
@@ -75,22 +89,13 @@ export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutActio
     return null
   }
   // ⌥← / ⌥→ (Alt on Windows): through the burst, whatever each frame's verdict.
-  if (e.altKey && !mod && context !== 'compare' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+  if (e.altKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     return { type: 'groupMove', delta: key === 'ArrowLeft' ? -1 : 1 }
   }
   if (e.altKey) return null
 
   if (key === 'Escape') return { type: 'escape' }
   if (key === '?') return { type: 'help' }
-
-  if (context === 'compare') {
-    if (key === 'ArrowLeft' || key === 'ArrowRight') return { type: 'page', delta: key === 'ArrowLeft' ? -1 : 1 }
-    if (key === 'z') return { type: 'zoom' }
-    const step = zoomStepDir(e)
-    if (step !== null) return { type: 'zoomStep', dir: step }
-    if (key === 'c') return { type: 'escape' }
-    return null
-  }
 
   const dir = ARROWS[key]
   if (dir) {

@@ -1,7 +1,7 @@
 import { Button, Modal, ModalBody, ModalContent, ModalFooter } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, ChevronDown, ScanEye, Target } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
@@ -25,7 +25,9 @@ export function PreAnalysisDialog() {
   const dismiss = useAppStore((s) => s.dismissAnalysis)
   // The content stays while the dialog animates out.
   const [shown, setShown] = useState(project)
-  if (project && project !== shown) setShown(project)
+  useEffect(() => {
+    if (project) setShown(project)
+  }, [project])
   return (
     <Modal
       isOpen={project !== null}
@@ -49,13 +51,23 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const [targetInput, setTargetInput] = useState<string>(project.targetCount ? String(project.targetCount) : '')
   const [details, setDetails] = useState(false)
   const [remember, setRemember] = useState(false)
+  const [starting, setStarting] = useState(false)
   const differs = defaults !== undefined && !sameCriteria(criteria, normalizeCriteria(defaults))
   const change = (patch: Partial<CullSettings>) => setCriteria((c) => ({ ...c, ...patch }))
-  const start = () => {
-    const parsed = Number.parseInt(targetInput.trim(), 10)
-    const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-    void confirm(criteria, remember && differs, { targetCount })
+  const start = async () => {
+    if (starting) return
+    setStarting(true)
+    try {
+      const parsed = Number.parseInt(targetInput.trim(), 10)
+      const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+      await confirm(criteria, remember && differs, { targetCount })
+    } finally {
+      setStarting(false)
+    }
   }
+
+  const startRef = useRef(start)
+  startRef.current = start
 
   // Enter sorts right away, unless a control has the focus (it gets the key).
   useEffect(() => {
@@ -63,11 +75,11 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
       if (e.key !== 'Enter' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
       if (e.target instanceof Element && e.target.closest('button, input, [role="switch"], [role="radio"], a')) return
       e.preventDefault()
-      start()
+      void startRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
   return (
     <>
@@ -172,7 +184,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
           <Button variant="light" radius="full" onPress={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button radius="full" className="btn-brand h-11 px-6 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={start}>
+          <Button radius="full" isDisabled={starting} className="btn-brand h-11 px-6 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={() => void start()}>
             {t('preAnalysis.start', { count: project.photoCount })}
           </Button>
         </div>

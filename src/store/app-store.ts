@@ -99,6 +99,8 @@ async function firstLanguage(engine: Awaited<ReturnType<typeof initApi>>): Promi
   return { ...saved, language }
 }
 
+let openSeq = 0
+
 export const useAppStore = create<AppState>((set, get) => ({
   phase: 'boot',
   bootError: null,
@@ -145,16 +147,31 @@ export const useAppStore = create<AppState>((set, get) => ({
       const settings = await api().setSettings(patch)
       set({ settings })
     } catch (error) {
-      if (prev) set({ settings: prev })
-      if (prev && patch.language) useI18nStore.getState().setLanguage(prev.language)
+      if (prev) {
+        const current = get().settings ?? prev
+        const rolledBack: AppSettings = { ...current }
+        for (const k of Object.keys(patch) as (keyof SettingsPatch)[]) {
+          if (current[k] === patch[k]) {
+            ;(rolledBack as unknown as Record<string, unknown>)[k] = prev[k]
+          }
+        }
+        set({ settings: rolledBack })
+        if (patch.language && current.language === patch.language) {
+          useI18nStore.getState().setLanguage(prev.language)
+        }
+      }
       notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
     }
   },
 
   clearCache: async () => {
-    const settings = await api().clearCache()
-    set({ settings })
-    notify({ title: t('settings.cache.cleared'), tone: 'success' })
+    try {
+      const settings = await api().clearCache()
+      set({ settings })
+      notify({ title: t('settings.cache.cleared'), tone: 'success' })
+    } catch (error) {
+      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+    }
   },
 
   refreshProjects: async () => {
@@ -226,17 +243,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ screen: 'analysis' })
       return
     }
+    const seq = ++openSeq
     useWorkspaceStore.getState().reset()
     set({ screen: 'workspace', loadingProject: true })
     try {
       const data = await api().getProject(project.id)
+      if (seq !== openSeq) return
       useReviewStore.getState().load(data)
       openBestTab()
     } catch (error) {
+      if (seq !== openSeq) return
       notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
       set({ screen: 'home' })
     } finally {
-      set({ loadingProject: false })
+      if (seq === openSeq) set({ loadingProject: false })
     }
   },
 
@@ -256,15 +276,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   analyze: async (project, settings = project.settings, fresh = false) => {
+    const seq = ++openSeq
     useWorkspaceStore.getState().reset()
     useAnalysisStore.getState().prepare({ ...project, settings }, fresh)
     set({ screen: 'analysis', dialog: null, pendingAnalysis: null })
     try {
       const data = await api().getProject(project.id)
+      if (seq !== openSeq) return
       useReviewStore.getState().load(data)
     } catch {
       /* the analysis streams the photos anyway */
     }
+    if (seq !== openSeq) return
     await useAnalysisStore.getState().start(project.id, settings, fresh)
   },
 
@@ -320,8 +343,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   dismissOpenError: () => set({ openError: null }),
 
   goHome: () => {
+    openSeq += 1
     useWorkspaceStore.getState().reset()
-    set({ screen: 'home', dialog: null, pendingAnalysis: null })
+    set({ screen: 'home', loadingProject: false, dialog: null, pendingAnalysis: null })
     void get().refreshProjects()
   },
 

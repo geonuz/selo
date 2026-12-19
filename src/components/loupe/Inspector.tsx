@@ -1,6 +1,6 @@
 import { Button, Tooltip } from '@heroui/react'
 import { Award, CircleCheck, Columns2, Info, Loader, ScanFace, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecisionDot, DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
 import { isImageDecoded } from '@/hooks/use-large-preview'
@@ -308,20 +308,46 @@ function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
   const t = useT()
   const mark = useReviewStore((s) => s.mark)
   const [draft, setDraft] = useState(photo.mark.retouchNote)
+  const pendingRef = useRef({ photoId: photo.id, draft: photo.mark.retouchNote, saved: photo.mark.retouchNote })
+
+  const flush = useCallback(
+    (photoId: string, value: string, saved: string) => {
+      const trimmed = value.trim()
+      if (trimmed === saved.trim()) return
+      pendingRef.current.saved = trimmed
+      void mark({ retouchNote: trimmed }, { ids: [photoId], advance: false })
+    },
+    [mark],
+  )
 
   useEffect(() => {
+    const prev = pendingRef.current
+    if (prev.photoId !== photo.id) {
+      flush(prev.photoId, prev.draft, prev.saved)
+    }
+    pendingRef.current = { photoId: photo.id, draft: photo.mark.retouchNote, saved: photo.mark.retouchNote }
     setDraft(photo.mark.retouchNote)
-  }, [photo.id, photo.mark.retouchNote])
+  }, [photo.id, photo.mark.retouchNote, flush])
+
+  useEffect(() => {
+    return () => {
+      const prev = pendingRef.current
+      flush(prev.photoId, prev.draft, prev.saved)
+    }
+  }, [flush])
 
   const commit = (value: string) => {
-    const trimmed = value.trim()
-    if (trimmed === photo.mark.retouchNote.trim()) return
-    void mark({ retouchNote: trimmed }, { ids: [photo.id], advance: false })
+    flush(photo.id, value, pendingRef.current.saved)
+  }
+
+  const updateDraft = (value: string) => {
+    pendingRef.current.draft = value
+    setDraft(value)
   }
 
   const addPreset = (phrase: string) => {
     const next = appendRetouchPreset(draft, phrase)
-    setDraft(next)
+    updateDraft(next)
     commit(next)
   }
 
@@ -330,7 +356,7 @@ function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
       <textarea
         rows={2}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => updateDraft(e.target.value)}
         onBlur={() => commit(draft)}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

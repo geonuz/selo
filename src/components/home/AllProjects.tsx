@@ -65,7 +65,7 @@ export function AllProjects({ over, onBack }: { over: boolean; onBack: () => voi
         <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-white">{t('home.allTitle')}</h2>
         <span className="tabular text-[13px] text-white/40">{t('home.allCount', { count: projects.length })}</span>
         {searchable && (
-          <label className="glass ml-auto flex h-10 w-[280px] items-center gap-2 rounded-full pl-3.5 pr-1.5 transition-[background-color,box-shadow] duration-150 focus-within:shadow-[inset_0_0_0_1px_rgba(165,153,245,0.45)]">
+          <label className="glass ml-auto flex h-10 w-[280px] items-center gap-2 rounded-full pl-3.5 pr-1.5 transition-[background-color,box-shadow] duration-150 focus-within:shadow-[inset_0_0_0_1px_rgba(var(--brand-rgb),0.45)]">
             <Search className="size-4 shrink-0 text-white/45" aria-hidden />
             <input
               ref={search}

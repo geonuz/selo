@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { cn } from '@/lib/cn'
 import type { ProjectSummary } from '@/lib/contract'
-import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { modLabel } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
@@ -43,7 +42,7 @@ export function WorkspaceSidebar() {
       )}
     >
       {/* Top header: label + add folder + collapse/expand */}
-      <div className={cn('flex h-11 shrink-0 items-center border-b border-white/[0.06]', open ? 'justify-between px-2.5' : 'flex-col justify-center gap-1 py-1.5 h-auto')}>
+      <div className={cn('flex shrink-0 items-center border-b border-white/[0.06]', open ? 'h-11 justify-between px-2.5' : 'flex-col justify-center gap-1 py-1.5')}>
         {open ? (
           <>
             <span className="truncate pl-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-default-400">
@@ -64,7 +63,7 @@ export function WorkspaceSidebar() {
               <Tooltip content={t('common.close')} placement="bottom" delay={300} closeDelay={0}>
                 <button
                   type="button"
-                  aria-label="사이드바 접기"
+                  aria-label={t('common.close')}
                   aria-expanded={true}
                   onClick={toggle}
                   className="focus-ring flex size-7 items-center justify-center rounded-lg text-default-400 transition-colors hover:bg-white/[0.08] hover:text-foreground"
@@ -79,7 +78,7 @@ export function WorkspaceSidebar() {
             <Tooltip content={t('review.backToProjects')} placement="right" delay={250} closeDelay={0}>
               <button
                 type="button"
-                aria-label="사이드바 펼치기"
+                aria-label={t('review.backToProjects')}
                 aria-expanded={false}
                 onClick={toggle}
                 className="focus-ring flex size-8 items-center justify-center rounded-lg text-default-400 transition-colors hover:bg-white/[0.08] hover:text-foreground"
@@ -161,7 +160,7 @@ export function WorkspaceSidebar() {
                     {p.name}
                   </span>
                   <span className="tabular mt-0.5 block truncate text-[10.5px] leading-tight text-default-400">
-                    {formatNumber(p.photoCount)}장{hasAnalysis ? ` · ${t('home.kept', { count: p.counts.selected })}` : ''}
+                    {subline}
                   </span>
                 </span>
               </button>

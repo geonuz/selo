@@ -145,11 +145,11 @@ export const ko: Catalogue<typeof fr> = {
     },
     empty: {
       selected: '아직 선택된 사진이 없습니다',
-      selectedHint: 'P 키를 눌러 사진을 선택하세요.',
+      selectedHint: 'R 키를 눌러 사진을 선택할 수 있습니다.',
       toReview: '확인할 사진이 없습니다',
       toReviewHint: '선택된 사진을 확인하고 내보내기를 진행해 보세요.',
       rejected: '제외된 사진이 없습니다',
-      rejectedHint: 'AI가 결함을 찾지 못했습니다. X 키로 직접 제외할 수 있습니다.',
+      rejectedHint: 'AI가 결함을 찾지 못했습니다. Q 키로 직접 제외할 수 있습니다.',
       all: '사진이 없습니다',
       duplicates: '비슷한 컷이 없습니다',
       duplicatesHint: '연사나 중복된 사진이 발견되지 않았습니다.',

@@ -2,6 +2,7 @@ import { Button, Skeleton } from '@heroui/react'
 import { Component, lazy, Suspense, type ReactNode } from 'react'
 import { useWindowFullscreen } from '@/hooks/use-window-fullscreen'
 import { useWorkspaceKeyboard } from '@/hooks/use-workspace-keyboard'
+import { t } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -36,7 +37,7 @@ class OverlayErrorBoundary extends Component<
     if (!this.state.hasError) return this.props.children
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[#121212] p-8 text-center">
-        <p className="text-sm font-medium text-foreground">화면을 표시하는 중 문제가 발생했습니다.</p>
+        <p className="text-sm font-medium text-foreground">{t('errors.generic')}</p>
         {this.state.message && <p className="max-w-md font-mono text-xs text-default-400">{this.state.message}</p>}
         <Button
           size="sm"
@@ -47,7 +48,7 @@ class OverlayErrorBoundary extends Component<
             this.props.onRecover()
           }}
         >
-          사진 목록으로 돌아가기
+          {t('loupe.backToGrid')}
         </Button>
       </div>
     )

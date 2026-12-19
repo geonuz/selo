@@ -53,9 +53,12 @@ export interface SearchState {
 }
 
 interface UndoEntry {
+  id: number
   projectId: string
   before: Record<string, UserMark>
 }
+
+let undoSeq = 0
 
 export interface MarkOptions {
   /** explicit targets (default: selection, else focus) */
@@ -284,19 +287,28 @@ export const useReviewStore = create<ReviewState>((set, get) => {
   const applyLocal = (changes: MarkChange[]) => {
     const photos = { ...get().photos }
     const before: Record<string, UserMark> = {}
+    const after: Record<string, UserMark> = {}
     for (const { ids, patch } of changes) {
       for (const id of ids) {
         const p = photos[id]
         if (!p) continue
         if (!(id in before)) before[id] = p.mark
-        photos[id] = applyMarkPatch(p, patch)
+        const next = applyMarkPatch(p, patch)
+        photos[id] = next
+        after[id] = next.mark
       }
     }
-    return { photos, before }
+    return { photos, before, after }
   }
 
-  /** Sends marks to the engine; rolls back the photos still holding our value on failure. */
-  const persist = async (projectId: string, changes: MarkChange[], before: Record<string, UserMark>) => {
+  /** Sends marks to the engine; rolls back only photos still holding our value on failure. */
+  const persist = async (
+    projectId: string,
+    changes: MarkChange[],
+    before: Record<string, UserMark>,
+    after: Record<string, UserMark>,
+    undoId: number,
+  ) => {
     try {
       const results = await Promise.all(changes.filter((c) => c.ids.length).map((c) => api().setMarks(projectId, c.ids, c.patch)))
       if (get().projectId !== projectId) return
@@ -315,8 +327,13 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     } catch {
       if (get().projectId !== projectId) return
       const photos = { ...get().photos }
-      for (const [id, mark] of Object.entries(before)) if (photos[id]) photos[id] = applyMarkPatch(photos[id], mark)
-      update({ photos, undoStack: get().undoStack.slice(0, -1) })
+      for (const [id, mark] of Object.entries(before)) {
+        const local = photos[id]
+        if (local && after[id] && JSON.stringify(local.mark) === JSON.stringify(after[id])) {
+          photos[id] = applyMarkPatch(local, mark)
+        }
+      }
+      update({ photos, undoStack: get().undoStack.filter((e) => e.id !== undoId) })
       notify({ title: t('marks.failed'), tone: 'danger' })
     }
   }
@@ -415,7 +432,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         const photo = s.photos[ids[0]]
         if (!photo) return
         const nextFlag = toggledFlagForDecision(photo, target)
-        await get().mark({ flag: nextFlag }, { ...options, ids, advance: options.advance ?? false })
+        await get().mark({ flag: nextFlag }, { ...options, ids })
         return
       }
       const allInTarget = ids.every((id) => s.photos[id]?.decision === target)
@@ -428,7 +445,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
               : target === 'toReview'
                 ? 'review'
                 : 'reject'
-        await get().mark({ flag }, { ...options, ids, advance: options.advance ?? false })
+        await get().mark({ flag }, { ...options, ids })
         return
       }
       // Every selected photo is already in `target`: toggle each out using its AI fallback.
@@ -575,7 +592,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       }
       if (finalPatch.flag === 'pick' || finalPatch.flag === 'reject') playSound(finalPatch.flag === 'pick' ? 'keep' : 'reject')
       const changes = [{ ids, patch: finalPatch }]
-      const { photos, before } = applyLocal(changes)
+      const { photos, before, after } = applyLocal(changes)
       const single = ids.length === 1
       const advance = single && (options.advance ?? usePrefsStore.getState().autoAdvance)
       const prevVisible = s.visibleIds
@@ -587,14 +604,15 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const walk = walked ? burstFrames(walked, s, s.filters, s.search.hits) : null
       const focusId = single ? focusAfterMark(prevVisible, derived.visibleIds, ids[0], advance, burstOf, walk) : settleFocus(prevVisible, derived.visibleIds, s.focusId, burstOf)
       const flash = single ? { seq: (s.flash?.seq ?? 0) + 1, patch: finalPatch } : s.flash
-      update({ photos, undoStack: [...s.undoStack.slice(-49), { projectId, before }], flash }, focusId)
+      const undoId = ++undoSeq
+      update({ photos, undoStack: [...s.undoStack.slice(-49), { id: undoId, projectId, before }], flash }, focusId)
       if (!single) {
         notify({
           title: t('marks.applied', { count: ids.length }),
           action: { label: t('marks.undo'), run: () => void get().undo() },
         })
       }
-      await persist(projectId, changes, before)
+      await persist(projectId, changes, before, after, undoId)
     },
 
     choose: async (options = {}) => {
@@ -633,9 +651,10 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const flags = changes.map((c) => c.patch.flag)
       if (flags.includes('pick')) playSound('keep')
       else if (flags.includes('reject')) playSound('reject')
-      const { photos, before } = applyLocal(changes)
-      update({ photos, undoStack: [...s.undoStack.slice(-49), { projectId, before }] }, focusId === undefined ? undefined : focusId)
-      await persist(projectId, changes, before)
+      const { photos, before, after } = applyLocal(changes)
+      const undoId = ++undoSeq
+      update({ photos, undoStack: [...s.undoStack.slice(-49), { id: undoId, projectId, before }] }, focusId === undefined ? undefined : focusId)
+      await persist(projectId, changes, before, after, undoId)
     },
 
     undo: async () => {
@@ -651,13 +670,23 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         byMark.set(key, bucket)
       }
       const changes = [...byMark.values()]
-      const { photos } = applyLocal(changes)
+      const { photos, before: preUndo, after: postUndo } = applyLocal(changes)
       const firstId = Object.keys(entry.before)[0]
       update({ photos, undoStack: s.undoStack.slice(0, -1) }, firstId ?? s.focusId)
-      notify({ title: t('marks.undone'), timeout: 2000 })
       try {
         await Promise.all(changes.map((c) => api().setMarks(entry.projectId, c.ids, c.patch)))
+        notify({ title: t('marks.undone'), timeout: 2000 })
       } catch {
+        if (get().projectId === entry.projectId) {
+          const cur = { ...get().photos }
+          for (const [id, mark] of Object.entries(preUndo)) {
+            const local = cur[id]
+            if (local && postUndo[id] && JSON.stringify(local.mark) === JSON.stringify(postUndo[id])) {
+              cur[id] = applyMarkPatch(local, mark)
+            }
+          }
+          update({ photos: cur, undoStack: [...get().undoStack, entry] })
+        }
         notify({ title: t('marks.failed'), tone: 'danger' })
       }
     },

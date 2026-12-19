@@ -42,35 +42,30 @@ const PETALS: readonly {
   offsetX: number
   offsetY: number
   activeClass: string
-  ringColor: string
 }[] = [
   {
     tier: 'selected',
     offsetX: 0,
     offsetY: -76,
     activeClass: 'bg-[#dfa24e] text-[#16110b] ring-2 ring-[#f5d7a3] scale-110 shadow-[0_8px_24px_rgba(223,162,78,0.45)]',
-    ringColor: '#dfa24e',
   },
   {
     tier: 'alternative',
     offsetX: 88,
     offsetY: 0,
     activeClass: 'bg-sky-400 text-[#071a26] ring-2 ring-sky-200 scale-110 shadow-[0_8px_24px_rgba(56,189,248,0.4)]',
-    ringColor: '#38bdf8',
   },
   {
     tier: 'toReview',
     offsetX: -88,
     offsetY: 0,
     activeClass: 'bg-amber-400 text-[#1c1404] ring-2 ring-amber-200 scale-110 shadow-[0_8px_24px_rgba(251,191,36,0.4)]',
-    ringColor: '#fbbf24',
   },
   {
     tier: 'rejected',
     offsetX: 0,
     offsetY: 76,
     activeClass: 'bg-rose-500 text-white ring-2 ring-rose-300 scale-110 shadow-[0_8px_24px_rgba(244,63,94,0.45)]',
-    ringColor: '#f43f5e',
   },
 ]
 
@@ -130,8 +125,8 @@ export function RadialMarkMenu({
 
         {/* Centre badge: photo number (1-4) */}
         <div
-          className="absolute -left-5 -top-5 flex size-10 items-center justify-center rounded-full bg-[#161616] text-sm font-bold text-white shadow-xl ring-2 transition-colors duration-100"
-          style={{ borderColor: lineColor }}
+          className="absolute -left-5 -top-5 flex size-10 items-center justify-center rounded-full bg-[#161616] text-sm font-bold text-white shadow-xl transition-shadow duration-100"
+          style={{ boxShadow: `0 0 0 2px ${lineColor}, 0 10px 25px -5px rgba(0,0,0,0.6)` }}
         >
           {session.index + 1}
         </div>
