@@ -110,13 +110,63 @@ fn host_err(e: impl std::fmt::Display) -> EngineError {
     EngineError::Remote { code: "internal".into(), message: e.to_string() }
 }
 
+/// Strips Windows verbatim prefixes (`\\?\UNC\...` and `\\?\C:\...`) that
+/// break Windows Shell APIs (`ILCreateFromPathW` / `explorer.exe`) when opening
+/// network (SMB/NAS) or canonicalized folders.
+fn normalize_windows_shell_path(raw: &str) -> PathBuf {
+    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\").or_else(|| raw.strip_prefix(r"\\?\unc\")) {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            rest.to_string()
+        } else {
+            raw.to_string()
+        }
+    } else {
+        raw.to_string()
+    };
+    PathBuf::from(stripped.replace('/', r"\"))
+}
+
 impl Host for TauriHost {
     fn pick_folder(&self) -> Option<PathBuf> {
         self.0.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok())
     }
 
     fn reveal(&self, path: &Path) -> EngineResult<()> {
-        self.0.opener().reveal_item_in_dir(path).map_err(host_err)
+        #[cfg(target_os = "windows")]
+        {
+            let clean = normalize_windows_shell_path(&path.to_string_lossy());
+            let clean_str = clean.to_string_lossy().into_owned();
+            if clean.is_dir() {
+                if self.0.opener().open_path(&clean_str, None::<&str>).is_ok() {
+                    return Ok(());
+                }
+                std::process::Command::new("explorer.exe")
+                    .arg(&clean)
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(host_err)
+            } else {
+                if self.0.opener().reveal_item_in_dir(&clean).is_ok() {
+                    return Ok(());
+                }
+                std::process::Command::new("explorer.exe")
+                    .arg(format!("/select,{clean_str}"))
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(host_err)
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            if path.is_dir() {
+                self.0.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(host_err)
+            } else {
+                self.0.opener().reveal_item_in_dir(path).map_err(host_err)
+            }
+        }
     }
 
     fn open_external(&self, url: &str) -> EngineResult<()> {
@@ -338,8 +388,29 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::file_log_allowed;
+    use super::{file_log_allowed, normalize_windows_shell_path};
     use log::{Level, MetadataBuilder};
+    use std::path::PathBuf;
+
+    #[test]
+    fn normalizes_windows_verbatim_unc_and_drive_paths() {
+        assert_eq!(
+            normalize_windows_shell_path(r"\\?\UNC\nas\photo\행사\돌잔치"),
+            PathBuf::from(r"\\nas\photo\행사\돌잔치")
+        );
+        assert_eq!(
+            normalize_windows_shell_path(r"\\?\C:\Users\test\photos"),
+            PathBuf::from(r"C:\Users\test\photos")
+        );
+        assert_eq!(
+            normalize_windows_shell_path(r"\\nas\photo\행사"),
+            PathBuf::from(r"\\nas\photo\행사")
+        );
+        assert_eq!(
+            normalize_windows_shell_path(r"\\?\Volume{1234}\photos"),
+            PathBuf::from(r"\\?\Volume{1234}\photos")
+        );
+    }
 
     #[test]
     fn the_log_file_keeps_only_safe_diagnostics() {
