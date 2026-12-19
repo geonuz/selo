@@ -67,7 +67,7 @@
 //! part of the frame sharp in both directions, so a few tiles that are (a
 //! sharp face among long hair, a textured wall, fur) veto the estimate: the
 //! anisotropy elsewhere is texture, not motion. The face focus measured by
-//! `region_sharpness` and used by `assess` is the final word on the subject. The ratio maps linearly in log from `MOTION_RATIO_START`
+//! `region_sharpness` and used by `assess_with_target` is the final word on the subject. The ratio maps linearly in log from `MOTION_RATIO_START`
 //! (0) to `MOTION_RATIO_FULL` (1), times a confidence on the number of
 //! voting tiles.
 

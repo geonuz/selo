@@ -28,7 +28,7 @@
 //!
 //! The histogram cannot tell an intentional blown backdrop or sky from lost
 //! detail, nor a lit face in a dark room from an underexposed frame. When
-//! the photo has a face, `assess` therefore judges the **face skin**
+//! the photo has a face, `assess_with_target` therefore judges the **face skin**
 //! ([`skin_ev`]): its luma (65th percentile of the face core, so glasses or
 //! a beard do not darken it) and the share of it blown out. A skin luma
 //! between `SKIN_LOW` (0.30, deep skin in soft light) and `SKIN_HIGH` (0.80)
@@ -42,7 +42,7 @@
 //! reads −2.1 stops and goes to review.
 //!
 //! Without a face, a studio portrait on a backdrop blown to pure white over
-//! more than half of the frame reads like an overexposed frame. `assess`
+//! more than half of the frame reads like an overexposed frame. `assess_with_target`
 //! judges exposure relative to the shoot too, so a whole high-key session is
 //! not rejected, and Lenient only rejects near-white frames.
 //!

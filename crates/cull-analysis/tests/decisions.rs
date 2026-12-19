@@ -4,7 +4,7 @@ mod common;
 
 use common::Rng;
 use cull_analysis::{
-    assess, assess_with_target, group_setups, group_similar, split_scenes, split_scenes_visual, EmbeddingSpace,
+    assess_with_target, group_setups, split_scenes, split_scenes_visual, EmbeddingSpace,
     PhotoFacts,
 };
 use cull_types::{
@@ -97,10 +97,15 @@ fn settings(s: Sensitivity) -> CullSettings {
     CullSettings { sensitivity: s, ..Default::default() }
 }
 
+/// The verdicts without a target count.
+fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], settings: &CullSettings) -> Vec<Assessment> {
+    assess_with_target(photos, groups, &[], settings, None)
+}
+
 fn run(ps: &[P], s: Sensitivity) -> (Vec<SimilarGroup>, Vec<Assessment>) {
     let f = facts(ps);
     let st = settings(s);
-    let g = group_similar(&f, &st);
+    let g = group_setups(&f, &st);
     let a = assess(&f, &g, &st);
     (g, a)
 }
@@ -146,7 +151,7 @@ fn burst_keeps_the_best_and_ranks_best_first() {
 }
 
 #[test]
-fn close_second_is_maybe_and_keep_per_group_is_honoured() {
+fn close_second_is_an_alternative_and_keep_per_group_is_honoured() {
     let base = 0x0F0F_0F0F_AAAA_5555u64;
     let mut ps = vec![
         P::new("a", Some(10.0), 0.96, base),
@@ -156,11 +161,11 @@ fn close_second_is_maybe_and_keep_per_group_is_honoured() {
     ps.extend(filler(20, 500.0, 2));
     let (_, a) = run(&ps, Sensitivity::Balanced);
     assert_eq!(a[0].verdict, Verdict::Keep);
-    assert_eq!(a[1].verdict, Verdict::Maybe, "{:?}", a[1]);
+    assert_eq!(a[1].verdict, Verdict::Alternate, "{:?}", a[1]);
     assert_eq!(a[2].verdict, Verdict::Reject);
     let f = facts(&ps);
     let st = CullSettings { keep_per_group: 2, ..Default::default() };
-    let g = group_similar(&f, &st);
+    let g = group_setups(&f, &st);
     let a = assess(&f, &g, &st);
     assert_eq!((a[0].verdict, a[1].verdict), (Verdict::Keep, Verdict::Keep));
     assert_ne!(a[2].verdict, Verdict::Keep);
@@ -176,7 +181,7 @@ fn grouping_respects_cameras_windows_and_max_span() {
         P::new("a2", Some(0.5), 0.9, base ^ 2).serial("A"),
         P::new("b2", Some(0.7), 0.9, base ^ 3).serial("B"),
     ];
-    let g = group_similar(&facts(&ps), &CullSettings::default());
+    let g = group_setups(&facts(&ps), &CullSettings::default());
     assert_eq!(g.len(), 2);
     for grp in &g {
         assert!(
@@ -184,29 +189,28 @@ fn grouping_respects_cameras_windows_and_max_span() {
         );
     }
     // Similar shots further apart than the window do not group.
-    let ps = vec![P::new("x", Some(0.0), 0.9, base), P::new("y", Some(100.0), 0.9, base ^ 1)];
-    assert!(group_similar(&facts(&ps), &CullSettings::default()).is_empty());
-    // A chain of similar portraits every 30 s for 12 minutes: groups ≤ 5 min.
-    // (Focus differs, so shots sharing a hash are not exact copies.)
-    let ps: Vec<P> = (0..25)
-        .map(|i| P::new(&format!("c{i:02}"), Some(30.0 * i as f64), 0.5 + 0.015 * i as f32, base ^ (i as u64 & 3)))
+    let ps = vec![P::new("x", Some(0.0), 0.9, base), P::new("y", Some(200.0), 0.9, base ^ 1)];
+    assert!(group_setups(&facts(&ps), &CullSettings::default()).is_empty());
+    // A chain of similar portraits every 30 s for 20 minutes: groups ≤ 15 min.
+    let ps: Vec<P> = (0..40)
+        .map(|i| P::new(&format!("c{i:02}"), Some(30.0 * i as f64), 0.9, base ^ i as u64))
         .collect();
-    let g = group_similar(&facts(&ps), &CullSettings::default());
-    assert!(g.len() >= 3, "{}", g.len());
+    let g = group_setups(&facts(&ps), &CullSettings::default());
+    assert_eq!(g.len(), 2, "{g:?}");
     for grp in &g {
         let t: Vec<i64> = grp
             .photo_ids
             .iter()
             .map(|id| ps.iter().find(|p| &p.id == id).unwrap().exif.captured_at_ms.unwrap())
             .collect();
-        assert!(t.iter().max().unwrap() - t.iter().min().unwrap() <= 5 * 60 * 1000);
+        assert!(t.iter().max().unwrap() - t.iter().min().unwrap() <= 15 * 60 * 1000);
         assert_eq!(grp.kind, GroupKind::Similar);
     }
     let ids: Vec<u32> = g.iter().map(|g| g.id).collect();
     assert_eq!(ids, (1..=g.len() as u32).collect::<Vec<_>>(), "ids from 1, in time order");
     // Different pHash (distance > 10) within the window: not similar.
     let ps = vec![P::new("p", Some(0.0), 0.9, 0), P::new("q", Some(1.0), 0.9, 0xFFF)];
-    assert!(group_similar(&facts(&ps), &CullSettings::default()).is_empty());
+    assert!(group_setups(&facts(&ps), &CullSettings::default()).is_empty());
 }
 
 #[test]
@@ -221,7 +225,7 @@ fn embeddings_decide_similarity_when_present() {
     a.embedding = Some(unit([1.0, 0.1, 0.0, 0.0]));
     b.embedding = Some(unit([1.0, 0.12, 0.02, 0.0])); // cos ≈ 0.999
     c.embedding = Some(unit([0.0, 0.0, 1.0, 0.0])); // cos 0
-    let g = group_similar(&facts(&[a, b, c]), &CullSettings::default());
+    let g = group_setups(&facts(&[a, b, c]), &CullSettings::default());
     assert_eq!(g.len(), 1);
     let mut ids = g[0].photo_ids.clone();
     ids.sort();
@@ -247,7 +251,7 @@ fn exact_copies_group_whatever_the_time_and_untimed_photos() {
     assert!(!a[3].reasons.contains(&Reason::ExactDuplicate));
     // Grouping off: the same groups, and copies are still rejected.
     let st = CullSettings { group_similar: false, ..Default::default() };
-    assert_eq!(group_similar(&facts(&ps), &st), g);
+    assert_eq!(group_setups(&facts(&ps), &st), g);
     let a = assess(&facts(&ps), &g, &st);
     assert_eq!(a[..3].iter().filter(|x| x.reasons.contains(&Reason::ExactDuplicate)).count(), 2);
 }
@@ -266,8 +270,8 @@ fn grouping_off_stacks_bursts_without_rejecting() {
     let on = CullSettings::default();
     let off = CullSettings { group_similar: false, ..Default::default() };
     // The same burst either way: the review stacks it, best first.
-    let g = group_similar(&f, &off);
-    assert_eq!(g, group_similar(&f, &on));
+    let g = group_setups(&f, &off);
+    assert_eq!(g, group_setups(&f, &on));
     assert_eq!((g.len(), g[0].kind, g[0].photo_ids[0].as_str()), (1, GroupKind::Burst, "b2"));
     let a = assess(&f, &g, &off);
     assert!(a[..4].iter().all(|x| x.group_id == Some(1)), "{a:?}");
@@ -520,87 +524,59 @@ fn portraits_are_exposed_on_the_face_skin() {
 }
 
 #[test]
-fn a_series_of_poses_never_rejects_only_a_burst_does() {
+fn a_setup_keeps_its_best_shot_burst_or_series() {
     // The same five frames, 0.5 s apart (one burst) or 8 s apart (a series of
-    // poses of one set-up, grouped as similar shots).
+    // poses of one set-up): the clearly weaker ones are duplicates.
     let base = 0x5A5A_1234_8765_4321u64;
-    let frames = |gap: f64| -> Vec<P> {
+    for (gap, kind) in [(0.5, GroupKind::Burst), (8.0, GroupKind::Similar)] {
         let mut ps: Vec<P> = [0.95f32, 0.70, 0.72, 0.68, 0.71]
             .iter()
             .enumerate()
             .map(|(k, &f)| P::new(&format!("s{k}"), Some(100.0 + gap * k as f64), f, base ^ (1 << k)))
             .collect();
         ps.extend(filler(30, 2000.0, 17));
-        ps
-    };
-    let (g, a) = run(&frames(0.5), Sensitivity::Balanced);
-    assert_eq!(g[0].kind, GroupKind::Burst);
-    assert_eq!(a[0].verdict, Verdict::Keep);
-    assert!(a[1..5].iter().all(|x| x.verdict == Verdict::Reject && x.reasons == vec![Reason::Duplicate]), "{a:?}");
-    let (g, a) = run(&frames(8.0), Sensitivity::Balanced);
-    assert_eq!(g[0].kind, GroupKind::Similar);
-    assert_eq!(a[0].verdict, Verdict::Keep);
-    assert!(a[1..5].iter().all(|x| x.verdict == Verdict::Maybe && x.reasons == vec![Reason::Duplicate]), "{a:?}");
-    // Strict too: a series is the photographer's choice of expressions.
-    let f = frames(8.0);
-    let st = settings(Sensitivity::Strict);
-    let a = assess(&facts(&f), &group_similar(&facts(&f), &st), &st);
-    assert!(a[..5].iter().all(|x| x.verdict != Verdict::Reject));
+        let (g, a) = run(&ps, Sensitivity::Balanced);
+        assert_eq!(g[0].kind, kind);
+        assert_eq!(a[0].verdict, Verdict::Keep);
+        for x in &a[1..5] {
+            assert_eq!((x.verdict, x.reasons.clone()), (Verdict::Reject, vec![Reason::Duplicate]));
+        }
+    }
 }
 
 #[test]
-fn groups_are_complete_linkage_and_split_on_pose() {
+fn a_setup_spans_poses_but_not_a_drifting_scene() {
     let unit = |v: [f32; 4]| {
         let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
         v.iter().map(|x| x / n).collect::<Vec<f32>>()
     };
-    // A ~ B and B ~ C (cosine 0.95), but A and C differ (0.81): single
-    // linkage chained them, complete linkage does not.
-    let mut ps: Vec<P> = (0..3).map(|k| P::new(&format!("c{k}"), Some(k as f64), 0.9, 0xABCD ^ k as u64)).collect();
-    ps[0].embedding = Some(unit([1.0, 0.0, 0.0, 0.0]));
-    ps[1].embedding = Some(unit([1.0, 0.33, 0.0, 0.0]));
-    ps[2].embedding = Some(unit([1.0, 0.72, 0.0, 0.0]));
-    let g = group_similar(&facts(&ps), &CullSettings::default());
-    assert_eq!(g.len(), 1);
-    assert_eq!(g[0].photo_ids.len(), 2, "{g:?}");
-    // Same moment for CLIP and the hashes, but the subject moved her hands
-    // (body hash), laughed (mouth), turned her head: no longer one group.
-    let posed = |id: &str, t: f64, f: FaceObservation| {
-        let k = (t * 10.0) as u64;
-        let mut p = P::new(id, Some(t), 0.9 - 0.01 * k as f32, 0x7777 ^ (1 << k));
-        p.embedding = Some(unit([1.0, 0.1, 0.0, 0.0]));
-        p.faces.push(f);
-        p
-    };
-    let still = FaceObservation { body_hash: Some(0), ..face(0.03, 0.9, 0.95) };
-    let variants = [
-        FaceObservation { body_hash: Some(u64::MAX >> 32), ..still.clone() },
-        FaceObservation { pose: Some(HeadPose { mouth_open: 0.4, ..Default::default() }), ..still.clone() },
-        FaceObservation { pose: Some(HeadPose { yaw: 30.0, ..Default::default() }), ..still.clone() },
-        FaceObservation { bbox: NormRect { x: 0.1, ..still.bbox }, ..still.clone() },
-    ];
-    for v in variants {
-        let ps = vec![posed("a", 0.0, still.clone()), posed("b", 0.4, still.clone()), posed("c", 0.8, v.clone())];
-        let g = group_similar(&facts(&ps), &CullSettings::default());
-        assert_eq!(g.len(), 1, "{v:?}");
-        assert_eq!(g[0].photo_ids.len(), 2, "{v:?}: {g:?}");
+    // Each frame looks like the previous one, the last no longer like the first.
+    let mut ps: Vec<P> = (0..4).map(|k| P::new(&format!("c{k}"), Some(k as f64), 0.9, 0xABCD ^ k as u64)).collect();
+    for (p, drift) in ps.iter_mut().zip([0.0, 0.33, 0.72, 1.1]) {
+        p.embedding = Some(unit([1.0, drift, 0.0, 0.0]));
     }
-    // The head turned away (no main face any more): another pose.
-    let away = P::new("away", Some(1.2), 0.9, 0x7777 ^ (1 << 20));
-    let ps = vec![posed("a", 0.0, still.clone()), posed("b", 0.4, still.clone()), {
-        let mut p = away;
+    let g = group_setups(&facts(&ps), &CullSettings::default());
+    assert_eq!(g.len(), 1, "{g:?}");
+    assert!(g[0].photo_ids.len() == 3 && !g[0].photo_ids.contains(&"c3".to_string()), "{g:?}");
+
+    // Another pose, a laugh, a turned head, the face hidden: same set-up.
+    let posed = |id: &str, t: f64, f: Option<FaceObservation>| {
+        let mut p = P::new(id, Some(t), 0.9, 0x7777 ^ (1 << (t * 10.0) as u64));
         p.embedding = Some(unit([1.0, 0.1, 0.0, 0.0]));
+        p.faces.extend(f);
         p
-    }];
-    assert_eq!(group_similar(&facts(&ps), &CullSettings::default())[0].photo_ids.len(), 2);
-    // Small changes stay one burst.
-    let near = FaceObservation {
-        body_hash: Some(0b1011),
-        pose: Some(HeadPose { yaw: 5.0, pitch: 4.0, roll: 3.0, mouth_open: 0.05 }),
-        ..still.clone()
     };
-    let ps = vec![posed("a", 0.0, still.clone()), posed("b", 0.4, near)];
-    assert_eq!(group_similar(&facts(&ps), &CullSettings::default())[0].kind, GroupKind::Burst);
+    let still = face(0.03, 0.9, 0.95);
+    for other in [
+        Some(FaceObservation { pose: Some(HeadPose { mouth_open: 0.4, ..Default::default() }), ..still.clone() }),
+        Some(FaceObservation { pose: Some(HeadPose { yaw: 30.0, ..Default::default() }), ..still.clone() }),
+        Some(FaceObservation { bbox: NormRect { x: 0.1, ..still.bbox }, ..still.clone() }),
+        None,
+    ] {
+        let ps = [posed("a", 0.0, Some(still.clone())), posed("b", 0.4, other.clone())];
+        let g = group_setups(&facts(&ps), &CullSettings::default());
+        assert_eq!((g.len(), g[0].kind), (1, GroupKind::Burst), "{other:?}");
+    }
 }
 
 #[test]
@@ -646,7 +622,7 @@ fn verdict_with(p: P, st: &CullSettings) -> Assessment {
     let mut ps = filler(40, 10_000.0, 9);
     ps.insert(0, p);
     let f = facts(&ps);
-    let g = group_similar(&f, st);
+    let g = group_setups(&f, st);
     assess(&f, &g, st).remove(0)
 }
 
@@ -741,7 +717,7 @@ fn exact_copies_can_be_left_to_the_photographer() {
     let f = facts(&ps);
     // Grouping on: copies are similar shots, the extra ones go to review.
     let st = CullSettings { detect_exact_duplicates: false, ..Default::default() };
-    let g = group_similar(&f, &st);
+    let g = group_setups(&f, &st);
     assert!(g.iter().all(|g| g.kind != GroupKind::Exact), "{g:?}");
     let a = assess(&f, &g, &st);
     assert!(a.iter().all(|x| !x.reasons.contains(&Reason::ExactDuplicate)));
@@ -749,7 +725,7 @@ fn exact_copies_can_be_left_to_the_photographer() {
     assert!(a[..3].iter().all(|x| x.verdict != Verdict::Reject), "{a:?}");
     // Grouping off too: every copy is kept, still stacked together.
     let st = CullSettings { detect_exact_duplicates: false, group_similar: false, ..Default::default() };
-    let g = group_similar(&f, &st);
+    let g = group_setups(&f, &st);
     assert_eq!(g.len(), 1, "{g:?}");
     let a = assess(&f, &g, &st);
     assert!(a[..3].iter().all(|x| x.verdict == Verdict::Keep && x.group_id == Some(g[0].id)), "{a:?}");
@@ -765,7 +741,7 @@ fn photos_without_capture_time_group_with_their_neighbours() {
         ps.push(P::new(&format!("{k}_a"), None, 0.9, h));
         ps.push(P::new(&format!("{k}_b"), None, 0.85, h ^ 0b101));
     }
-    let g = group_similar(&facts(&ps), &CullSettings::default());
+    let g = group_setups(&facts(&ps), &CullSettings::default());
     assert_eq!(g.len(), 5, "{g:?}");
     for (k, grp) in g.iter().enumerate() {
         assert_eq!(grp.id, k as u32 + 1);
@@ -780,24 +756,21 @@ fn photos_without_capture_time_group_with_their_neighbours() {
     let mut far = vec![P::new("x", None, 0.9, h)];
     far.extend((0..10).map(|i| P::new(&format!("f{i}"), None, 0.9, rng.next_u64())));
     far.push(P::new("y", None, 0.8, h ^ 1));
-    assert!(group_similar(&facts(&far), &CullSettings::default()).is_empty());
-    // Same kind of subject (embeddings alike), different layout: not grouped.
-    let mut lion_a = P::new("lion_a", None, 0.9, h);
-    let mut lion_b = P::new("lion_b", None, 0.8, !h);
-    lion_a.embedding = Some(vec![0.6, 0.8, 0.0]);
-    lion_b.embedding = Some(vec![0.62, 0.78, 0.05]);
-    assert!(group_similar(&facts(&[lion_a.clone(), lion_b.clone()]), &CullSettings::default()).is_empty());
-    lion_b.metrics.hashes.phash = h ^ 0b111;
-    assert_eq!(group_similar(&facts(&[lion_a, lion_b]), &CullSettings::default()).len(), 1);
+    assert!(group_setups(&facts(&far), &CullSettings::default()).is_empty());
+    // Embeddings alike: one set-up, whatever the layout hash says.
+    let mut arch_a = P::new("arch_a", None, 0.9, h);
+    let mut arch_b = P::new("arch_b", None, 0.8, !h);
+    arch_a.embedding = Some(vec![0.6, 0.8, 0.0]);
+    arch_b.embedding = Some(vec![0.62, 0.78, 0.05]);
+    assert_eq!(group_setups(&facts(&[arch_a, arch_b]), &CullSettings::default()).len(), 1);
     let bodies = vec![P::new("a", None, 0.9, h).serial("A"), P::new("b", None, 0.8, h ^ 1).serial("B")];
-    assert!(group_similar(&facts(&bodies), &CullSettings::default()).is_empty());
-    let run: Vec<P> =
-        (0..60).map(|i| P::new(&format!("r{i:02}"), None, 0.3 + 0.01 * i as f32, h ^ (i as u64 & 7))).collect();
-    let g = group_similar(&facts(&run), &CullSettings::default());
-    assert!(g.len() >= 3, "{}", g.len());
+    assert!(group_setups(&facts(&bodies), &CullSettings::default()).is_empty());
+    let run: Vec<P> = (0..200).map(|i| P::new(&format!("r{i:03}"), None, 0.9, h ^ i as u64)).collect();
+    let g = group_setups(&facts(&run), &CullSettings::default());
+    assert!(g.len() >= 2, "{}", g.len());
     for grp in &g {
         let pos: Vec<usize> = grp.photo_ids.iter().map(|id| id[1..].parse().unwrap()).collect();
-        assert!(pos.iter().max().unwrap() - pos.iter().min().unwrap() <= 24);
+        assert!(pos.iter().max().unwrap() - pos.iter().min().unwrap() <= 150);
     }
 }
 
@@ -920,7 +893,7 @@ fn assess_is_fast_enough_for_a_live_slider() {
     let ps = wedding(5000, 12);
     let f = facts(&ps);
     let st = CullSettings::default();
-    let g = group_similar(&f, &st);
+    let g = group_setups(&f, &st);
     let t = Instant::now();
     let a = assess(&f, &g, &st);
     let ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -972,10 +945,10 @@ fn embeddings_of_different_spaces_never_link() {
     let mut b = P::new("b", Some(1.0), 0.9, 0xf0f0_f0f0_f0f0_f0f0);
     b.embedding = Some(e.clone());
     let both = [a.facts(), b.facts()];
-    assert_eq!(group_similar(&both, &CullSettings::default()).len(), 1, "same space, same vector");
+    assert_eq!(group_setups(&both, &CullSettings::default()).len(), 1, "same space, same vector");
     b.space = EmbeddingSpace::DinoV2;
     let mixed = [a.facts(), b.facts()];
-    assert!(group_similar(&mixed, &CullSettings::default()).is_empty(), "pHash fallback: far apart");
+    assert!(group_setups(&mixed, &CullSettings::default()).is_empty(), "pHash fallback: far apart");
 }
 
 #[test]

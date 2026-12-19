@@ -164,13 +164,12 @@
 //!    `keep_per_group` best members without blocking defect are `Keep`
 //!    (`Maybe` if they carry a soft defect); members with a blocking defect
 //!    are `Reject` with its reasons. The other defect-free members carry
-//!    `Duplicate`:
-//!    * in a **burst** (one moment, frames ≤ 2 s apart): `Maybe` when within
-//!      the margin of the last kept one, otherwise `Reject`;
-//!    * in a **series of similar shots** (`Similar`: poses, expressions of
-//!      one set-up) they are never rejected: `Maybe`, stacked under the kept
-//!      ones (at least one in five is kept). A series is the photographer's
-//!      choice of expressions; only a burst is a true duplicate.
+//!    `Duplicate`, in a burst as in a series of poses of one set-up:
+//!    * the first `GROUP_ALTERNATE_MAX` with nothing to reproach, within
+//!      `GROUP_ALTERNATE_MARGIN` points of the best, are `Alternate` (swap
+//!      candidates);
+//!    * the others are `Maybe` within the sensitivity's margin of the last
+//!      kept one, otherwise `Reject`.
 //!
 //!    If *no* member is defect-free, the best one without an obvious defect
 //!    becomes `Maybe` (keeping its reasons), so a moment is never silently
@@ -181,6 +180,9 @@
 //!    longer raised (on delivered shoots it flagged product details,
 //!    changing rooms and laughs: the model has no idea what the shoot is
 //!    for).
+//! 4. **Target count**: when set and exceeded by the `Keep` photos, the best
+//!    ones stay, balanced between scenes and unlike each other (embeddings);
+//!    the rest become `Alternate`.
 //!
 //! On a typical wedding (half the frames in bursts of 3-6) Balanced keeps
 //! a little under half of the photos (≈42% on the simulated wedding of
@@ -236,8 +238,6 @@ const SKIN_MESH_PRESENCE: f32 = 0.9;
 /// Smallest subject region (share of the frame) that judges a photo without
 /// a usable face.
 const SUBJECT_MIN_AREA: f32 = 0.01;
-/// In a `Similar` group (not a burst), keep at least one photo per this many.
-const SERIES_KEEP_EVERY: usize = 5;
 const GROUP_PHOTO_MIN_FACES: usize = 3;
 const EYES_SCORE_CLOSED: f32 = 0.35;
 const EYES_SOFT_MARGIN: f32 = 0.15;
@@ -878,193 +878,13 @@ fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings
 }
 
 // ---------------------------------------------------------------------------
-// assess
+// assess_with_target
 // ---------------------------------------------------------------------------
 
 struct Decision {
     verdict: Verdict,
     reasons: Vec<Reason>,
     decided: bool,
-}
-
-pub(crate) fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], settings: &CullSettings) -> Vec<Assessment> {
-    let n = photos.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let params = Params::new(settings.sensitivity);
-    let keep_per_group = settings.keep_per_group.clamp(1, 5) as usize;
-    let mesh = mesh_ran(photos);
-    let feats: Vec<Features> = photos.iter().map(|p| Features::new(p, mesh)).collect();
-    let ctx = ShootContext::new(&feats);
-    let index: HashMap<&str, usize> = {
-        let mut m = HashMap::with_capacity(n);
-        for (i, p) in photos.iter().enumerate() {
-            m.entry(p.id).or_insert(i);
-        }
-        m
-    };
-
-    // Every group stacks its members (`group_id`, `group_rank`). It sorts
-    // them (copies, duplicates) when its kind is wanted: exact copies when
-    // their detection is on, bursts and similar shots when grouping is on;
-    // otherwise its members are scored and judged as singles.
-    let mut member_of: Vec<Option<usize>> = vec![None; n];
-    let mut stacks: Vec<(u32, GroupKind, Vec<usize>, bool)> = Vec::new();
-    for g in groups {
-        let sorts = if g.kind == GroupKind::Exact { settings.detect_exact_duplicates } else { settings.group_similar };
-        let mut members = Vec::with_capacity(g.photo_ids.len());
-        for id in &g.photo_ids {
-            if let Some(&i) = index.get(id.as_str()) {
-                if member_of[i].is_none() {
-                    member_of[i] = Some(stacks.len());
-                    members.push(i);
-                }
-            }
-        }
-        if members.len() >= 2 {
-            stacks.push((g.id, g.kind, members, sorts));
-        } else {
-            for i in members {
-                member_of[i] = None;
-            }
-        }
-    }
-
-    let scored: Vec<Scored> = feats
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let size = member_of[i].map(|g| &stacks[g]).filter(|g| g.3).map_or(1, |g| g.2.len());
-            score_one(f, &ctx, settings, size)
-        })
-        .collect();
-    let defects: Vec<Defects> = feats.iter().map(|f| defects(f, &ctx, &params, settings)).collect();
-    let key = |i: usize| (scored[i].score, feats[i].time, photos[i].id);
-
-    let mut decisions: Vec<Decision> =
-        (0..n).map(|_| Decision { verdict: Verdict::Keep, reasons: Vec::new(), decided: false }).collect();
-    let mut group_rank = vec![0u32; n];
-
-    // 1. Exact copies: same hashes and measurements, and inside `Exact` groups.
-    let keys: Vec<CopyKey> = photos
-        .iter()
-        .map(|p| CopyKey {
-            phash: p.metrics.hashes.phash,
-            dhash: p.metrics.hashes.dhash,
-            focus: p.metrics.sharpness.score,
-            luma: p.metrics.exposure.mean_luma,
-        })
-        .collect();
-    let mut copy_sets = if settings.detect_exact_duplicates { exact_copy_sets(&keys) } else { Vec::new() };
-    for (_, kind, members, sorts) in &stacks {
-        if *kind == GroupKind::Exact && *sorts {
-            copy_sets.push(members.clone());
-        }
-    }
-    let mut is_copy = vec![false; n];
-    for mut set in copy_sets {
-        set.sort_by(|&a, &b| rank_cmp(key(a), key(b)));
-        for &i in &set[1..] {
-            is_copy[i] = true;
-        }
-    }
-    for i in 0..n {
-        if is_copy[i] {
-            let d = &mut decisions[i];
-            d.verdict = Verdict::Reject;
-            d.reasons.push(Reason::ExactDuplicate);
-            d.reasons.extend(defects[i].block.iter().copied());
-            d.decided = true;
-        }
-    }
-
-    // 2. Groups of similar shots.
-    for (_, kind, members, sorts) in &stacks {
-        let mut ranked = members.clone();
-        ranked.sort_by(|&a, &b| rank_cmp(key(a), key(b)));
-        for (r, &i) in ranked.iter().enumerate() {
-            group_rank[i] = r as u32;
-        }
-        if *kind == GroupKind::Exact || !sorts {
-            continue; // copies handled above, the original is judged as a single
-        }
-        let candidates: Vec<usize> =
-            ranked.iter().copied().filter(|&i| !is_copy[i] && !defects[i].blocking()).collect();
-        for &i in &ranked {
-            if !is_copy[i] && defects[i].blocking() {
-                let d = &mut decisions[i];
-                d.verdict = Verdict::Reject;
-                d.reasons.extend(defects[i].block.iter().copied());
-                d.decided = true;
-            }
-        }
-        if candidates.is_empty() {
-            // Never drop a whole moment silently.
-            if let Some(&best) = ranked.iter().find(|&&i| !is_copy[i] && !defects[i].obvious) {
-                decisions[best].verdict = Verdict::Maybe;
-            }
-            continue;
-        }
-        // A burst is one moment: keep the setting's count, the rest are
-        // duplicates. A series of similar frames (poses, expressions) keeps
-        // one in five at least and never rejects the others.
-        let burst = *kind == GroupKind::Burst;
-        let keep = if burst { keep_per_group } else { keep_per_group.max(members.len().div_ceil(SERIES_KEEP_EVERY)) };
-        let kept = &candidates[..keep.min(candidates.len())];
-        let last_kept = scored[*kept.last().unwrap_or(&candidates[0])].score;
-        let kept_eyes_open = kept.iter().any(|&i| !defects[i].eyes_closed);
-        for (k, &i) in candidates.iter().enumerate() {
-            let d = &mut decisions[i];
-            d.decided = true;
-            d.reasons.extend(defects[i].soft.iter().copied());
-            if k < kept.len() {
-                d.verdict = if defects[i].soft.is_empty() { Verdict::Keep } else { Verdict::Maybe };
-            } else {
-                d.reasons.push(Reason::Duplicate);
-                if settings.detect_eyes_closed && defects[i].eyes_closed && kept_eyes_open {
-                    // Why it lost: its eyes are closed, a kept one's are open.
-                    d.reasons.push(Reason::EyesClosed);
-                }
-                let close = scored[i].score >= last_kept - params.group_margin;
-                d.verdict = if !burst || close { Verdict::Maybe } else { Verdict::Reject };
-            }
-        }
-    }
-
-    // 3. Singles (and originals of exact copies, members of groups that
-    //    don't sort).
-    for i in 0..n {
-        let d = &mut decisions[i];
-        if d.decided {
-            continue;
-        }
-        let def = &defects[i];
-        if def.blocking() {
-            d.verdict = Verdict::Reject;
-            d.reasons.extend(def.block.iter().copied());
-            d.reasons.extend(def.soft.iter().copied());
-            continue;
-        }
-        d.reasons.extend(def.soft.iter().copied());
-        d.verdict = if def.soft.is_empty() { Verdict::Keep } else { Verdict::Maybe };
-    }
-
-    (0..n)
-        .map(|i| {
-            let mut reasons = std::mem::take(&mut decisions[i].reasons);
-            reasons.sort();
-            reasons.dedup();
-            Assessment {
-                score: (scored[i].score * 10.0).round() / 10.0,
-                verdict: decisions[i].verdict,
-                reasons,
-                group_id: member_of[i].map(|g| stacks[g].0),
-                group_rank: group_rank[i],
-                breakdown: scored[i].breakdown,
-            }
-        })
-        .collect()
 }
 
 fn emb_norm(v: &[f32]) -> f32 {

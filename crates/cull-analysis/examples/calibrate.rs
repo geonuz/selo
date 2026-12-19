@@ -18,13 +18,13 @@
 //!    (`eye_sharpness`) against the face region at native scale
 //!    (`region_sharpness`), sharp, blurred, face-only blurred, half size;
 //! 5. timings (release build): compute_metrics on a 3000×2000 preview,
-//!    the face measures, group_similar and assess on 5 000 photos.
+//!    the face measures, grouping and verdicts on 5 000 photos.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use cull_analysis::internals::{exposure_debug, focus_debug, FocusDebug};
-use cull_analysis::{assess, compute_metrics, group_similar, PhotoFacts};
+use cull_analysis::{assess_with_target, compute_metrics, group_setups, PhotoFacts};
 use cull_types::{CullSettings, ExifInfo, Sensitivity, TechnicalMetrics, Verdict};
 use image::RgbImage;
 use std::path::{Path, PathBuf};
@@ -190,7 +190,7 @@ fn main() {
     let mut verdicts = Vec::new();
     for s in [Sensitivity::Strict, Sensitivity::Balanced, Sensitivity::Lenient] {
         let settings = CullSettings { sensitivity: s, group_similar: false, ..Default::default() };
-        verdicts.push(assess(&facts, &[], &settings));
+        verdicts.push(assess_with_target(&facts, &[], &[], &settings, None));
     }
 
     println!(
@@ -476,7 +476,7 @@ fn bench(sources: &[(String, RgbImage)]) {
         t.elapsed().as_secs_f64() * 1000.0 / 200.0
     );
 
-    // 5 000-photo synthetic wedding for assess / group_similar.
+    // 5 000-photo synthetic wedding for the verdicts and groups.
     let n = 5000;
     let mut rng = common::Rng::new(42);
     let metrics: Vec<TechnicalMetrics> = (0..n)
@@ -519,13 +519,13 @@ fn bench(sources: &[(String, RgbImage)]) {
         .collect();
     let settings = CullSettings::default();
     let t = Instant::now();
-    let groups = group_similar(&facts, &settings);
-    println!("  group_similar 5 000 photos (512-d embeddings): {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
-    let _ = assess(&facts, &groups, &settings);
+    let groups = group_setups(&facts, &settings);
+    println!("  group_setups 5 000 photos (512-d embeddings): {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+    let _ = assess_with_target(&facts, &groups, &[], &settings, None);
     let t = Instant::now();
     let runs = 20;
     for _ in 0..runs {
-        std::hint::black_box(assess(&facts, &groups, &settings));
+        std::hint::black_box(assess_with_target(&facts, &groups, &[], &settings, None));
     }
-    println!("  assess 5 000 photos: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runs as f64);
+    println!("  assess_with_target 5 000 photos: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0 / runs as f64);
 }

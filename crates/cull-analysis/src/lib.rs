@@ -403,34 +403,11 @@ pub struct PhotoFacts<'a> {
     pub subject: Option<&'a SubjectObservation>,
 }
 
-/// Group similar shots: bursts and re-takes of the same moment.
-///
-/// Photos are ordered by capture time (then id); two photos join a group when
-/// they are within `settings.group_window_s` of each other (same camera
-/// serial when both are known) AND visually similar (embedding cosine >=
-/// `similarity_threshold`, or pHash Hamming distance <= 10 when there is no
-/// embedding). Identical hashes form `GroupKind::Exact` groups whatever the
-/// time. Complete linkage inside the time window, and a group never spans
-/// more than one minute. Groups of size 1 are not returned. Ids start at 1.
-/// `photo_ids` are ordered best first (by `assess` ranking rules: score).
-///
-/// Photos without capture time are compared, in the order given (natural
-/// file-name order), with their next 8 photos using the same tests plus a
-/// layout check (pHash distance ≤ 16); such a group spans at most 24
-/// positions.
-///
-/// Details (camera make/model separation when serials are missing, copies of
-/// one image joining a burst, `Burst` vs `Similar`): see the `group` module
-/// docs. Groups are returned whatever `settings.group_similar` says (it only
-/// changes the verdicts, see [`assess`]); with
-/// `settings.detect_exact_duplicates` off, no `Exact` group is.
-pub fn group_similar(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<SimilarGroup> {
-    group::group_similar(photos, settings)
-}
-
 /// Group photos sharing the same visual setup/composition (selo event culling).
 /// Collapses multi-person bursts/poses at one backdrop cleanly without
 /// single-face pose fragmentation, with or without EXIF capture timestamps.
+/// Ids start at 1, `photo_ids` are best first, groups of one are not returned.
+/// Rules: see the `group` module.
 pub fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<SimilarGroup> {
     group::group_setups(photos, settings)
 }
@@ -447,30 +424,16 @@ pub fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
     group::split_scenes_visual(photos, settings)
 }
 
-/// Score every photo and decide Keep / Maybe / Reject.
-///
-/// Thresholds adapt to the shoot (e.g. focus is judged relative to the
-/// project's own distribution as well as absolutely), and to
-/// `settings.sensitivity`. Inside each group, the `keep_per_group` best
-/// photos without blocking defect are `Keep`, the others `Reject` with
-/// `Reason::Duplicate` (or `Maybe` if very close in score to the best).
-/// Returns one `Assessment` per input, same order.
-///
-/// Every rule and constant is documented in the `score` module. Pure and
-/// fast (≈1 ms for 5 000 photos): safe to re-run on every slider move.
-/// With `settings.group_similar` off, `Burst`/`Similar` groups only stack
-/// their members (`group_id`, `group_rank`), judged as singles: no photo
-/// carries `Reason::Duplicate`; with `settings.detect_exact_duplicates` off,
-/// copies are not rejected as such. Each `detect_*` switch and
-/// `artistic_blur` are documented there too.
-pub fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], settings: &CullSettings) -> Vec<Assessment> {
-    score::assess(photos, groups, settings)
-}
-
 /// 4-tier quota-aware event assessment (`Keep` / `Alternate` / `Maybe` / `Reject`).
 /// When `target_count` is set, selects up to `target_count` diverse, chapter-balanced
 /// primary picks as `Keep` and surfaces remaining scene bests and close runner-ups
-/// as `Alternate`.
+/// as `Alternate`. Returns one `Assessment` per input, same order.
+///
+/// Thresholds adapt to the shoot and to `settings.sensitivity`; every rule is
+/// documented in the `score` module. Fast enough to re-run on a slider move.
+/// With `settings.group_similar` off, groups only stack their members, judged
+/// as singles; with `settings.detect_exact_duplicates` off, copies are not
+/// rejected as such.
 pub fn assess_with_target(
     photos: &[PhotoFacts<'_>],
     groups: &[SimilarGroup],
