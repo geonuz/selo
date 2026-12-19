@@ -46,13 +46,16 @@
 //! `<base>/<file name>` (a local server with range support serving your own
 //! copy) instead of asking Pelli, and then needs no Plus.
 
+mod disk;
+mod download;
+
+pub use self::disk::free_space;
+use self::download::{custom_base_url, Stop, Urls};
 use crate::redact::redact;
 use crate::{Engine, EngineError, Result};
 use cull_ml::{MaximumModels, MaximumText, PackFile};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -68,10 +71,6 @@ const FAILED_KEY: &str = "model_pack.maximum.failed";
 const DISK_MARGIN: u64 = 256 * 1024 * 1024;
 /// Minimum time between two `model-pack` events while downloading.
 const EMIT_EVERY: Duration = Duration::from_millis(250);
-/// Attempts per file (network errors resume; a checksum mismatch starts the
-/// file over).
-const ATTEMPTS_PER_FILE: usize = 3;
-const READ_CHUNK: usize = 256 * 1024;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// State of the pack (contract `ModelPackState`).
@@ -157,40 +156,6 @@ fn part_path(dir: &Path, f: &PackFile) -> PathBuf {
     dir.join(format!("{}.part", f.file))
 }
 
-/// Why a download stopped.
-#[derive(Debug)]
-enum Stop {
-    Cancelled,
-    /// `model`: manifest id of the file that failed, when one did.
-    Failed {
-        code: &'static str,
-        message: String,
-        model: Option<String>,
-    },
-}
-
-fn failed(code: &'static str, message: impl Into<String>) -> Stop {
-    Stop::Failed { code, message: message.into(), model: None }
-}
-
-impl Stop {
-    /// The failure of file `f`.
-    fn of(self, f: &PackFile) -> Stop {
-        match self {
-            Stop::Failed { code, message, model: None } => Stop::Failed { code, message, model: Some(f.id.clone()) },
-            other => other,
-        }
-    }
-}
-
-fn io_stop(path: &Path, e: std::io::Error) -> Stop {
-    if e.kind() == std::io::ErrorKind::StorageFull {
-        failed("diskFull", format!("{}: {e}", path.display()))
-    } else {
-        failed("internal", format!("{}: {e}", path.display()))
-    }
-}
-
 impl PackManager {
     pub(crate) fn new(dir: PathBuf) -> PackManager {
         PackManager {
@@ -252,97 +217,6 @@ impl PackManager {
     }
 }
 
-/// Free space (bytes) on the disk holding `path` (or its nearest existing
-/// parent).
-pub fn free_space(path: &Path) -> Option<u64> {
-    let mut p = path;
-    while !p.exists() {
-        p = p.parent()?;
-    }
-    free_space_of(p)
-}
-
-#[cfg(unix)]
-// The `statvfs` field types differ between systems (u32 / u64).
-#[allow(clippy::useless_conversion)]
-fn free_space_of(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: valid NUL-terminated path and a zeroed out-struct.
-    let rc = unsafe { libc::statvfs(c.as_ptr(), &mut s) };
-    (rc == 0).then(|| u64::from(s.f_bavail) * u64::from(s.f_frsize))
-}
-
-#[cfg(windows)]
-fn free_space_of(path: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let mut free: u64 = 0;
-    // SAFETY: NUL-terminated wide path; only the first out-pointer is used.
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
-    (ok != 0).then_some(free)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn free_space_of(_path: &Path) -> Option<u64> {
-    None
-}
-
-/// Optional base URL override (`SELO_MODELS_BASE_URL` or `PELLI_MODELS_BASE_URL`):
-/// downloads every pack file from `<base>/<file name>` (useful for local mirrors
-/// or self-hosted releases).
-fn custom_base_url() -> Option<String> {
-    for var in ["SELO_MODELS_BASE_URL", "PELLI_MODELS_BASE_URL"] {
-        if let Ok(base) = std::env::var(var) {
-            let base = base.trim().trim_end_matches('/');
-            if base.starts_with("http://") || base.starts_with("https://") {
-                return Some(base.to_string());
-            }
-        }
-    }
-    None
-}
-
-/// File name → URL.
-type Urls = HashMap<String, String>;
-
-fn agent() -> ureq::Agent {
-    use ureq::tls::{RootCerts, TlsConfig};
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_response(Some(Duration::from_secs(60)))
-        .timeout_per_read(Some(Duration::from_secs(30)))
-        .http_status_as_error(false)
-        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::system::platform()))
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-        .proxy(ureq::Proxy::try_from_env())
-        .build()
-        .into()
-}
-
-/// Progress of a download, shared by the files.
-struct Progress {
-    received: u64,
-    total: u64,
-    /// Bytes per second, smoothed.
-    rate: Option<f64>,
-    window: (Instant, u64),
-}
-
-impl Progress {
-    fn add(&mut self, n: u64) {
-        self.received += n;
-        let elapsed = self.window.0.elapsed().as_secs_f64();
-        if elapsed >= 0.5 {
-            let r = (self.received - self.window.1) as f64 / elapsed;
-            self.rate = Some(self.rate.map_or(r, |old| 0.6 * r + 0.4 * old));
-            self.window = (Instant::now(), self.received);
-        }
-    }
-}
-
 impl Engine {
     /// The pack as the UI sees it.
     pub fn model_pack(&self) -> ModelPack {
@@ -367,6 +241,13 @@ impl Engine {
         {
             let mut s = p.state.lock();
             if *s == state {
+                return;
+            }
+            // A chunk read just before a pause must not undo it.
+            if matches!(state, ModelPackState::Downloading { .. })
+                && matches!(*s, ModelPackState::Failed { .. })
+                && p.cancel.load(Ordering::SeqCst)
+            {
                 return;
             }
             *s = state;
@@ -618,156 +499,6 @@ impl Engine {
         Ok(self.model_pack())
     }
 
-    /// Download every missing file (worker thread).
-    fn download_files(&self, urls: &Urls) -> std::result::Result<(), Stop> {
-        let p = &self.pack;
-        let agent = agent();
-        let progress = Mutex::new(Progress {
-            received: p.received(),
-            total: p.total(),
-            rate: None,
-            window: (Instant::now(), p.received()),
-        });
-        for f in &p.files {
-            let dest = p.dir.join(&f.file);
-            if stamp(&dest).is_some_and(|s| s.size == f.size) {
-                continue; // complete (its checksum is verified when preparing)
-            }
-            let mut attempts = 0;
-            loop {
-                if p.cancel.load(Ordering::SeqCst) {
-                    return Err(Stop::Cancelled);
-                }
-                let Some(url) = urls.get(&f.file) else {
-                    if f.optional {
-                        log::info!("Maximum pack: optional model {} has no URL; skipping", f.file);
-                        break;
-                    }
-                    return Err(failed("unsupported", format!("{}: no download URL", f.file)).of(f));
-                };
-                match self.fetch(&agent, f, url, &progress) {
-                    Ok(()) => break,
-                    Err(Stop::Cancelled) => return Err(Stop::Cancelled),
-                    Err(Stop::Failed { code: "notFound", message, .. }) if f.optional => {
-                        log::info!(
-                            "Maximum pack: optional model {} not hosted yet ({message}); continuing with core Maximum models",
-                            f.file
-                        );
-                        let _ = std::fs::remove_file(part_path(&p.dir, f));
-                        break;
-                    }
-                    Err(e @ Stop::Failed { code: "diskFull" | "notFound", .. }) => return Err(e.of(f)),
-                    Err(e) => {
-                        log::warn!("Maximum pack: {}: {}", f.file, redact(&format!("{e:?}")));
-                        attempts += 1;
-                        if attempts == ATTEMPTS_PER_FILE {
-                            return Err(e.of(f));
-                        }
-                        std::thread::sleep(p.retry_delay * attempts as u32);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// One attempt at one file from one URL: resume its part, verify,
-    /// rename into place.
-    fn fetch(
-        &self,
-        agent: &ureq::Agent,
-        f: &PackFile,
-        url: &str,
-        progress: &Mutex<Progress>,
-    ) -> std::result::Result<(), Stop> {
-        let p = &self.pack;
-        let part = part_path(&p.dir, f);
-        let mut have = stamp(&part).map(|s| s.size).unwrap_or(0);
-        if have > f.size {
-            let _ = std::fs::remove_file(&part);
-            progress.lock().received -= have.min(f.size);
-            have = 0;
-        }
-        if have < f.size {
-            let resp = agent
-                .get(url)
-                .header("Range", format!("bytes={have}-"))
-                .header("Accept-Encoding", "identity")
-                .call()
-                .map_err(|e| failed("offline", e.to_string()))?;
-            let status = resp.status().as_u16();
-            let append = match status {
-                206 => true,
-                200 => false,
-                416 => {
-                    // The server has nothing past `have`: start over.
-                    let _ = std::fs::remove_file(&part);
-                    progress.lock().received -= have;
-                    return Err(failed("internal", format!("HTTP 416 for {} at {have}", f.file)));
-                }
-                401 | 403 | 404 | 410 => return Err(failed("notFound", format!("HTTP {status} for {}", f.file))),
-                s => return Err(failed("internal", format!("HTTP {s} for {}", f.file))),
-            };
-            if !append && have > 0 {
-                progress.lock().received -= have;
-                have = 0;
-            }
-            let mut out = std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(append)
-                .truncate(!append)
-                .open(&part)
-                .map_err(|e| io_stop(&part, e))?;
-            let mut body = resp.into_body().into_reader();
-            let mut buf = vec![0u8; READ_CHUNK];
-            loop {
-                if p.cancel.load(Ordering::SeqCst) {
-                    let _ = out.flush();
-                    return Err(Stop::Cancelled);
-                }
-                let n = match body.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
-                    Err(e) => {
-                        let _ = out.flush();
-                        return Err(failed("offline", e.to_string()));
-                    }
-                };
-                let n = n.min((f.size - have) as usize);
-                out.write_all(&buf[..n]).map_err(|e| io_stop(&part, e))?;
-                have += n as u64;
-                let state = {
-                    let mut pr = progress.lock();
-                    pr.add(n as u64);
-                    ModelPackState::Downloading {
-                        received_bytes: pr.received.min(pr.total),
-                        total_bytes: pr.total,
-                        bytes_per_second: pr.rate.map(|r| r.round()),
-                    }
-                };
-                self.set_pack_state(state, true);
-                if have >= f.size {
-                    break;
-                }
-            }
-            out.flush().map_err(|e| io_stop(&part, e))?;
-            drop(out);
-            if have < f.size {
-                return Err(failed("offline", format!("{}: connection closed at {have} of {} bytes", f.file, f.size)));
-            }
-        }
-        let sha = cull_ml::sha256_file(&part).map_err(|e| io_stop(&part, e))?;
-        if !sha.eq_ignore_ascii_case(&f.sha256) {
-            let _ = std::fs::remove_file(&part);
-            progress.lock().received -= f.size;
-            return Err(failed("checksum", format!("{} does not match its checksum", f.file)));
-        }
-        let dest = p.dir.join(&f.file);
-        std::fs::rename(&part, &dest).map_err(|e| io_stop(&dest, e))?;
-        Ok(())
-    }
-
     /// Load every model once and check its results (worker thread), then
     /// `ready`. A file that fails its checksum is deleted, so a new
     /// download fetches it again.
@@ -898,7 +629,9 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use super::download::ATTEMPTS_PER_FILE;
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn states_serialise_as_the_contract() {
