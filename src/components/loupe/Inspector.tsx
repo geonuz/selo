@@ -1,18 +1,21 @@
 import { Button, Tooltip } from '@heroui/react'
-import { Award, CircleCheck, Columns2, Info, Loader, ScanFace, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DecisionDot, DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
+import { CircleCheck, Columns2, Info, Loader, ScanFace, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
+import { memo, useMemo, type ReactNode } from 'react'
+import { DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
 import { isImageDecoded } from '@/hooks/use-large-preview'
 import type { FaceView, PhotoView, ScoreBreakdown } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatAperture, formatBytes, formatCaptureDate, formatFocal, formatNumber, formatPercent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { appendRetouchPreset, assessRetouchability, reasonRetouchability, RETOUCH_NOTE_PRESET_KEYS } from '@/lib/retouch'
+import { assessRetouchability, reasonRetouchability } from '@/lib/retouch'
+import { VERDICT_TO_DECISION } from '@/lib/review/decision'
 import { effectiveSort, groupOrder } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 import { CloseUps } from './CloseUps'
+import { GroupStrip } from './GroupStrip'
+import { RetouchNoteEditor } from './RetouchNoteEditor'
 
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
@@ -103,29 +106,12 @@ export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFac
                   {userFlag ? t('verdict.yourChoice') : t('verdict.aiChoice')}
                   {userFlag &&
                     a &&
-                    a.verdict !==
-                      (photo.decision === 'selected'
-                        ? 'keep'
-                        : photo.decision === 'alternative'
-                          ? 'alternate'
-                          : photo.decision === 'rejected'
-                            ? 'reject'
-                            : 'maybe') && (
+                    VERDICT_TO_DECISION[a.verdict] !== photo.decision && (
                     <span className="text-default-400">
                       {' '}
                       ·{' '}
                       {t('verdict.aiWas', {
-                        decision: t(
-                          `verdict.${
-                            a.verdict === 'keep'
-                              ? 'selected'
-                              : a.verdict === 'alternate'
-                                ? 'alternative'
-                                : a.verdict === 'reject'
-                                  ? 'rejected'
-                                  : 'toReview'
-                          }`,
-                        ),
+                        decision: t(`verdict.${VERDICT_TO_DECISION[a.verdict]}`),
                       })}
                     </span>
                   )}
@@ -299,169 +285,3 @@ export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFac
     </aside>
   )
 })
-
-/**
- * Per-photo retouching note with quick preset chips.
- * Saves on blur, preset click, or ⌘/Ctrl+Enter.
- */
-function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
-  const t = useT()
-  const mark = useReviewStore((s) => s.mark)
-  const [draft, setDraft] = useState(photo.mark.retouchNote)
-  const pendingRef = useRef({ photoId: photo.id, draft: photo.mark.retouchNote, saved: photo.mark.retouchNote })
-
-  const flush = useCallback(
-    (photoId: string, value: string, saved: string) => {
-      const trimmed = value.trim()
-      if (trimmed === saved.trim()) return
-      pendingRef.current.saved = trimmed
-      void mark({ retouchNote: trimmed }, { ids: [photoId], advance: false })
-    },
-    [mark],
-  )
-
-  useEffect(() => {
-    const prev = pendingRef.current
-    if (prev.photoId !== photo.id) {
-      flush(prev.photoId, prev.draft, prev.saved)
-    }
-    pendingRef.current = { photoId: photo.id, draft: photo.mark.retouchNote, saved: photo.mark.retouchNote }
-    setDraft(photo.mark.retouchNote)
-  }, [photo.id, photo.mark.retouchNote, flush])
-
-  useEffect(() => {
-    return () => {
-      const prev = pendingRef.current
-      flush(prev.photoId, prev.draft, prev.saved)
-    }
-  }, [flush])
-
-  const commit = (value: string) => {
-    flush(photo.id, value, pendingRef.current.saved)
-  }
-
-  const updateDraft = (value: string) => {
-    pendingRef.current.draft = value
-    setDraft(value)
-  }
-
-  const addPreset = (phrase: string) => {
-    const next = appendRetouchPreset(draft, phrase)
-    updateDraft(next)
-    commit(next)
-  }
-
-  return (
-    <div className="space-y-2.5">
-      <textarea
-        rows={2}
-        value={draft}
-        onChange={(e) => updateDraft(e.target.value)}
-        onBlur={() => commit(draft)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-            e.preventDefault()
-            commit(draft)
-            e.currentTarget.blur()
-          }
-        }}
-        placeholder={t('selo.retouch.notePlaceholder')}
-        className="focus-ring w-full resize-none rounded-xl bg-default-100/80 px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-default-400 dark:bg-white/[0.05]"
-      />
-      <div className="flex flex-wrap gap-1">
-        {RETOUCH_NOTE_PRESET_KEYS.map((key) => {
-          const phrase = t(`selo.retouch.presets.${key}`)
-          const active = draft.includes(phrase)
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => addPreset(phrase)}
-              className={cn(
-                'focus-ring rounded-full px-2 py-0.5 text-[11px] transition-colors',
-                active
-                  ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45'
-                  : 'bg-default-100 text-default-600 hover:bg-default-200 dark:bg-white/[0.05] dark:text-default-400 dark:hover:bg-white/[0.1] dark:hover:text-foreground',
-              )}
-            >
-              + {phrase}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-const GROUP_STRIP_WINDOW = 21
-
-const GroupStripTile = memo(function GroupStripTile({
-  id,
-  index,
-  isBest,
-  isCurrent,
-}: {
-  id: string
-  index: number
-  isBest: boolean
-  isCurrent: boolean
-}) {
-  const t = useT()
-  const p = useReviewStore((s) => s.photos[id])
-  if (!p) return null
-  return (
-    <button
-      type="button"
-      data-frame={id}
-      onClick={() => useReviewStore.getState().focus(id)}
-      aria-label={`${p.fileName}, ${t(`verdict.${p.decision}`)}${isBest ? `, ${t('compare.best')}` : ''}`}
-      aria-current={isCurrent}
-      className={cn(
-        'focus-ring photo-well relative h-12 w-[68px] shrink-0 overflow-hidden rounded-md transition-opacity',
-        isCurrent ? 'ring-2 ring-[#b87725] dark:ring-[#f0ca8e]' : 'opacity-70 hover:opacity-100',
-      )}
-    >
-      {p.thumbUrl && <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" className={cn('h-full w-full object-cover', p.decision === 'rejected' && 'opacity-50')} draggable={false} />}
-      <span className="absolute left-1 top-1 rounded bg-black/55 px-1 text-[9px] font-semibold text-white tabular">{index + 1}</span>
-      {isBest && (
-        <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b]">
-          <Award className="size-2.5" aria-hidden />
-        </span>
-      )}
-      <span className="absolute bottom-1 left-1 flex rounded-full bg-black/55 p-[3px]">
-        <DecisionDot decision={p.decision} user={p.mark.flag !== 'none'} pending={p.status !== 'analyzed'} size={6} />
-      </span>
-    </button>
-  )
-})
-
-/**
- * Sliding window of the burst around the current frame (avoids mounting 80+
- * image nodes or subscribing to the entire photos map).
- */
-function GroupStrip({ ids, best, current }: { ids: string[]; best: string; current: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const curIdx = Math.max(0, ids.indexOf(current))
-  const half = Math.floor(GROUP_STRIP_WINDOW / 2)
-  const start = Math.max(0, Math.min(ids.length - GROUP_STRIP_WINDOW, curIdx - half))
-  const end = Math.min(ids.length, start + GROUP_STRIP_WINDOW)
-  const windowed = ids.slice(start, end)
-
-  useEffect(() => {
-    const strip = ref.current
-    const frame = strip?.querySelector<HTMLElement>(`[data-frame="${CSS.escape(current)}"]`)
-    if (!strip || !frame) return
-    const left = frame.offsetLeft - (strip.clientWidth - frame.offsetWidth) / 2
-    strip.scrollLeft = Math.max(0, left)
-  }, [current, start])
-
-  return (
-    <div ref={ref} className="relative flex items-center gap-1.5 overflow-x-auto px-0.5 pb-1.5 pt-0.5">
-      {start > 0 && <span className="tabular shrink-0 px-1 text-[10px] text-default-400">+{formatNumber(start)}</span>}
-      {windowed.map((id, offset) => (
-        <GroupStripTile key={id} id={id} index={start + offset} isBest={id === best} isCurrent={id === current} />
-      ))}
-      {end < ids.length && <span className="tabular shrink-0 px-1 text-[10px] text-default-400">+{formatNumber(ids.length - end)}</span>}
-    </div>
-  )
-}

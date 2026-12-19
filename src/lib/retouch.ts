@@ -36,6 +36,12 @@ export function assessRetouchability(reasons: readonly Reason[]): 'unrecoverable
   return null
 }
 
+/** The target typed by the user: a positive number of photos, else none. */
+export function parseTargetCount(input: string): number | null {
+  const n = Number.parseInt(input.trim(), 10)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
 /** Quota status comparing active selection count against the project's target count. */
 export interface QuotaStatus {
   current: number

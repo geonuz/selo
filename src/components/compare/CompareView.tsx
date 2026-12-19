@@ -1,6 +1,5 @@
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import {
-  Award,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -11,181 +10,20 @@ import {
   RotateCcw,
   ScanFace,
 } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
-import { ZoomableImage } from '@/components/loupe/ZoomableImage'
-import { DecisionDot, DECISION_ICON } from '@/components/ui/Decision'
-import { ReasonIcon } from '@/components/ui/ReasonIcon'
-import { applyCompareDraft, pickCompareWinner, requestCloseCompare, zoomTarget } from '@/hooks/use-workspace-keyboard'
-import { useLargePreview, usePreloadLargePreviews } from '@/hooks/use-large-preview'
+import { useCallback, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { DecisionDot } from '@/components/ui/Decision'
+import { applyCompareDraft, requestCloseCompare, zoomTarget } from '@/hooks/use-workspace-keyboard'
+import { usePreloadLargePreviews } from '@/hooks/use-large-preview'
 import { cn } from '@/lib/cn'
 import type { FinalDecision } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { isTypingTarget } from '@/lib/review/keyboard'
-import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
-import { COMPARE_PAGE_SIZE, COMPARE_ROTATION, useWorkspaceStore } from '@/store/workspace-store'
-import { CROSS_DEADZONE, RadialMarkMenu, resolveCrossDirection, type CrossMenuSession } from './RadialMarkMenu'
-
-const DECISION_ACTIVE_STYLE: Record<FinalDecision, string> = {
-  rejected: 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/50',
-  toReview: 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40',
-  alternative: 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/45',
-  selected: 'bg-[#dfa24e] font-semibold text-[#16110b]',
-}
-
-const DECISION_RING_STYLE: Record<FinalDecision, string> = {
-  selected: 'ring-2 ring-[#dfa24e]',
-  alternative: 'ring-2 ring-sky-400/80',
-  toReview: 'ring-2 ring-amber-300/75',
-  rejected: 'ring-2 ring-rose-500/85',
-}
+import { COMPARE_PAGE_SIZE, useWorkspaceStore } from '@/store/workspace-store'
+import { ComparePane, DECISION_ACTIVE_STYLE } from './ComparePane'
+import { CompareRadialOverlay } from './CompareRadialOverlay'
 
 const DOCK_BUCKET_ORDER: readonly FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
-const HOLD_DELAY_MS = 140
-
-function digitFromEvent(e: KeyboardEvent): number | null {
-  const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code)
-  if (m) return Number(m[1])
-  return /^\d$/.test(e.key) ? Number(e.key) : null
-}
-
-function clampMenuCenter(x: number, y: number): { centerX: number; centerY: number } {
-  const padX = 140
-  const padY = 120
-  const w = typeof window !== 'undefined' ? window.innerWidth : 1280
-  const h = typeof window !== 'undefined' ? window.innerHeight : 800
-  return {
-    centerX: Math.min(Math.max(padX, x), Math.max(padX, w - padX)),
-    centerY: Math.min(Math.max(padY, y), Math.max(padY, h - padY)),
-  }
-}
-
-const Pane = memo(function Pane({
-  id,
-  index,
-  best,
-  onBadgePointerDown,
-}: {
-  id: string
-  index: number
-  best: boolean
-  onBadgePointerDown: (index: number, photoId: string, e: ReactPointerEvent<HTMLButtonElement>) => void
-}) {
-  const t = useT()
-  const projectId = useReviewStore((s) => s.projectId)
-  const photo = useReviewStore((s) => s.photos[id])
-  const zoom = useWorkspaceStore((s) => s.zoom)
-  const setZoom = useWorkspaceStore((s) => s.setZoom)
-  const draft = useWorkspaceStore((s) => s.draftDecisions?.[id])
-  const setDraftDecision = useWorkspaceStore((s) => s.setDraftDecision)
-  const url = useLargePreview(projectId, id)
-  if (!photo) return null
-
-  const effectiveDecision: FinalDecision = draft ?? photo.decision
-  const modified = draft !== undefined && draft !== photo.decision
-  // Omit duplicate/exactDuplicate icons inside Similar Shots Compare (redundant noise).
-  const defects = (photo.assessment?.reasons ?? []).filter((r) => r !== 'duplicate' && r !== 'exactDuplicate')
-
-  return (
-    <div
-      className={cn(
-        'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--loupe-bg)] transition-shadow duration-150',
-        modified
-          ? DECISION_RING_STYLE[effectiveDecision]
-          : effectiveDecision === 'rejected'
-            ? 'ring-2 ring-rose-500/70'
-            : best
-              ? 'ring-2 ring-[#b87725]/55 dark:ring-[#f0ca8e]/50'
-              : 'ring-1 ring-default-200/70 dark:ring-white/[0.07]',
-      )}
-    >
-      <div className="relative min-h-0 flex-1">
-        <ZoomableImage
-          src={url}
-          fallbackSrc={photo.thumbUrl}
-          photoWidth={photo.width}
-          photoHeight={photo.height}
-          zoom={zoom}
-          onZoom={setZoom}
-          padding={14}
-          label={photo.fileName}
-        />
-        <button
-          type="button"
-          onPointerDown={(e) => onBadgePointerDown(index, id, e)}
-          title={t('compare.rotateKeyHint', { key: index + 1 })}
-          className="focus-ring absolute left-3 top-3 flex size-7 cursor-pointer items-center justify-center rounded-lg bg-black/75 text-xs font-bold text-white ring-1 ring-white/20 transition-colors hover:bg-[#dfa24e] hover:text-[#16110b] hover:ring-[#dfa24e]"
-        >
-          {index + 1}
-        </button>
-        <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5">
-          {best && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-black/75 px-2.5 text-[11px] font-medium text-[#f5d7a3] ring-1 ring-[#dfa24e]/35">
-              <Award className="size-3.5" aria-hidden />
-              {t('compare.best')}
-            </span>
-          )}
-          {modified && (
-            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-black/80 px-2.5 text-[11px] font-medium text-white ring-1 ring-white/15">
-              <DecisionDot decision={effectiveDecision} user size={12} />
-              <span>{t(`verdict.${effectiveDecision}`)}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom control bar: filename + defects + explicit AI score + 4-tier selector */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-t border-default-200/60 bg-[#161616] px-3 dark:border-white/[0.06]">
-        <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{photo.fileName}</p>
-
-        {defects.length > 0 && (
-          <div className="flex shrink-0 items-center gap-1 text-rose-300/85">
-            {defects.slice(0, 3).map((r) => (
-              <span key={r} title={t(`reason.${r}`)}>
-                <ReasonIcon reason={r} className="size-3.5" />
-              </span>
-            ))}
-          </div>
-        )}
-
-        {photo.assessment && (
-          <span className="inline-flex shrink-0 items-baseline gap-1 rounded-md bg-white/[0.04] px-2 py-0.5 text-[11px] text-default-400">
-            <span>{t('compare.aiScoreLabel')}</span>
-            <span className="tabular text-[13px] font-semibold text-foreground">{formatNumber(Math.round(photo.assessment.score))}</span>
-          </span>
-        )}
-
-        <div
-          role="radiogroup"
-          aria-label={t('review.tabsLabel')}
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5 ring-1 ring-white/[0.08]"
-        >
-          {COMPARE_ROTATION.map((tier) => {
-            const active = effectiveDecision === tier
-            const Icon = DECISION_ICON[tier]
-            return (
-              <button
-                key={tier}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setDraftDecision(id, tier)}
-                className={cn(
-                  'focus-ring inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors duration-100',
-                  active ? DECISION_ACTIVE_STYLE[tier] : 'text-default-400 hover:bg-white/[0.07] hover:text-foreground',
-                )}
-              >
-                <Icon className="size-3 shrink-0" aria-hidden />
-                <span>{t(`verdict.${tier}`)}</span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    </div>
-  )
-})
 
 /**
  * 2–4 photos side by side with synced click/wheel/keyboard zoom, pan, per-photo 4-tier
@@ -378,7 +216,7 @@ export function CompareView() {
 
       <div className={cn('grid min-h-0 flex-1 gap-2.5 p-3', cols, rows)}>
         {pageIds.map((id, i) => (
-          <Pane key={id} id={id} index={i} best={id === bestId} onBadgePointerDown={handleBadgePointerDown} />
+          <ComparePane key={id} id={id} index={i} best={id === bestId} onBadgePointerDown={handleBadgePointerDown} />
         ))}
       </div>
 
@@ -515,161 +353,4 @@ export function CompareView() {
       </Modal>
     </div>
   )
-}
-
-/**
- * Isolated controller for the 4-way cross radial menu (keyboard `1`–`4` hold or
- * pane badge press-and-hold). Keeping pointer-move state here ensures CompareView's
- * 4 high-res panes and dock thumbnails never re-render while dragging.
- */
-function CompareRadialOverlay({
-  pageIds,
-  startPointerRef,
-}: {
-  pageIds: string[]
-  startPointerRef: MutableRefObject<((index: number, photoId: string, x: number, y: number) => void) | null>
-}) {
-  const [crossSession, setCrossSession] = useState<CrossMenuSession | null>(null)
-  const sessionRef = useRef<(CrossMenuSession & { trigger: 'key' | 'pointer'; digit?: number }) | null>(null)
-  const holdTimerRef = useRef<number | undefined>(undefined)
-  const lastMouseRef = useRef({
-    x: typeof window !== 'undefined' ? window.innerWidth / 2 : 640,
-    y: typeof window !== 'undefined' ? window.innerHeight / 2 : 400,
-  })
-  const pageIdsRef = useRef(pageIds)
-  pageIdsRef.current = pageIds
-
-  const clearCrossSession = useCallback(() => {
-    window.clearTimeout(holdTimerRef.current)
-    sessionRef.current = null
-    setCrossSession(null)
-  }, [])
-
-  const startCrossSession = useCallback(
-    (index: number, photoId: string, originX: number, originY: number, trigger: 'key' | 'pointer', digit?: number) => {
-      window.clearTimeout(holdTimerRef.current)
-      const { centerX, centerY } = clampMenuCenter(originX, originY)
-      const next: CrossMenuSession & { trigger: 'key' | 'pointer'; digit?: number } = {
-        index,
-        photoId,
-        originX,
-        originY,
-        centerX,
-        centerY,
-        dx: 0,
-        dy: 0,
-        visible: false,
-        trigger,
-        digit,
-      }
-      sessionRef.current = next
-      setCrossSession(next)
-      holdTimerRef.current = window.setTimeout(() => {
-        const cur = sessionRef.current
-        if (!cur || cur.photoId !== photoId) return
-        cur.visible = true
-        setCrossSession({ ...cur })
-      }, HOLD_DELAY_MS)
-    },
-    [],
-  )
-
-  const commitCrossSession = useCallback(() => {
-    const cur = sessionRef.current
-    if (!cur) return
-    clearCrossSession()
-    if (cur.visible) {
-      const chosen = resolveCrossDirection(cur.dx, cur.dy)
-      if (chosen) useWorkspaceStore.getState().setDraftDecision(cur.photoId, chosen)
-    } else {
-      pickCompareWinner(cur.index)
-    }
-  }, [clearCrossSession])
-
-  useEffect(() => {
-    startPointerRef.current = (index, photoId, x, y) => {
-      lastMouseRef.current = { x, y }
-      startCrossSession(index, photoId, x, y, 'pointer')
-    }
-    return () => {
-      startPointerRef.current = null
-    }
-  }, [startCrossSession, startPointerRef])
-
-  useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
-      lastMouseRef.current = { x: e.clientX, y: e.clientY }
-      const cur = sessionRef.current
-      if (!cur) return
-      if (!cur.visible) {
-        const dragDist = Math.hypot(e.clientX - cur.originX, e.clientY - cur.originY)
-        if (dragDist >= CROSS_DEADZONE) {
-          window.clearTimeout(holdTimerRef.current)
-          cur.visible = true
-          cur.dx = e.clientX - cur.centerX
-          cur.dy = e.clientY - cur.centerY
-          setCrossSession({ ...cur })
-        }
-        return
-      }
-      cur.dx = e.clientX - cur.centerX
-      cur.dy = e.clientY - cur.centerY
-      setCrossSession({ ...cur })
-    }
-
-    const onPointerUp = () => {
-      if (sessionRef.current?.trigger === 'pointer') {
-        commitCrossSession()
-      }
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-      if (useAppStore.getState().dialog || useWorkspaceStore.getState().compareExitPrompt) return
-      if (isTypingTarget(e.target)) return
-      const digit = digitFromEvent(e)
-      if (digit === null || digit < 1 || digit > 4) return
-      const photoId = pageIdsRef.current[digit - 1]
-      if (!photoId) return
-      e.preventDefault()
-      const { x, y } = lastMouseRef.current
-      startCrossSession(digit - 1, photoId, x, y, 'key', digit)
-    }
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      const cur = sessionRef.current
-      if (!cur || cur.trigger !== 'key') return
-      const digit = digitFromEvent(e)
-      if (digit === cur.digit) {
-        e.preventDefault()
-        commitCrossSession()
-      }
-    }
-
-    const onBlur = () => clearCrossSession()
-
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onBlur)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', onBlur)
-    return () => {
-      window.clearTimeout(holdTimerRef.current)
-      window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('pointerup', onPointerUp)
-      window.removeEventListener('pointercancel', onBlur)
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', onBlur)
-    }
-  }, [clearCrossSession, commitCrossSession, startCrossSession])
-
-  if (!crossSession) return null
-  const currentDecision: FinalDecision =
-    useWorkspaceStore.getState().draftDecisions[crossSession.photoId] ??
-    useReviewStore.getState().photos[crossSession.photoId]?.decision ??
-    'toReview'
-
-  return <RadialMarkMenu session={crossSession} currentDecision={currentDecision} />
 }

@@ -3,7 +3,6 @@ import { memo, type MouseEvent } from 'react'
 import { DecisionDot } from '@/components/ui/Decision'
 import { LabelSwatch, StarsBadge } from '@/components/ui/Marks'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
-import { resolveReviewerNames } from '@/lib/review/decision'
 import type { PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
@@ -13,6 +12,7 @@ import { framePosition, isBest } from '@/lib/review/view'
 import { useAnalysisStore } from '@/store/analysis-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
+import { hasVotes, VoteBadge } from './VoteBadge'
 
 export const CARD_INFO_HEIGHT = 30
 
@@ -57,9 +57,8 @@ export const PhotoCard = memo(function PhotoCard({
   const inDuplicates = useReviewStore((s) => s.filters.tab === 'duplicates')
   const stacked = useReviewStore((s) => s.filters.tab === 'all' && s.filters.stackGroups)
   const walking = useReviewStore((s) => focused && group !== undefined && s.walkGroupId === group.id)
-  const jointMode = useReviewStore((s) => s.jointMode)
-  const project = useReviewStore((s) => s.project)
-  const analyzingThis = useAnalysisStore((s) => s.running && s.projectId === project?.id)
+  const projectId = useReviewStore((s) => s.project?.id)
+  const analyzingThis = useAnalysisStore((s) => s.running && s.projectId === projectId)
   // Only compute burst position when actually rendered (walking, expanded, or duplicates tab).
   const needPosition = walking || expanded || inDuplicates
   const position = useReviewStore((s) => (needPosition ? framePosition(group, shownId, s.filters.sort, s.search.hits, s) : -1))
@@ -70,11 +69,8 @@ export const PhotoCard = memo(function PhotoCard({
   const reasons = photo.assessment?.reasons ?? []
   const retouchability = assessRetouchability(reasons)
   const hasNote = photo.mark.retouchNote.trim().length > 0
-  const hasVotes = photo.mark.voteA !== 'none' || photo.mark.voteB !== 'none'
-  const mutualPick = photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick'
   const groupFaces = photo.faces.length >= 3
   const closedFaceCount = photo.faces.filter((f) => f.eyesClosed === true).length
-  const reviewers = hasVotes || jointMode ? resolveReviewerNames(project, t) : null
   const groupSize = group?.photoIds.length ?? 0
   const closed = stacked && !expanded
   const best = isBest(group, shownId)
@@ -166,30 +162,10 @@ export const PhotoCard = memo(function PhotoCard({
             )}
           </div>
         )}
-        {(hasVotes || groupFaces) && (
+        {(hasVotes(photo.mark) || groupFaces) && (
           <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-end gap-1">
             <div className="flex shrink-0 items-center gap-1">
-              {hasVotes && reviewers && (
-                <div
-                  className={cn(
-                    'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md',
-                    mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/80 text-white',
-                  )}
-                >
-                  {photo.mark.voteA !== 'none' && (
-                    <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-[#f5d7a3]') : 'text-rose-300 line-through')}>
-                      {reviewers.a.slice(0, 2)}
-                      {photo.mark.voteA === 'pick' ? '✓' : '✕'}
-                    </span>
-                  )}
-                  {photo.mark.voteB !== 'none' && (
-                    <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-300 line-through')}>
-                      {reviewers.b.slice(0, 2)}
-                      {photo.mark.voteB === 'pick' ? '✓' : '✕'}
-                    </span>
-                  )}
-                </div>
-              )}
+              <VoteBadge mark={photo.mark} letters={2} className="h-5 text-[10px] shadow-md" />
               {groupFaces && (
                 <button
                   type="button"

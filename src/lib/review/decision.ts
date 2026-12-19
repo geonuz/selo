@@ -1,5 +1,21 @@
-import type { DecisionCounts, FinalDecision, PhotoView, ProjectSummary, UserMark, Verdict } from '@/lib/contract'
+import type { DecisionCounts, FinalDecision, Flag, PhotoView, ProjectSummary, UserMark, Verdict } from '@/lib/contract'
 import type { Translate } from '@/lib/i18n'
+
+/** The user flag that puts a photo in a category. */
+export const DECISION_TO_FLAG: Record<FinalDecision, Exclude<Flag, 'none'>> = {
+  selected: 'pick',
+  alternative: 'alternative',
+  toReview: 'review',
+  rejected: 'reject',
+}
+
+/** The category the AI's verdict stands for. */
+export const VERDICT_TO_DECISION: Record<Verdict, FinalDecision> = {
+  keep: 'selected',
+  alternate: 'alternative',
+  maybe: 'toReview',
+  reject: 'rejected',
+}
 
 /** Mirror of `cull_types::final_decision`: the photographer's flag wins. */
 export function finalDecision(verdict: Verdict | null | undefined, mark: UserMark): FinalDecision {
@@ -7,10 +23,7 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
   if (mark.flag === 'alternative') return 'alternative'
   if (mark.flag === 'review') return 'toReview'
   if (mark.flag === 'reject') return 'rejected'
-  if (verdict === 'keep') return 'selected'
-  if (verdict === 'alternate') return 'alternative'
-  if (verdict === 'reject') return 'rejected'
-  return 'toReview'
+  return verdict ? VERDICT_TO_DECISION[verdict] : 'toReview'
 }
 
 /**
@@ -21,18 +34,10 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
 export function toggledFlagForDecision(
   photo: PhotoView,
   target: FinalDecision,
-): 'none' | 'pick' | 'alternative' | 'review' | 'reject' {
+): Flag {
   const ai = photo.assessment?.verdict
   const active = photo.decision === target
-  if (!active) {
-    return target === 'selected'
-      ? 'pick'
-      : target === 'alternative'
-        ? 'alternative'
-        : target === 'toReview'
-          ? 'review'
-          : 'reject'
-  }
+  if (!active) return DECISION_TO_FLAG[target]
   // Already in `target`: toggle out.
   if (target === 'selected') {
     return ai === 'keep' ? 'alternative' : 'none'

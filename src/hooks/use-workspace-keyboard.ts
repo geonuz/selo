@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
+import type { FinalDecision } from '@/lib/contract'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
+import { DECISION_TO_FLAG } from '@/lib/review/decision'
 import { isTypingTarget, leftToControl, resolveShortcut, type KeyTarget, type ShortcutAction } from '@/lib/review/keyboard'
 import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
@@ -80,12 +82,7 @@ export async function applyCompareDraft(): Promise<void> {
   try {
     const ws = useWorkspaceStore.getState()
     const review = useReviewStore.getState()
-    const buckets: Record<'pick' | 'alternative' | 'review' | 'reject', string[]> = {
-      pick: [],
-      alternative: [],
-      review: [],
-      reject: [],
-    }
+    const buckets: Record<FinalDecision, string[]> = { selected: [], alternative: [], toReview: [], rejected: [] }
     let changedCount = 0
     let firstChangedId: string | undefined
 
@@ -94,8 +91,7 @@ export async function applyCompareDraft(): Promise<void> {
       if (!photo || photo.decision === next) continue
       changedCount += 1
       if (!firstChangedId) firstChangedId = id
-      const flag = next === 'selected' ? 'pick' : next === 'alternative' ? 'alternative' : next === 'toReview' ? 'review' : 'reject'
-      buckets[flag].push(id)
+      buckets[next].push(id)
     }
 
     if (changedCount === 0) {
@@ -103,9 +99,9 @@ export async function applyCompareDraft(): Promise<void> {
       return
     }
 
-    const changes = (Object.entries(buckets) as [('pick' | 'alternative' | 'review' | 'reject'), string[]][])
+    const changes = (Object.entries(buckets) as [FinalDecision, string[]][])
       .filter(([, ids]) => ids.length > 0)
-      .map(([flag, ids]) => ({ ids, patch: { flag } }))
+      .map(([decision, ids]) => ({ ids, patch: { flag: DECISION_TO_FLAG[decision] } }))
 
     await review.markMany(changes, firstChangedId)
     ws.closeOverlay()

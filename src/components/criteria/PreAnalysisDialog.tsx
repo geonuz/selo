@@ -3,17 +3,18 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, ChevronDown, ScanEye, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
+import { QuotaPresets } from '@/components/review/QuotaPresets'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
 import type { CullSettings, ProjectSummary } from '@/lib/contract'
 import { normalizeCriteria, sameCriteria } from '@/lib/criteria'
 import { useT } from '@/lib/i18n'
+import { parseTargetCount } from '@/lib/retouch'
 import { useAppStore } from '@/store/app-store'
 import { CriteriaChips } from './CriteriaChips'
 import { CriteriaList } from './CriteriaList'
 
 const EASE = [0.22, 1, 0.36, 1] as const
-const TARGET_PRESETS = [30, 50, 60, 80, 100] as const
 
 /**
  * Before the first analysis of a shoot: what the AI will check, at a glance.
@@ -58,9 +59,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
     if (starting) return
     setStarting(true)
     try {
-      const parsed = Number.parseInt(targetInput.trim(), 10)
-      const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-      await confirm(criteria, remember && differs, { targetCount })
+      await confirm(criteria, remember && differs, { targetCount: parseTargetCount(targetInput) })
     } finally {
       setStarting(false)
     }
@@ -120,19 +119,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
             >
               {t('selo.goal.noQuota')}
             </button>
-            {TARGET_PRESETS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setTargetInput(String(n))}
-                className={cn(
-                  'rounded-full px-2.5 py-1 text-[11px] font-medium tabular transition-colors',
-                  targetInput === String(n) ? 'bg-[#dfa24e] font-semibold text-[#16110b]' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
-                )}
-              >
-                {n}
-              </button>
-            ))}
+            <QuotaPresets value={targetInput} onPick={setTargetInput} />
           </div>
         </div>
 

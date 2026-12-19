@@ -3,7 +3,7 @@ import { Layers } from 'lucide-react'
 import { memo, useEffect, useRef } from 'react'
 import { DecisionDot } from '@/components/ui/Decision'
 import { StarsBadge } from '@/components/ui/Marks'
-import { resolveReviewerNames } from '@/lib/review/decision'
+import { VoteBadge } from '@/components/review/VoteBadge'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
@@ -15,12 +15,9 @@ const GAP = 6
 
 /** One slot of the strip; a walked stack shows the frame under the cursor. */
 const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: number }) {
-  const t = useT()
   const focused = useReviewStore((s) => s.focusSlot === id)
   const shownId = useReviewStore((s) => (s.focusSlot === id && s.focusId ? s.focusId : id))
   const photo = useReviewStore((s) => s.photos[shownId])
-  const project = useReviewStore((s) => s.project)
-  const jointMode = useReviewStore((s) => s.jointMode)
   const group = useReviewStore((s) => {
     const gid = s.photos[shownId]?.assessment?.groupId
     return gid === null || gid === undefined ? undefined : s.groups[gid]
@@ -30,9 +27,6 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
   const groupSize = group?.photoIds.length ?? 0
   if (!photo) return null
   const pending = photo.status !== 'analyzed'
-  const hasVotes = photo.mark.voteA !== 'none' || photo.mark.voteB !== 'none'
-  const mutualPick = photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick'
-  const reviewers = hasVotes || jointMode ? resolveReviewerNames(project, t) : null
 
   return (
     <button
@@ -54,28 +48,9 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
       <span className="absolute bottom-1 left-1 flex rounded-full bg-black/65 p-[3px]">
         <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={pending} size={12} />
       </span>
-      {hasVotes && reviewers && (
-        <span
-          aria-hidden
-          className={cn(
-            'absolute left-1 top-1 inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[9px] font-semibold shadow-sm',
-            mutualPick ? 'bg-emerald-500/95 text-[#052110]' : 'bg-black/80 text-white',
-          )}
-        >
-          {photo.mark.voteA !== 'none' && (
-            <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-[#f5d7a3]') : 'text-rose-300 line-through')}>
-              {reviewers.a.slice(0, 1)}
-              {photo.mark.voteA === 'pick' ? '✓' : '✕'}
-            </span>
-          )}
-          {photo.mark.voteB !== 'none' && (
-            <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-300 line-through')}>
-              {reviewers.b.slice(0, 1)}
-              {photo.mark.voteB === 'pick' ? '✓' : '✕'}
-            </span>
-          )}
-        </span>
-      )}
+      <span aria-hidden>
+        <VoteBadge mark={photo.mark} letters={1} className="absolute left-1 top-1 h-[18px] text-[9px] shadow-sm" />
+      </span>
       {groupSize > 1 && (
         <span
           aria-hidden

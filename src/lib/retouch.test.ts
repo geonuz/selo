@@ -6,11 +6,17 @@ import {
   computeQuotaStatus,
   formatSelectionList,
   matchesExportScope,
+  parseTargetCount,
   reasonRetouchability,
   stripExtension,
 } from './retouch'
 
 describe('retouch helpers', () => {
+  it('reads a target count', () => {
+    expect(parseTargetCount(' 50 ')).toBe(50)
+    for (const none of ['', '0', '-3', 'abc']) expect(parseTargetCount(none)).toBeNull()
+  })
+
   it('classifies unrecoverable vs retouchable reasons', () => {
     expect(reasonRetouchability('blurry')).toBe('unrecoverable')
     expect(reasonRetouchability('motionBlur')).toBe('unrecoverable')
