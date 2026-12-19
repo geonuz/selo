@@ -366,6 +366,22 @@ describe('review store', () => {
     expect(useReviewStore.getState().photos[a].mark.stage).toBe('final')
     expect(useReviewStore.getState().consensusCounts.promotableMutual).toBe(0)
 
+    // AI-rejected photo mutually picked by both reviewers is still promotable and overrides AI verdict.
+    const aiRejected = Object.values(useReviewStore.getState().photos).find(
+      (p) => p.decision === 'rejected' && p.mark.flag === 'none' && p.id !== a && p.id !== b && p.id !== c,
+    )
+    expect(aiRejected).toBeDefined()
+    useReviewStore.getState().setActiveReviewer('a')
+    await useReviewStore.getState().vote('pick', { ids: [aiRejected!.id], advance: false })
+    useReviewStore.getState().setActiveReviewer('b')
+    await useReviewStore.getState().vote('pick', { ids: [aiRejected!.id], advance: false })
+    expect(useReviewStore.getState().consensusCounts.promotableMutual).toBe(1)
+    expect(await useReviewStore.getState().promoteMutualPicksToFinal()).toBe(1)
+    expect(useReviewStore.getState().photos[aiRejected!.id]).toMatchObject({
+      decision: 'selected',
+      mark: expect.objectContaining({ flag: 'pick', stage: 'final' }),
+    })
+
     // Turning joint mode off clears any active consensus filter so photos are not hidden.
     useReviewStore.getState().setJointMode(false)
     expect(useReviewStore.getState().filters.consensus).toBe('all')

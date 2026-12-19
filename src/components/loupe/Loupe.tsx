@@ -245,6 +245,7 @@ export function Loupe() {
         />
       )}
       <FaceAuditModal
+        key={photo.id}
         isOpen={faceAuditOpen && photo.faces.length > 0}
         onClose={() => setFaceAuditOpen(false)}
         photo={photo}

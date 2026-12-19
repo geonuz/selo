@@ -135,6 +135,7 @@ export function ChapterBar() {
       project.eventType,
       mode,
       (n) => t('selo.chapters.fallback', { n }),
+      t('selo.chapters.untimed'),
       lang,
     )
   }, [project, scenes, photos, mode, t, lang])
@@ -175,18 +176,8 @@ export function ChapterBar() {
             return (
               <div
                 key={ch.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={active}
-                onClick={() => setScene(active ? null : ch.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    setScene(active ? null : ch.id)
-                  }
-                }}
                 className={cn(
-                  'focus-ring inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ring-1 transition-all',
+                  'inline-flex h-7 shrink-0 items-center gap-1 rounded-full pl-2.5 pr-1.5 text-[11px] font-medium ring-1 transition-all',
                   active
                     ? 'bg-[#5840f0]/25 text-white ring-[#8d7df5]/55'
                     : ch.needsAttention
@@ -194,15 +185,22 @@ export function ChapterBar() {
                       : 'bg-white/[0.03] text-default-400 ring-white/[0.06] hover:bg-white/[0.08] hover:text-foreground',
                 )}
               >
-                <span className={cn('size-1.5 shrink-0 rounded-full', dotColor)} aria-hidden />
-                <span className="max-w-[120px] truncate">{ch.label}</span>
-                {time && <span className="hidden text-[10px] opacity-55 sm:inline">{time}</span>}
-                <span className={cn('tabular rounded-full px-1.5 py-px text-[10px] font-semibold', ch.needsAttention ? 'bg-amber-500/20 text-amber-200' : 'bg-black/25')}>
-                  {formatNumber(ch.picked)}/{formatNumber(ch.total)}
-                </span>
-                {ch.needsAttention && (
-                  <AlertTriangle className="size-3 shrink-0 text-amber-400" aria-label={t('selo.chapters.emptyWarning')} />
-                )}
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setScene(active ? null : ch.id)}
+                  className="focus-ring inline-flex h-full items-center gap-1.5 rounded-full"
+                >
+                  <span className={cn('size-1.5 shrink-0 rounded-full', dotColor)} aria-hidden />
+                  <span className="max-w-[120px] truncate">{ch.label}</span>
+                  {time && <span className="hidden text-[10px] opacity-55 sm:inline">{time}</span>}
+                  <span className={cn('tabular rounded-full px-1.5 py-px text-[10px] font-semibold', ch.needsAttention ? 'bg-amber-500/20 text-amber-200' : 'bg-black/25')}>
+                    {formatNumber(ch.picked)}/{formatNumber(ch.total)}
+                  </span>
+                  {ch.needsAttention && (
+                    <AlertTriangle className="size-3 shrink-0 text-amber-400" aria-label={t('selo.chapters.emptyWarning')} />
+                  )}
+                </button>
                 <ChapterRenamePopover chapter={ch} presets={presets} onSave={(label) => renameChapter(ch.id, label)} />
               </div>
             )

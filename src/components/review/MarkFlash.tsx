@@ -152,14 +152,7 @@ export function MarkFlash() {
     return () => window.clearTimeout(timer)
   }, [flash])
 
-  const reviewers = resolveReviewerNames(project, {
-    weddingA: t('selo.joint.defaults.weddingA'),
-    weddingB: t('selo.joint.defaults.weddingB'),
-    doljanchiA: t('selo.joint.defaults.doljanchiA'),
-    doljanchiB: t('selo.joint.defaults.doljanchiB'),
-    generalA: t('selo.joint.defaults.generalA'),
-    generalB: t('selo.joint.defaults.generalB'),
-  })
+  const reviewers = resolveReviewerNames(project, t)
   const body = shown ? content(t, shown.patch, reviewers) : null
 
   return (

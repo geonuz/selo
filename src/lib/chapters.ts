@@ -1,4 +1,5 @@
 import type { EventType, PhotoView, ProjectSummary, Scene } from './contract'
+import type { Translate } from './i18n'
 
 export interface ChapterStat {
   id: number
@@ -27,23 +28,33 @@ export function getChapterPresets(eventType: EventType, lang: string): readonly 
   return ko ? [...WEDDING_PRESETS_KO.slice(0, 3), ...DOLJANCHI_PRESETS_KO.slice(1, 3)] : [...WEDDING_PRESETS_EN.slice(0, 3), ...DOLJANCHI_PRESETS_EN.slice(1, 3)]
 }
 
-/** Resolves a chapter's visible label: custom label > scene.label > preset > fallback. */
+/**
+ * Resolves a chapter's visible label in priority order:
+ * 1. User's custom label (`customLabels[id]`)
+ * 2. Untimed fallback when `startMs === null`
+ * 3. Event-type preset (`wedding` / `doljanchi`) in the active app language
+ * 4. Engine/mock-provided `scene.label` (for `general` shoots)
+ * 5. Numbered fallback (`Chapter N`)
+ */
 export function resolveSceneLabel(
   scene: Scene,
   timedIndex: number,
   customLabels: Readonly<Record<string, string>>,
   eventType: EventType,
   fallback: (n: number) => string,
+  untimedLabel: string,
   lang: string,
 ): { label: string; isCustom: boolean } {
   const custom = customLabels[String(scene.id)]?.trim()
   if (custom) return { label: custom, isCustom: true }
-  if (scene.label?.trim()) return { label: scene.label.trim(), isCustom: false }
-  if (scene.startMs !== null) {
-    const presets = eventType === 'wedding' || eventType === 'doljanchi' ? getChapterPresets(eventType, lang) : []
-    const preset = presets[timedIndex]
+  if (scene.startMs === null) {
+    return { label: scene.label?.trim() || untimedLabel, isCustom: false }
+  }
+  if (eventType === 'wedding' || eventType === 'doljanchi') {
+    const preset = getChapterPresets(eventType, lang)[timedIndex]
     if (preset) return { label: preset, isCustom: false }
   }
+  if (scene.label?.trim()) return { label: scene.label.trim(), isCustom: false }
   return { label: fallback(scene.id), isCustom: false }
 }
 
@@ -58,6 +69,7 @@ export function computeChapterStats(
   eventType: EventType,
   mode: 'final' | 'shortlist' | 'selected',
   fallback: (n: number) => string,
+  untimedLabel: string,
   lang: string,
 ): ChapterStat[] {
   const isPicked = (p: PhotoView | undefined): boolean => {
@@ -69,7 +81,7 @@ export function computeChapterStats(
 
   let timedIndex = 0
   const raw = scenes.map((scene) => {
-    const { label, isCustom } = resolveSceneLabel(scene, timedIndex, customLabels, eventType, fallback, lang)
+    const { label, isCustom } = resolveSceneLabel(scene, timedIndex, customLabels, eventType, fallback, untimedLabel, lang)
     if (scene.startMs !== null) timedIndex += 1
     let picked = 0
     for (const pid of scene.photoIds) {
@@ -97,18 +109,21 @@ export function computeChapterStats(
 /** Resolves reviewer A & B display names using custom names or event-aware localized defaults. */
 export function resolveReviewerNames(
   project: Pick<ProjectSummary, 'eventType' | 'reviewerA' | 'reviewerB'> | null,
-  defaults: {
-    weddingA: string
-    weddingB: string
-    doljanchiA: string
-    doljanchiB: string
-    generalA: string
-    generalB: string
-  },
+  t: Translate,
 ): { a: string; b: string } {
   const ev = project?.eventType ?? 'general'
-  const fallbackA = ev === 'wedding' ? defaults.weddingA : ev === 'doljanchi' ? defaults.doljanchiA : defaults.generalA
-  const fallbackB = ev === 'wedding' ? defaults.weddingB : ev === 'doljanchi' ? defaults.doljanchiB : defaults.generalB
+  const fallbackA =
+    ev === 'wedding'
+      ? t('selo.joint.defaults.weddingA')
+      : ev === 'doljanchi'
+        ? t('selo.joint.defaults.doljanchiA')
+        : t('selo.joint.defaults.generalA')
+  const fallbackB =
+    ev === 'wedding'
+      ? t('selo.joint.defaults.weddingB')
+      : ev === 'doljanchi'
+        ? t('selo.joint.defaults.doljanchiB')
+        : t('selo.joint.defaults.generalB')
   return {
     a: project?.reviewerA?.trim() || fallbackA,
     b: project?.reviewerB?.trim() || fallbackB,

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { sortFacesForAudit } from '@/components/loupe/FaceAuditModal'
 import type { FaceView, Scene } from '@/lib/contract'
+import { translate, type Translate } from '@/lib/i18n'
 import { photo } from '@/test/fixtures'
 import { computeChapterStats, formatChapterTime, getChapterPresets, resolveReviewerNames } from './chapters'
 
+const tKo: Translate = (key, vars) => translate('ko', key, vars)
+
 describe('chapters and balance helpers', () => {
-  it('computes chapter labels, shares, and zero-pick imbalance warnings', () => {
+  it('computes chapter labels, untimed fallback, shares, and zero-pick imbalance warnings', () => {
     const scenes: Scene[] = [
       { id: 1, startMs: Date.UTC(2026, 4, 10, 11, 0), endMs: Date.UTC(2026, 4, 10, 11, 45), photoIds: ['p1', 'p2', 'p3'], label: null },
       { id: 2, startMs: Date.UTC(2026, 4, 10, 12, 30), endMs: Date.UTC(2026, 4, 10, 13, 15), photoIds: ['p4', 'p5'], label: null },
       { id: 3, startMs: Date.UTC(2026, 4, 10, 14, 0), endMs: Date.UTC(2026, 4, 10, 14, 40), photoIds: ['p6'], label: null },
+      { id: 4, startMs: null, endMs: null, photoIds: ['p7'], label: null },
     ]
     const photos = {
       p1: { ...photo('p1'), mark: { ...photo('p1').mark, stage: 'final' as const } },
@@ -18,11 +22,18 @@ describe('chapters and balance helpers', () => {
       p4: photo('p4'),
       p5: photo('p5'),
       p6: { ...photo('p6'), mark: { ...photo('p6').mark, stage: 'final' as const } },
+      p7: photo('p7'),
     }
-    const stats = computeChapterStats(scenes, photos, { '2': '본식 입장' }, 'wedding', 'final', (n) => `챕터 ${n}`, 'ko')
+    const stats = computeChapterStats(scenes, photos, { '2': '본식 입장' }, 'wedding', 'final', (n) => `챕터 ${n}`, '날짜 미상', 'ko')
     expect(stats[0]).toMatchObject({ label: '신부대기실', isCustom: false, picked: 3, total: 3, share: 0.75, needsAttention: false })
     expect(stats[1]).toMatchObject({ label: '본식 입장', isCustom: true, picked: 0, total: 2, share: 0, needsAttention: true })
     expect(stats[2]).toMatchObject({ label: '입장 · 본식', isCustom: false, picked: 1, total: 1, share: 0.25, needsAttention: false })
+    expect(stats[3]).toMatchObject({ label: '날짜 미상', isCustom: false, picked: 0, total: 1, needsAttention: false })
+
+    // Switching event type updates unlabeled chapters immediately, even if scene.label was previously set.
+    const withOldLabel: Scene[] = [{ ...scenes[0], label: '신부대기실' }]
+    const dolStats = computeChapterStats(withOldLabel, photos, {}, 'doljanchi', 'final', (n) => `챕터 ${n}`, '날짜 미상', 'ko')
+    expect(dolStats[0].label).toBe('스냅 · 준비')
   })
 
   it('provides localized event presets and formats EXIF UTC times', () => {
@@ -34,10 +45,9 @@ describe('chapters and balance helpers', () => {
   })
 
   it('resolves reviewer display names with custom overrides', () => {
-    const defaults = { weddingA: '신부', weddingB: '신랑', doljanchiA: '엄마', doljanchiB: '아빠', generalA: '선택자 A', generalB: '선택자 B' }
-    expect(resolveReviewerNames({ eventType: 'wedding', reviewerA: '', reviewerB: '' }, defaults)).toEqual({ a: '신부', b: '신랑' })
-    expect(resolveReviewerNames({ eventType: 'doljanchi', reviewerA: '', reviewerB: '' }, defaults)).toEqual({ a: '엄마', b: '아빠' })
-    expect(resolveReviewerNames({ eventType: 'wedding', reviewerA: '민지', reviewerB: '준호' }, defaults)).toEqual({ a: '민지', b: '준호' })
+    expect(resolveReviewerNames({ eventType: 'wedding', reviewerA: '', reviewerB: '' }, tKo)).toEqual({ a: '신부', b: '신랑' })
+    expect(resolveReviewerNames({ eventType: 'doljanchi', reviewerA: '', reviewerB: '' }, tKo)).toEqual({ a: '엄마', b: '아빠' })
+    expect(resolveReviewerNames({ eventType: 'wedding', reviewerA: '민지', reviewerB: '준호' }, tKo)).toEqual({ a: '민지', b: '준호' })
   })
 })
 

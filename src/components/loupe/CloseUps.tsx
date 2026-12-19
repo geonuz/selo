@@ -19,7 +19,7 @@ export function faceRegion(bbox: NormRect, aspect: number, padding = 1.8): NormR
   }
 }
 
-function cropStyle(src: string, r: NormRect) {
+export function cropStyle(src: string, r: NormRect) {
   const px = r.w >= 1 ? 0 : (r.x / (1 - r.w)) * 100
   const py = r.h >= 1 ? 0 : (r.y / (1 - r.h)) * 100
   return {

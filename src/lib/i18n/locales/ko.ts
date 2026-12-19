@@ -901,7 +901,6 @@ export const ko: Catalogue<typeof fr> = {
     },
     joint: {
       toggle: '2인 공동 셀렉',
-      modeHint: '두 사람이 각자 픽/비토를 남긴 뒤 합의된 사진만 최종 확정하세요',
       reviewersTitle: '공동 셀렉 참여자 이름',
       reviewerA: '참여자 A',
       reviewerB: '참여자 B',
@@ -947,8 +946,6 @@ export const ko: Catalogue<typeof fr> = {
       onlyIssues: '문제 얼굴만 보기',
       showAll: '전체 보기',
       clickToZoom: '얼굴을 클릭하면 크게 보기에서 해당 얼굴로 바로 확대됩니다.',
-      sharp: '선명',
-      soft: '흐림',
     },
   },
 }

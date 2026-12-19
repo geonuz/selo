@@ -3,20 +3,10 @@ import { CircleCheck, Eye, EyeOff, ScanFace } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { IconBox } from '@/components/ui/IconBox'
 import { cn } from '@/lib/cn'
-import type { FaceView, NormRect, PhotoView } from '@/lib/contract'
+import type { FaceView, PhotoView } from '@/lib/contract'
 import { formatNumber, formatPercent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { faceRegion } from './CloseUps'
-
-function cropStyle(src: string, r: NormRect) {
-  const px = r.w >= 1 ? 0 : (r.x / (1 - r.w)) * 100
-  const py = r.h >= 1 ? 0 : (r.y / (1 - r.h)) * 100
-  return {
-    backgroundImage: `url("${src}")`,
-    backgroundSize: `${100 / r.w}% ${100 / r.h}%`,
-    backgroundPosition: `${px}% ${py}%`,
-  }
-}
+import { cropStyle, faceRegion } from './CloseUps'
 
 export interface AuditedFace {
   index: number

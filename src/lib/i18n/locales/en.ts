@@ -917,7 +917,6 @@ export const en: Catalogue<typeof fr> = {
     },
     joint: {
       toggle: 'Joint pick',
-      modeHint: 'Two reviewers vote independently, then promote mutual picks',
       reviewersTitle: 'Reviewer names',
       reviewerA: 'Reviewer A',
       reviewerB: 'Reviewer B',
@@ -963,8 +962,6 @@ export const en: Catalogue<typeof fr> = {
       onlyIssues: 'Issues only',
       showAll: 'Show all',
       clickToZoom: 'Click any face to zoom straight to it in the Loupe.',
-      sharp: 'Sharp',
-      soft: 'Soft',
     },
   },
 }

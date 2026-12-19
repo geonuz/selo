@@ -382,7 +382,31 @@ mod tests {
     #[test]
     fn mark_patch() {
         let mut m = UserMark::default();
-        MarkPatch { rating: Some(9), ..Default::default() }.apply(&mut m);
+        MarkPatch { rating: Some(9), vote_a: Some(Vote::Pick), vote_b: Some(Vote::Veto), ..Default::default() }
+            .apply(&mut m);
         assert_eq!(m.rating, 5);
+        assert_eq!(m.vote_a, Vote::Pick);
+        assert_eq!(m.vote_b, Vote::Veto);
+    }
+
+    #[test]
+    fn project_meta_patch_json_deserializes_scene_labels_and_reviewers() {
+        let raw = r#"{
+            "targetCount": 60,
+            "reserveCount": 5,
+            "eventType": "wedding",
+            "reviewerA": "민지",
+            "reviewerB": "준호",
+            "sceneLabels": { "1": "신부대기실", "2": "" }
+        }"#;
+        let patch: ProjectMetaPatch = serde_json::from_str(raw).unwrap();
+        assert_eq!(patch.target_count, Some(Some(60)));
+        assert_eq!(patch.reserve_count, Some(5));
+        assert_eq!(patch.event_type, Some(EventType::Wedding));
+        assert_eq!(patch.reviewer_a.as_deref(), Some("민지"));
+        assert_eq!(patch.reviewer_b.as_deref(), Some("준호"));
+        let labels = patch.scene_labels.unwrap();
+        assert_eq!(labels.get(&1).map(String::as_str), Some("신부대기실"));
+        assert_eq!(labels.get(&2).map(String::as_str), Some(""));
     }
 }

@@ -915,7 +915,6 @@ export const fr = {
     },
     joint: {
       toggle: 'Tri à deux',
-      modeHint: 'Deux personnes votent séparément, puis valident leurs coups de cœur communs',
       reviewersTitle: 'Noms des participants',
       reviewerA: 'Personne A',
       reviewerB: 'Personne B',
@@ -961,8 +960,6 @@ export const fr = {
       onlyIssues: 'Problèmes uniquement',
       showAll: 'Tout afficher',
       clickToZoom: 'Cliquez sur un visage pour zoomer directement dessus.',
-      sharp: 'Net',
-      soft: 'Flou',
     },
   },
 } as const

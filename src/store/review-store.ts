@@ -429,7 +429,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const s = get()
       if (!s.projectId) return 0
       const ids = Object.values(s.photos)
-        .filter((p) => p.decision !== 'rejected' && p.mark.voteA === 'pick' && p.mark.voteB === 'pick' && p.mark.stage !== 'final')
+        .filter((p) => p.mark.flag !== 'reject' && p.mark.voteA === 'pick' && p.mark.voteB === 'pick' && p.mark.stage !== 'final')
         .map((p) => p.id)
       if (!ids.length) return 0
       await get().markMany([{ ids, patch: { flag: 'pick', stage: 'final' } }])

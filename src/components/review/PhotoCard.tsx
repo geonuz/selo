@@ -71,16 +71,7 @@ export const PhotoCard = memo(function PhotoCard({
   const mutualPick = photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick'
   const groupFaces = photo.faces.length >= 3
   const closedFaceCount = photo.faces.filter((f) => f.eyesClosed === true).length
-  const reviewers = hasVotes || jointMode
-    ? resolveReviewerNames(project, {
-        weddingA: t('selo.joint.defaults.weddingA'),
-        weddingB: t('selo.joint.defaults.weddingB'),
-        doljanchiA: t('selo.joint.defaults.doljanchiA'),
-        doljanchiB: t('selo.joint.defaults.doljanchiB'),
-        generalA: t('selo.joint.defaults.generalA'),
-        generalB: t('selo.joint.defaults.generalB'),
-      })
-    : null
+  const reviewers = hasVotes || jointMode ? resolveReviewerNames(project, t) : null
   const groupSize = group?.photoIds.length ?? 0
   const closed = stacked && !expanded
   const best = isBest(group, shownId)
@@ -164,54 +155,60 @@ export const PhotoCard = memo(function PhotoCard({
             )}
           </div>
         )}
-        {photo.mark.stage !== 'none' && (
-          <span
-            className={cn(
-              'pointer-events-none absolute bottom-2 left-2 inline-flex h-5 items-center gap-1 rounded-full px-2 text-[10px] font-semibold shadow-md',
-              photo.mark.stage === 'final' ? 'bg-[#5840f0] text-white' : 'bg-rose-500/90 text-white',
-            )}
-          >
-            {photo.mark.stage === 'final' ? <BadgeCheck className="size-3" aria-hidden /> : <Heart className="size-3 fill-current" aria-hidden />}
-            {t(photo.mark.stage === 'final' ? 'selo.funnel.stageFinal' : 'selo.funnel.stageShortlist')}
-          </span>
-        )}
-        {(hasVotes || groupFaces) && (
-          <div className="absolute bottom-2 right-2 flex items-center gap-1">
-            {hasVotes && reviewers && (
-              <div
+        {(photo.mark.stage !== 'none' || hasVotes || groupFaces) && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-end justify-between gap-1">
+            {photo.mark.stage !== 'none' ? (
+              <span
                 className={cn(
-                  'pointer-events-none inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
-                  mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
+                  'inline-flex h-5 min-w-0 items-center gap-1 truncate rounded-full px-2 text-[10px] font-semibold shadow-md',
+                  photo.mark.stage === 'final' ? 'bg-[#5840f0] text-white' : 'bg-rose-500/90 text-white',
                 )}
               >
-                {photo.mark.voteA !== 'none' && (
-                  <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
-                    {reviewers.a.slice(0, 2)}
-                    {photo.mark.voteA === 'pick' ? '✓' : '✕'}
-                  </span>
+                {photo.mark.stage === 'final' ? <BadgeCheck className="size-3 shrink-0" aria-hidden /> : <Heart className="size-3 shrink-0 fill-current" aria-hidden />}
+                <span className="truncate">{t(photo.mark.stage === 'final' ? 'selo.funnel.stageFinal' : 'selo.funnel.stageShortlist')}</span>
+              </span>
+            ) : (
+              <span />
+            )}
+            {(hasVotes || groupFaces) && (
+              <div className="flex shrink-0 items-center gap-1">
+                {hasVotes && reviewers && (
+                  <div
+                    className={cn(
+                      'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md backdrop-blur-md',
+                      mutualPick ? 'bg-emerald-500/90 text-[#052110]' : 'bg-black/70 text-white',
+                    )}
+                  >
+                    {photo.mark.voteA !== 'none' && (
+                      <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
+                        {reviewers.a.slice(0, 2)}
+                        {photo.mark.voteA === 'pick' ? '✓' : '✕'}
+                      </span>
+                    )}
+                    {photo.mark.voteB !== 'none' && (
+                      <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
+                        {reviewers.b.slice(0, 2)}
+                        {photo.mark.voteB === 'pick' ? '✓' : '✕'}
+                      </span>
+                    )}
+                  </div>
                 )}
-                {photo.mark.voteB !== 'none' && (
-                  <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
-                    {reviewers.b.slice(0, 2)}
-                    {photo.mark.voteB === 'pick' ? '✓' : '✕'}
-                  </span>
+                {groupFaces && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={onFaceAuditBadge}
+                    title={t('selo.faceAudit.openBtn', { count: photo.faces.length })}
+                    className={cn(
+                      'pointer-events-auto inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md transition-colors',
+                      closedFaceCount > 0 ? 'bg-rose-600/90 text-white hover:bg-rose-500' : 'bg-black/65 text-white/90 hover:bg-black/85',
+                    )}
+                  >
+                    <ScanFace className="size-3" aria-hidden />
+                    <span className="tabular">{t('selo.faceAudit.cardBadge', { count: formatNumber(photo.faces.length) })}</span>
+                  </button>
                 )}
               </div>
-            )}
-            {groupFaces && (
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={onFaceAuditBadge}
-                title={t('selo.faceAudit.openBtn', { count: photo.faces.length })}
-                className={cn(
-                  'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold shadow-md transition-colors',
-                  closedFaceCount > 0 ? 'bg-rose-600/90 text-white hover:bg-rose-500' : 'bg-black/65 text-white/90 hover:bg-black/85',
-                )}
-              >
-                <ScanFace className="size-3" aria-hidden />
-                <span className="tabular">{t('selo.faceAudit.cardBadge', { count: formatNumber(photo.faces.length) })}</span>
-              </button>
             )}
           </div>
         )}

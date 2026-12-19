@@ -71,6 +71,7 @@ export function CompareView() {
   const worldCupQueue = useWorkspaceStore((s) => s.worldCupQueue)
   const worldCupIndex = useWorkspaceStore((s) => s.worldCupIndex)
   const setWorldCup = useWorkspaceStore((s) => s.setWorldCup)
+  const startWorldCup = useWorkspaceStore((s) => s.startWorldCup)
   const zoom = useWorkspaceStore((s) => s.zoom)
   const setZoom = useWorkspaceStore((s) => s.setZoom)
   const close = useWorkspaceStore((s) => s.closeOverlay)
@@ -93,8 +94,9 @@ export function CompareView() {
     if (!burstGroups.length) return
     const queue = burstGroups.map((g) => g.id)
     const currentGid = photos[ids[0]]?.assessment?.groupId
-    const idx = currentGid !== null && currentGid !== undefined ? queue.indexOf(currentGid) : 0
-    setWorldCup(true, queue, idx >= 0 ? idx : 0)
+    const idx = currentGid !== null && currentGid !== undefined ? queue.indexOf(currentGid) : -1
+    if (idx >= 0) setWorldCup(true, queue, idx)
+    else startWorldCup(queue, burstGroups[0].photoIds, 0)
   }
 
   const toggleFaceZoom = () => {

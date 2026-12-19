@@ -31,14 +31,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
   const shortlisted = photo.mark.stage === 'shortlist' || photo.mark.stage === 'final'
   const finalized = photo.mark.stage === 'final'
 
-  const reviewers = resolveReviewerNames(project, {
-    weddingA: t('selo.joint.defaults.weddingA'),
-    weddingB: t('selo.joint.defaults.weddingB'),
-    doljanchiA: t('selo.joint.defaults.doljanchiA'),
-    doljanchiB: t('selo.joint.defaults.doljanchiB'),
-    generalA: t('selo.joint.defaults.generalA'),
-    generalB: t('selo.joint.defaults.generalB'),
-  })
+  const reviewers = resolveReviewerNames(project, t)
   const activeName = activeReviewer === 'a' ? reviewers.a : reviewers.b
   const currentVote = activeReviewer === 'a' ? photo.mark.voteA : photo.mark.voteB
 

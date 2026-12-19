@@ -87,6 +87,15 @@ describe('keyboard shortcuts', () => {
     expect(resolveShortcut(key('ArrowRight'), 'compare')).toEqual({ type: 'page', delta: 1 })
     expect(resolveShortcut(key('p'), 'compare')).toBeNull()
   })
+
+  it('maps joint selection mode keys Y (pick), V (veto), and W (switch reviewer) in grid and loupe', () => {
+    expect(resolveShortcut(key('y'), 'grid')).toEqual({ type: 'vote', vote: 'pick' })
+    expect(resolveShortcut(key('v'), 'loupe')).toEqual({ type: 'vote', vote: 'veto' })
+    expect(resolveShortcut(key('w'), 'grid')).toEqual({ type: 'switchReviewer' })
+    expect(resolveShortcut(key('y'), 'compare')).toBeNull()
+    expect(resolveShortcut(key('v'), 'compare')).toBeNull()
+    expect(resolveShortcut(key('w'), 'compare')).toBeNull()
+  })
 })
 
 /** A fake element sitting inside the given selectors (what `closest` answers). */

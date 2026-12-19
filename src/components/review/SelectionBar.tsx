@@ -64,16 +64,8 @@ export function SelectionBar() {
 
   if (!project) return null
 
-  const reviewerDefaults = {
-    weddingA: t('selo.joint.defaults.weddingA'),
-    weddingB: t('selo.joint.defaults.weddingB'),
-    doljanchiA: t('selo.joint.defaults.doljanchiA'),
-    doljanchiB: t('selo.joint.defaults.doljanchiB'),
-    generalA: t('selo.joint.defaults.generalA'),
-    generalB: t('selo.joint.defaults.generalB'),
-  }
-  const reviewers = resolveReviewerNames(project, reviewerDefaults)
-  const draftReviewers = resolveReviewerNames({ eventType: draftEvent, reviewerA: '', reviewerB: '' }, reviewerDefaults)
+  const reviewers = resolveReviewerNames(project, t)
+  const draftReviewers = resolveReviewerNames({ eventType: draftEvent, reviewerA: '', reviewerB: '' }, t)
 
   // Once the user starts promoting photos to Final, track Final against the quota;
   // before that, track Selected (or Shortlist if shortlisted) so the gauge is immediately useful.
