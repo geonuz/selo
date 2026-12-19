@@ -185,12 +185,13 @@ export function formatFocal(value: number | null, language?: Language): string |
   return value === null ? null : `${formatNumber(value, language, { maximumFractionDigits: 0 })} mm`
 }
 
-/** Middle-ellipsis for long paths: "/Users/camille/…/Mariage Léa & Thomas". */
+/** Middle-ellipsis for long paths: "D:\\Photos\\2026\\…\\Wedding", with the path's own separator. */
 export function shortenPath(path: string, max = 48): string {
   if (path.length <= max) return path
   const parts = path.split(/([\\/])/)
   const last = parts.slice(-1)[0]
   const head = parts.slice(0, 5).join('')
-  const candidate = `${head}…/${last}`
+  const sep = path.includes('\\') ? '\\' : '/'
+  const candidate = `${head}${sep}…${sep}${last}`
   return candidate.length < path.length ? candidate : `…${path.slice(-max)}`
 }

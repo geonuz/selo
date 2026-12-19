@@ -224,8 +224,9 @@ fn full_workflow_without_models() {
     let list = std::fs::read_to_string(report.file_list_path.unwrap()).unwrap();
     assert!(list.contains("IMG_0100"));
 
-    // Reopening the folder keeps marks and imports neither the rejects nor
-    // the copy of the selection.
+    // Reopening the folder keeps marks and imports neither the rejects (as
+    // new photos) nor the copy of the selection.
+    let before = engine.get_project(&project.id).unwrap().photos.len();
     let reopened = engine.open_folder(&shoot, true).unwrap();
     assert_eq!(reopened.id, project.id);
     let data = engine.get_project(&project.id).unwrap();
@@ -233,6 +234,30 @@ fn full_workflow_without_models() {
     assert!(dest.join(cull_engine::cull_decode::EXPORT_MARKER).exists());
     let picked = data.photos.iter().find(|p| p.id == blurred_id).unwrap();
     assert_eq!(picked.mark.rating, 4);
+
+    // The rejects moved away are still listed, with their analysis, and can
+    // be rescued; also when the folder's marker got lost (NAS sync).
+    let moved = |data: &cull_engine::view::ProjectData| {
+        let p = data.photos.iter().find(|p| p.file_name == "IMG_0101.jpg").expect("moved reject listed").clone();
+        assert!(p.assessment.is_some());
+        p.id
+    };
+    assert_eq!(data.photos.len(), before);
+    let id = moved(&data);
+    std::fs::remove_file(rejects.join(cull_engine::cull_decode::EXPORT_MARKER)).unwrap();
+    engine.open_folder(&shoot, true).unwrap();
+    engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
+    let data = engine.get_project(&project.id).unwrap();
+    assert_eq!((data.photos.len(), moved(&data)), (before, id.clone()));
+    let pick = MarkPatch { flag: Some(Flag::Pick), ..Default::default() };
+    let rescued = engine.set_marks(&project.id, std::slice::from_ref(&id), pick).unwrap();
+    assert_eq!(rescued[0].decision, cull_engine::cull_types::FinalDecision::Selected);
+
+    // Deleted from the rejects folder, the photo leaves the list.
+    std::fs::remove_file(rejects.join("IMG_0101.jpg")).unwrap();
+    engine.open_folder(&shoot, true).unwrap();
+    let data = engine.get_project(&project.id).unwrap();
+    assert!(data.photos.iter().all(|p| p.id != id));
 }
 
 #[test]

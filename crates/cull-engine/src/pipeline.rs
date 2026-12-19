@@ -374,8 +374,7 @@ impl AnalysisJob<'_> {
 
         // Fresh scan so new files are picked up.
         self.emit_progress(Stage::Scanning, 0, 0, 0, 0, None, started, None, None);
-        let opts = cull_decode::ScanOptions { recursive: self.project.recursive, ..Default::default() };
-        let assets = cull_decode::scan_folder(&self.project.root_path, &opts)?;
+        let assets = engine.scan_project(&pid, &self.project.root_path, self.project.recursive)?;
         engine.store.lock().sync_photos(&pid, &assets)?;
         {
             let mut st = state.lock();

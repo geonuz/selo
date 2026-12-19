@@ -47,7 +47,7 @@ use crate::store::{AnalysisRow, CachedSummary, ProjectRow, Store};
 use crate::view::*;
 use cull_types::{final_decision, Assessment, CullSettings, ExifInfo, FileKind, PhotoAsset, Scene, SimilarGroup, UserMark};
 use parking_lot::{Condvar, Mutex, RwLock};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -186,6 +186,29 @@ pub fn now_ms() -> i64 {
 
 fn sha1_hex(s: &str) -> String {
     sha1_smol::Sha1::from(s).digest().to_string()
+}
+
+/// Known photos the scan no longer sees because the export moved them, and
+/// whose file is still where it was moved to.
+fn moved_photos(root: &Path, recursive: bool, scanned: &[PhotoAsset], known: Vec<PhotoAsset>) -> Vec<PhotoAsset> {
+    let seen: HashSet<&str> = scanned.iter().map(|a| a.id.as_str()).collect();
+    // One listing per folder: much faster on a NAS than one query per photo.
+    let mut listings: HashMap<PathBuf, HashSet<std::ffi::OsString>> = HashMap::new();
+    known
+        .into_iter()
+        .filter(|a| {
+            let path = &a.primary.path;
+            let original = root.join(a.rel_path.split('/').collect::<PathBuf>());
+            if seen.contains(a.id.as_str()) || *path == original || (!recursive && a.rel_path.contains('/')) {
+                return false;
+            }
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return false };
+            let names = listings.entry(dir.to_path_buf()).or_insert_with(|| {
+                std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name()).collect()
+            });
+            names.contains(name)
+        })
+        .collect()
 }
 
 /// "NIKON CORPORATION" + "NIKON D750" → "NIKON D750"; "Canon" + "Canon EOS R5"
@@ -575,8 +598,7 @@ impl Engine {
         if self.is_running(&id) {
             return Err(EngineError::AlreadyRunning);
         }
-        let opts = cull_decode::ScanOptions { recursive, ..Default::default() };
-        let assets = cull_decode::scan_folder(&root, &opts)?;
+        let assets = self.scan_project(&id, &root, recursive)?;
         if assets.is_empty() {
             return Err(EngineError::NoPhotos);
         }
@@ -619,6 +641,24 @@ impl Engine {
             self.store.lock().upsert_project(&row)?;
         }
         self.summary(&row)
+    }
+
+    /// Scan a project folder, with the rejects the export moved away: they sit
+    /// in folders the scan skips, and stay in the project so that they can
+    /// still be rescued.
+    pub(crate) fn scan_project(&self, project_id: &str, root: &Path, recursive: bool) -> Result<Vec<PhotoAsset>> {
+        let opts = cull_decode::ScanOptions { recursive, ..Default::default() };
+        let mut assets = cull_decode::scan_folder(root, &opts)?;
+        let known = self.store.lock().known_photos(project_id)?;
+        let moved = moved_photos(root, recursive, &assets, known);
+        if !moved.is_empty() {
+            // Scanned where it was moved to (folder marker lost), a photo
+            // would come back as a new one, without its marks.
+            let paths: HashSet<&Path> = moved.iter().map(|a| a.primary.path.as_path()).collect();
+            assets.retain(|a| !paths.contains(a.primary.path.as_path()));
+            assets.extend(moved);
+        }
+        Ok(assets)
     }
 
     pub fn remove_project(&self, project_id: &str) -> Result<()> {

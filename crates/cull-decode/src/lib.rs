@@ -27,6 +27,8 @@ mod scan;
 mod source;
 mod tiff;
 
+pub use scan::natural_cmp;
+
 use crate::exif::MetaBuilder;
 use fault::{guard, FResult, Fault};
 use raw::{Container, PreviewFormat, RawProbe};
@@ -70,7 +72,7 @@ impl Default for ScanOptions {
         ScanOptions {
             recursive: true,
             pair_raw_jpeg: true,
-            skip_dir_prefixes: vec!["_pelli".into(), ".".into(), "@eadir".into()],
+            skip_dir_prefixes: vec!["_selo".into(), "_pelli".into(), ".".into(), "@eadir".into()],
         }
     }
 }

@@ -308,7 +308,7 @@ fn export_folder(dir: &Path) -> Result<()> {
         file.attributes(FILE_ATTRIBUTE_HIDDEN);
     }
     let text = "Folder filled by selo: its analyses never import these photos again.\n\
-                Delete this file to analyse them.\n";
+                To analyse them, open this folder itself in selo.\n";
     file.open(&marker)
         .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
         .map_err(|e| EngineError::io(&marker, e))

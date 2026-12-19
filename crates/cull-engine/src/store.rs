@@ -544,7 +544,21 @@ impl Store {
 
     /// Present photos of a project, in scan order (natural `rel_path` order).
     pub fn photos(&self, project_id: &str) -> Result<Vec<PhotoAsset>, EngineError> {
-        let mut st = self.conn.prepare("SELECT asset_json FROM photo WHERE project_id = ?1 AND present = 1")?;
+        let mut out = self.read_assets(
+            project_id,
+            "SELECT asset_json FROM photo WHERE project_id = ?1 AND present = 1",
+        )?;
+        out.sort_by(|a, b| cull_decode::natural_cmp(&a.rel_path, &b.rel_path));
+        Ok(out)
+    }
+
+    /// Every photo the project has held, those now absent included (no order).
+    pub fn known_photos(&self, project_id: &str) -> Result<Vec<PhotoAsset>, EngineError> {
+        self.read_assets(project_id, "SELECT asset_json FROM photo WHERE project_id = ?1")
+    }
+
+    fn read_assets(&self, project_id: &str, sql: &str) -> Result<Vec<PhotoAsset>, EngineError> {
+        let mut st = self.conn.prepare(sql)?;
         let rows = st.query_map(params![project_id], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for json in rows {
@@ -554,16 +568,7 @@ impl Store {
                 Err(e) => log::warn!("skipping corrupted photo asset JSON in {project_id}: {e}"),
             }
         }
-        out.sort_by(|a, b| natural_cmp(&a.rel_path, &b.rel_path));
         Ok(out)
-    }
-
-    pub fn update_asset(&self, project_id: &str, asset: &PhotoAsset) -> Result<(), EngineError> {
-        self.conn.execute(
-            "UPDATE photo SET asset_json = ?3 WHERE project_id = ?1 AND id = ?2",
-            params![project_id, asset.id, serde_json::to_string(asset)?],
-        )?;
-        Ok(())
     }
 
     pub fn update_assets_batch(&mut self, project_id: &str, assets: &[PhotoAsset]) -> Result<(), EngineError> {
@@ -800,45 +805,6 @@ pub fn camera_mark(rating: Option<i8>) -> Option<UserMark> {
     }
 }
 
-/// Natural order: `IMG_2` < `IMG_10`, case-insensitive.
-pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let (mut ai, mut bi) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut na = String::new();
-                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) {
-                    na.push(c);
-                    ai.next();
-                }
-                let mut nb = String::new();
-                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) {
-                    nb.push(c);
-                    bi.next();
-                }
-                let ta = na.trim_start_matches('0');
-                let tb = nb.trim_start_matches('0');
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(x), Some(y)) => {
-                let ord = x.to_lowercase().cmp(y.to_lowercase());
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-                ai.next();
-                bi.next();
-            }
-        }
-    }
-}
-
 /// Size/mtime of a file to detect changes since the last analysis.
 pub fn file_fingerprint(f: &SourceFile) -> (u64, i64) {
     (f.size, f.modified_ms)
@@ -867,13 +833,6 @@ mod tests {
         assert_eq!(camera_mark(Some(0)), None);
         assert_eq!(camera_mark(Some(9)), None);
         assert_eq!(camera_mark(None), None);
-    }
-
-    #[test]
-    fn natural_order() {
-        let mut v = vec!["IMG_10.jpg", "img_2.jpg", "IMG_1.jpg"];
-        v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, vec!["IMG_1.jpg", "img_2.jpg", "IMG_10.jpg"]);
     }
 
     #[test]

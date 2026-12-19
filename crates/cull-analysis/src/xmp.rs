@@ -325,6 +325,8 @@ fn escape(v: &str, attr: bool) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' if attr => out.push_str("&quot;"),
+            // An existing attribute may be quoted with apostrophes.
+            '\'' if attr => out.push_str("&apos;"),
             c => out.push(c),
         }
     }
@@ -899,4 +901,13 @@ pub(crate) fn read_props(input: &[u8]) -> std::result::Result<Vec<(String, Strin
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn attributes_escape_both_quotes() {
+        assert_eq!(super::escape("l'\"a\" & b", true), "l&apos;&quot;a&quot; &amp; b");
+        assert_eq!(super::escape("l'\"a\"", false), "l'\"a\"");
+    }
 }

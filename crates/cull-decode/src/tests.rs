@@ -619,6 +619,7 @@ fn scan_pairs_sidecars_and_skips() {
     f("notes.txt");
     f(".hidden/IMG_6.jpg");
     f("_pelli_export/IMG_7.jpg");
+    f("_selo_rejected/IMG_12.jpg");
     f("@eaDir/IMG_8.jpg");
     f("Day 2/IMG_9.ARW");
     f("Day 2/sub/IMG_11.jpg");

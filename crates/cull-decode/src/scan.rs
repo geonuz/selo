@@ -246,7 +246,7 @@ fn is_hidden_entry(_entry: &fs::DirEntry) -> bool {
 
 /// Natural ordering of `/`-separated paths: folder by folder, digit runs
 /// compared as numbers (IMG_2 < IMG_10), letters case-insensitively.
-pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let mut ai = a.split('/');
     let mut bi = b.split('/');
     loop {
@@ -313,6 +313,8 @@ mod tests {
             vec!["a/IMG_3.jpg", "a/IMG_20.jpg", "B/x.jpg", "IMG_1.CR3", "img_2.cr3", "IMG_002.JPG", "IMG_10.CR3"]
         );
         assert_eq!(natural_cmp("x", "x"), Ordering::Equal);
+        // Folder by folder: "a" comes before "a-1", whatever "/" and "-" weigh.
+        assert_eq!(natural_cmp("a/IMG_9.jpg", "a-1/IMG_1.jpg"), Ordering::Less);
         assert_eq!(natural_cmp("DSC_0099", "DSC_0100"), Ordering::Less);
     }
 
