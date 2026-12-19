@@ -142,11 +142,13 @@ impl MaximumText {
 }
 
 /// The loaded Maximum pack (see the module docs). `Send + Sync`.
+/// Core models (`dino`, `clip`, `text_path`) are always loaded; optional
+/// secondary models (`rfdetr`, `retina`) are loaded when present on disk.
 pub struct MaximumModels {
     dino: SessionPool,
     clip: ClipVision,
-    rfdetr: SessionPool,
-    retina: SessionPool,
+    rfdetr: Option<SessionPool>,
+    retina: Option<SessionPool>,
     /// The text tower's file, loaded only by [`MaximumModels::check`].
     text_path: PathBuf,
     text_threads: usize,
@@ -169,6 +171,9 @@ pub struct PackFile {
     pub url: Option<String>,
     pub sha256: String,
     pub size: u64,
+    /// Optional auxiliary models (e.g. RF-DETR, RetinaFace) that degrade
+    /// gracefully when not yet mirrored on a release server.
+    pub optional: bool,
 }
 
 /// The files of the Maximum pack (from the compiled-in manifest).
@@ -182,6 +187,7 @@ pub fn maximum_pack_files() -> Vec<PackFile> {
                     url: e.url.clone(),
                     sha256: e.sha256.clone(),
                     size: e.size,
+                    optional: matches!(e.id.as_str(), RFDETR | RETINA),
                 })
                 .collect()
         })
@@ -229,6 +235,10 @@ fn verified(dir: &Path, id: &str) -> Result<(&'static str, PathBuf)> {
     }
 }
 
+fn optional_verified(dir: &Path, id: &str) -> Result<Option<(&'static str, PathBuf)>> {
+    Ok(manifest::verify_file(dir, id)?.map(|(e, path)| (e.tag.as_str(), path)))
+}
+
 impl MaximumModels {
     /// Load the pack from `dir` (file names and SHA-256 from the manifest,
     /// verified in a streaming pass and cached like the other models). Every
@@ -265,28 +275,37 @@ impl MaximumModels {
         // RF-DETR on the GPU only when the accelerator is asked for
         // explicitly (benchmarks): CoreML takes 1 014 of its 1 020 nodes but
         // compiles for 25-45 s, and its fp16 path is wrong on the Neural
-        // Engine: GPU and CPU only.
-        let (tag, path) = verified(dir, RFDETR)?;
-        let accels: Vec<Provider> = match opts.acceleration {
-            Acceleration::Accelerator => compiled_accelerators(),
-            _ => Vec::new(),
+        // Engine: GPU and CPU only. Optional when not yet mirrored.
+        let rfdetr = if let Some((tag, path)) = optional_verified(dir, RFDETR)? {
+            let accels: Vec<Provider> = match opts.acceleration {
+                Acceleration::Accelerator => compiled_accelerators(),
+                _ => Vec::new(),
+            };
+            let o = ModelOpts {
+                candidates: &accels,
+                cache_dir: opts.accelerator_cache_dir.as_deref(),
+                coreml_units: CoreMlUnits::CpuAndGpu,
+                ..ModelOpts::cpu(heavy_threads.min(2))
+            };
+            let (first, spec) =
+                build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
+            // RF-DETR and RetinaFace only run on part of the photos: 2 sessions.
+            tags.push(tag.to_string());
+            Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
+        } else {
+            log::info!("cull-ml: optional maximum model {RFDETR} not installed; continuing with DINOv2 + CLIP ViT-L/14");
+            None
         };
-        let o = ModelOpts {
-            candidates: &accels,
-            cache_dir: opts.accelerator_cache_dir.as_deref(),
-            coreml_units: CoreMlUnits::CpuAndGpu,
-            ..ModelOpts::cpu(heavy_threads.min(2))
-        };
-        let (first, spec) = build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
-        // RF-DETR and RetinaFace only run on part of the photos: 2 sessions.
-        let rfdetr = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
-        tags.push(tag.to_string());
 
-        let (tag, path) = verified(dir, RETINA)?;
-        let (first, spec) = build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
-            .map_err(|e| e.in_pack(RETINA))?;
-        let retina = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
-        tags.push(tag.to_string());
+        let retina = if let Some((tag, path)) = optional_verified(dir, RETINA)? {
+            let (first, spec) = build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
+                .map_err(|e| e.in_pack(RETINA))?;
+            tags.push(tag.to_string());
+            Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
+        } else {
+            log::info!("cull-ml: optional maximum model {RETINA} not installed; using YuNet for group faces");
+            None
+        };
 
         Ok(MaximumModels {
             dino,
@@ -324,9 +343,25 @@ impl MaximumModels {
         std::thread::scope(|s| {
             s.spawn(|| self.dino.warm(workers));
             s.spawn(|| self.clip.pool.warm(workers));
-            s.spawn(|| self.rfdetr.warm(2));
-            s.spawn(|| self.retina.warm(2));
+            if let Some(rfdetr) = &self.rfdetr {
+                s.spawn(move || rfdetr.warm(2));
+            }
+            if let Some(retina) = &self.retina {
+                s.spawn(move || retina.warm(2));
+            }
         });
+    }
+
+    fn active_roles(&self) -> Vec<Role> {
+        let mut roles = vec![Role::Dino, Role::ClipVision];
+        if self.rfdetr.is_some() {
+            roles.push(Role::Rfdetr);
+        }
+        if self.retina.is_some() {
+            roles.push(Role::Retina);
+        }
+        roles.push(Role::ClipText);
+        roles
     }
 
     /// Run every model once on synthetic inputs and compare their outputs
@@ -339,10 +374,11 @@ impl MaximumModels {
     pub fn check(&self, progress: &dyn Fn(f32)) -> Result<()> {
         guard("MaximumModels::check", || {
             let refs = check_references()?;
-            for (k, role) in Role::ALL.iter().enumerate() {
+            let roles = self.active_roles();
+            for (k, role) in roles.iter().enumerate() {
                 let got = self.check_output(*role).map_err(|e| e.in_pack(role.id()))?;
                 expect_close(*role, &got, &refs)?;
-                progress((k + 1) as f32 / Role::ALL.len() as f32);
+                progress((k + 1) as f32 / roles.len() as f32);
             }
             Ok(())
         })
@@ -351,7 +387,7 @@ impl MaximumModels {
     /// What [`MaximumModels::check`] compares, model id → sampled outputs.
     pub fn check_outputs(&self) -> Result<Vec<(&'static str, Vec<f32>)>> {
         guard("MaximumModels::check_outputs", || {
-            Role::ALL.iter().map(|r| Ok((r.id(), self.check_output(*r)?))).collect()
+            self.active_roles().into_iter().map(|r| Ok((r.id(), self.check_output(r)?))).collect()
         })
     }
 
@@ -359,8 +395,16 @@ impl MaximumModels {
         match role {
             Role::Dino => self.dino.with(|s| role.output(s)),
             Role::ClipVision => self.clip.pool.with(|s| role.output(s)),
-            Role::Rfdetr => self.rfdetr.with(|s| role.output(s)),
-            Role::Retina => self.retina.with(|s| role.output(s)),
+            Role::Rfdetr => self
+                .rfdetr
+                .as_ref()
+                .ok_or_else(|| MlError::MissingModel(RFDETR.into()))?
+                .with(|s| role.output(s)),
+            Role::Retina => self
+                .retina
+                .as_ref()
+                .ok_or_else(|| MlError::MissingModel(RETINA.into()))?
+                .with(|s| role.output(s)),
             Role::ClipText => {
                 let text = MaximumText::from_file(self.text_path.clone(), self.text_threads)?;
                 text_output(&text)
@@ -389,9 +433,10 @@ impl MaximumModels {
     /// The subject region: the largest person or animal instance covering at
     /// least `SUBJECT_MIN_AREA` of the frame.
     pub(crate) fn subject(&self, img: RgbView<'_>) -> Result<Option<SubjectObservation>> {
+        let Some(rfdetr) = &self.rfdetr else { return Ok(None) };
         let small = resize(img, RFDETR_SIZE as u32, RFDETR_SIZE as u32, ResizeAlg::Convolution(FilterType::Bilinear))?;
         let input = normalized_chw(small.view(), IMAGENET_MEAN, IMAGENET_STD);
-        self.rfdetr.with(|s| {
+        rfdetr.with(|s| {
             let t = TensorRef::from_array_view(([1usize, 3, RFDETR_SIZE, RFDETR_SIZE], &input[..]))
                 .map_err(|e| MlError::Runtime(format!("rfdetr input: {e}")))?;
             let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("rfdetr: {e}")))?;
@@ -405,6 +450,9 @@ impl MaximumModels {
     /// in `full` pixel coordinates, when the photo is a group (see the
     /// module docs). `None` when it did not run.
     pub(crate) fn more_faces(&self, full: RgbView<'_>, work: RgbView<'_>, yunet: &[Face]) -> Result<Option<Vec<Face>>> {
+        if self.retina.is_none() {
+            return Ok(None);
+        }
         let long = full.w.max(full.h) as f32;
         let wanted = yunet.len() >= RETINA_GROUP_FACES || yunet.iter().any(|f| f.w.max(f.h) < RETINA_SMALL_FACE * long);
         if !wanted {
@@ -422,6 +470,7 @@ impl MaximumModels {
 
     /// RetinaFace on `img` (its long side ≤ `RETINA_LONG`), in `img` pixels.
     fn retina_detect(&self, img: RgbView<'_>) -> Result<Vec<Face>> {
+        let Some(retina) = &self.retina else { return Ok(Vec::new()) };
         let (w, h) = (img.w as usize, img.h as usize);
         if w.max(h) > RETINA_LONG as usize || w == 0 || h == 0 {
             return Ok(Vec::new());
@@ -439,7 +488,7 @@ impl MaximumModels {
         }
         let priors = retina_priors(ph, pw);
         let n = priors.len();
-        self.retina.with(|s| {
+        retina.with(|s| {
             let t = TensorRef::from_array_view(([1usize, 3, ph, pw], &input[..]))
                 .map_err(|e| MlError::Runtime(format!("retinaface input: {e}")))?;
             let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("retinaface: {e}")))?;

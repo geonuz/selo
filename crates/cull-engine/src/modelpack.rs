@@ -228,11 +228,24 @@ impl PackManager {
     }
 
     fn complete(&self) -> bool {
-        self.files.iter().all(|f| stamp(&self.dir.join(&f.file)).is_some_and(|s| s.size == f.size))
+        self.files
+            .iter()
+            .filter(|f| !f.optional)
+            .all(|f| stamp(&self.dir.join(&f.file)).is_some_and(|s| s.size == f.size))
     }
 
     fn stamps(&self) -> Option<std::collections::BTreeMap<String, Stamp>> {
-        self.files.iter().map(|f| Some((f.file.clone(), stamp(&self.dir.join(&f.file))?))).collect()
+        let mut out = std::collections::BTreeMap::new();
+        for f in &self.files {
+            match stamp(&self.dir.join(&f.file)) {
+                Some(s) if s.size == f.size => {
+                    out.insert(f.file.clone(), s);
+                }
+                _ if f.optional => continue,
+                _ => return None,
+            }
+        }
+        Some(out)
     }
 
     fn is_ready(&self) -> bool {
@@ -622,7 +635,7 @@ impl Engine {
         // A Pelli that predates the x64 files answers the arm64 list: say so
         // now rather than after downloading the other files.
         let unoffered = p.files.iter().find(|f| {
-            stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !source.urls.contains_key(&f.file)
+            !f.optional && stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !source.urls.contains_key(&f.file)
         });
         if let Some(f) = unoffered {
             let message = format!("Pelli offers no {} for this processor ({})", f.file, cull_ml::arch());
@@ -696,6 +709,10 @@ impl Engine {
                     return Err(Stop::Cancelled);
                 }
                 let Some(url) = source.urls.get(&f.file).cloned() else {
+                    if f.optional {
+                        log::info!("Maximum pack: optional model {} has no URL; skipping", f.file);
+                        break;
+                    }
                     return Err(failed("unsupported", format!("{}: no URL from Pelli", f.file)).of(f));
                 };
                 match self.fetch(&agent, f, &url, &progress) {
@@ -704,11 +721,24 @@ impl Engine {
                     // The URL expired: new ones, then resume from the part.
                     Err(Stop::Failed { code: "expired", message, .. }) => {
                         if refreshes == MAX_REFRESHES {
+                            if f.optional {
+                                log::info!("Maximum pack: optional model {} unavailable ({message}); skipping", f.file);
+                                let _ = std::fs::remove_file(part_path(&p.dir, f));
+                                break;
+                            }
                             return Err(failed("notFound", message).of(f));
                         }
                         refreshes += 1;
                         log::info!("Maximum pack: {message}: asking Pelli for new URLs");
                         source.refresh().map_err(|e| source_stop(e).of(f))?;
+                    }
+                    Err(Stop::Failed { code: "notFound", message, .. }) if f.optional => {
+                        log::info!(
+                            "Maximum pack: optional model {} not hosted yet ({message}); continuing with core Maximum models",
+                            f.file
+                        );
+                        let _ = std::fs::remove_file(part_path(&p.dir, f));
+                        break;
                     }
                     Err(e @ Stop::Failed { code: "diskFull" | "notFound", .. }) => return Err(e.of(f)),
                     Err(e) => {
@@ -1103,6 +1133,7 @@ mod tests {
             url: Some(format!("https://models.example/{name}")),
             sha256: crate::sha256_hex_for_tests(data),
             size: data.len() as u64,
+            optional: false,
         }
     }
 
@@ -1478,5 +1509,25 @@ mod tests {
             drop(crate::Running(jobs, "p"));
             assert!(!engine.busy());
         }
+    }
+
+    #[test]
+    fn optional_missing_model_404_is_skipped() {
+        let core = data(32_000, 11);
+        let aux = data(16_000, 22);
+        let server = serve(vec![("core.onnx", core.clone())], None, None, Duration::ZERO);
+        let mut opt = pack_file("aux.onnx", &aux);
+        opt.optional = true;
+        let (_tmp, engine) = engine_with(vec![pack_file("core.onnx", &core), opt]);
+        std::fs::create_dir_all(&engine.pack.dir).unwrap();
+        engine
+            .download_files(&mut fixed(&server, "", &["core.onnx", "aux.onnx"]))
+            .expect("optional 404 should not fail core Maximum pack download");
+        assert!(engine.pack.complete());
+        assert_eq!(std::fs::read(engine.pack.dir.join("core.onnx")).unwrap(), core);
+        assert!(!engine.pack.dir.join("aux.onnx").exists());
+        let stamps = engine.pack.stamps().expect("stamps should succeed without optional file");
+        assert!(stamps.contains_key("core.onnx"));
+        assert!(!stamps.contains_key("aux.onnx"));
     }
 }
