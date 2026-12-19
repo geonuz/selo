@@ -1,49 +1,30 @@
-name: Suggest an improvement
-description: An idea to make Pelli Instant better.
+name: 제안 · Suggest an improvement
+description: selo를 더 좋게 만들 아이디어
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Pelli Instant aims to stay quick and trustworthy, so the most useful suggestions start from a problem rather than a solution. Before asking for a new setting, ask whether a better default would do.
-        Please search the [existing issues](https://github.com/Synapsr/Pelli-Instant/issues) first.
+        해결책보다 **겪고 있는 불편**에서 시작하면 가장 도움이 됩니다. 새 설정보다 더 나은 기본값이 답일 때가 많습니다.
+        먼저 [기존 이슈](https://github.com/geonuz/selo/issues)를 검색해 주세요. English is fine too.
 
   - type: textarea
     id: problem
     attributes:
-      label: What are you trying to do?
-      description: The kind of shoot, the situation, and what gets in your way today.
-      placeholder: When I cull a concert, Pelli Instant …
+      label: 무엇을 하려고 하나요?
+      description: 어떤 행사인지, 지금 무엇이 막히는지
+      placeholder: 돌잔치 사진 1,200장에서 60장을 고르는데…
     validations:
       required: true
 
   - type: textarea
     id: idea
     attributes:
-      label: What would help?
-      description: How you imagine Pelli Instant handling it. Rough is fine.
+      label: 어떻게 되면 좋을까요?
     validations:
       required: true
 
   - type: textarea
     id: alternatives
     attributes:
-      label: Workarounds or alternatives
-      description: What you do today, or how other tools (Lightroom, Photo Mechanic, other culling apps) handle it.
-
-  - type: dropdown
-    id: os
-    attributes:
-      label: Operating system
-      multiple: true
-      options:
-        - macOS
-        - Windows
-        - Both
-
-  - type: checkboxes
-    id: contribute
-    attributes:
-      label: Contributing
-      options:
-        - label: I'd like to work on this myself (see [docs/contributing.md](https://github.com/Synapsr/Pelli-Instant/blob/main/docs/contributing.md)).
+      label: 지금은 어떻게 하고 있나요?

@@ -4,18 +4,16 @@
 
 ## How it was tested
 
-<!-- Platforms you tried it on (macOS Apple Silicon, Windows), the kind of shoot and cameras, and what you checked by hand. If it changes decisions, what `cargo run --release -p cull-analysis --example calibrate` showed before and after. -->
+<!-- What you checked by hand, with which cameras and kind of event. If verdicts change, the output of the `calibrate` example before and after. -->
 
 ## Screenshots
 
-<!-- For interface changes: before and after, dark and light if it matters. Delete this section otherwise. -->
+<!-- For interface changes: before and after. Delete this section otherwise. -->
 
 ## Checklist
 
-- [ ] The title follows [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`).
-- [ ] `pnpm typecheck && pnpm test && pnpm build` pass.
-- [ ] `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` pass.
-- [ ] New interface strings are in all 5 files of `src/lib/i18n/locales` (`fr.ts` is the reference).
-- [ ] No new setting where a better default would do.
-- [ ] No photo, model file or secret added to the repository.
-- [ ] Docs updated if behaviour changed (`README.md`, `README.fr.md`, `docs/`, the crate READMEs).
+- [ ] The [checks](https://github.com/geonuz/selo/blob/main/CONTRIBUTING.md#check-your-change) pass.
+- [ ] New messages are in both `ko.ts` and `en.ts`.
+- [ ] New comments state only what the code cannot.
+- [ ] The docs match the new behaviour.
+- [ ] No photo, model file or secret is added.

@@ -1,21 +1,21 @@
 # cull-analysis
 
-How Pelli Instant judges a photo: focus, motion blur, exposure, duplicates,
-and the Keep / Maybe / Reject decision. Everything here is classic image
+How selo judges a photo: focus, motion blur, exposure, similar shots, and the
+Keep / Alternate / Maybe / Reject proposal. Everything here is classic image
 analysis (no neural network): fast, deterministic and explainable. The face,
-eye and aesthetic models live in `cull-ml`. This crate only uses what they
+eye and aesthetic models live in `cull-ml`; this crate only uses what they
 measured.
 
-The first part is written for photographers (it is the source of the in-app
-help). The second part lists the exact rules and constants for developers.
+The first part is for anyone who wants to know why a photo was set aside. The
+second lists the exact rules for developers.
 
 ---
 
-## For photographers
+## What is judged, and how
 
 ### Focus: "is it sharp?"
 
-Pelli Instant looks at the **edges** in your photo (the border of an eyelid, a
+selo looks at the **edges** in your photo (the border of an eyelid, a
 strand of hair, the edge of a glass) and measures **how wide they are**. A
 sharp edge goes from dark to light within a pixel or two. A blurred edge
 spreads over many pixels. This is measured on a 1024-pixel version of every
@@ -54,7 +54,7 @@ of neon signs is not mistaken for a sharp one.
 ### Motion blur: "did the camera move?"
 
 Camera shake and moving subjects smear edges in **one direction**: edges
-across the movement get wide, edges along it stay sharp. Pelli Instant compares
+across the movement get wide, edges along it stay sharp. selo compares
 the edges of each direction with the perpendicular direction, across the
 whole frame and tile by tile. The direction must be consistent across the
 picture. If some parts of the photo are sharp in every direction, the camera
@@ -63,7 +63,7 @@ fur, fabric, wood) and is ignored.
 
 ### Exposure: "how many stops off?"
 
-Pelli Instant estimates **how many stops a photo is off**, not how far it is
+selo estimates **how many stops a photo is off**, not how far it is
 from an average grey. Dark and bright photos made on purpose stay fine:
 
 * **Low key** (dark background, lit face, a stage in a spotlight, a black
@@ -83,36 +83,37 @@ from an average grey. Dark and bright photos made on purpose stay fine:
   pure white, and is flagged **Overexposed**. ±1 stop is never flagged.
   ±2 stops is usually "to review": it is recoverable from RAW.
 
-### Duplicates and bursts
+### Similar shots
 
-* **Similar shots**: photos taken within 45 s of each other (configurable)
-  by the same camera body that look alike are grouped. "Look alike" means
-  the AI image fingerprint is close **and** the framing matches (same
-  layout), or the fingerprint is nearly identical; without the AI models, a
-  perceptual hash that survives resizing, recompression and small exposure
-  changes. **And the pose must match**: the face at the same place and size,
-  the head turned and tilted alike, the mouth opened alike (a smile, a
-  laugh), the arms and hands where they were. Every photo of a group must
-  look like every other one, not just like its neighbour, so a session of
-  poses is no longer chained into one long group. A group is one moment: it
-  never spans more than one minute. Photos without a capture date (exported
-  without EXIF) are compared with their 8 neighbours in file-name order.
-  Their framing must match too, so two different photos of a similar
-  subject are not mixed. Two cameras shooting the same moment are never
-  mixed.
-* In each group, the **best shot** (or the best *N*, your choice) is kept.
-  * In a **burst** (frames at most 2 s apart: one moment), the others are
-    rejected as **Duplicate**, or left to review when they are almost as
-    good.
-  * In a **series** of similar shots taken further apart (the same set-up,
-    other expressions), nothing is rejected: at least one shot in five is
-    kept and the others wait in **to review**, stacked under the best one.
-    Choosing the expression is your call.
-* Groups are always **stacked** in the review, the best shot on top. With
-  the similar photos check off, nothing is set aside as **Duplicate**: each
-  shot of a group is judged on its own.
-* **Exact duplicates** (the same picture copied or re-exported twice) are
-  found whatever their date.
+* **What is grouped.** Photos from the same camera that show the same set-up:
+  the AI fingerprint is close to the group's average and to its first photo.
+  Without the AI models, a perceptual hash that survives resizing and small
+  exposure changes stands in. A change of pose or expression stays in the same
+  group, so the best expression can be chosen inside it.
+* **How far a group reaches.** The next photo must come within 3 minutes, or
+  the configured window when longer, and a group spans 15 minutes at most.
+  Photos without a capture date are compared in file order: 20 positions apart
+  at most, 150 for the whole group.
+* **What happens inside a group.** The best shot, or the best *N*, is
+  **Keep**. Up to two others without any defect and within 6 points of the best
+  are **Alternate**. Those almost as good as the last kept one are **Maybe**,
+  the rest **Reject**. All of them carry **Duplicate** as a reason.
+* Groups are always **stacked** in the review, the best shot on top. With the
+  similar photos check off, each shot of a group is judged on its own.
+* **Exact duplicates** (the same picture copied or re-exported twice) are found
+  whatever their date; one is kept.
+
+### The target number
+
+With a target, only that many photos stay **Keep**; the others become
+**Alternate**. They are chosen one by one for their score, with a bonus for the
+scenes that have less than their share and a penalty for photos that look like
+one already chosen. The bonus favours every scene; it does not guarantee one
+photo from each.
+
+Scenes are split where more than 15 minutes pass between two photos. When fewer
+than half of the photos have a capture date, they are split where the pictures
+change, into 7 scenes at most.
 
 ### Closed eyes
 
@@ -131,25 +132,24 @@ counts (a laugh closes both); when it is turned or looks down, the other one.
 
 ### Score and verdicts
 
-Every photo gets a **score from 0 to 100**. It mixes focus (50%), exposure
-(20%), eyes (15%), uniqueness (5%) and the aesthetic score of the AI made
-relative to *your* shoot (10%: a generic "pretty picture" model prefers
-landscapes to product details and calm faces to laughter, so it only breaks
-ties). A technical failure cannot be compensated by a nice composition: a
-very blurry or very dark photo is capped. Closed or squinting eyes are not a
-technical failure: they lower the score a little, nothing more.
+Every photo gets a **score from 0 to 100**. It mixes focus (weight 50),
+exposure (20), eyes (15), smile (8) and uniqueness (5), plus the AI's aesthetic
+score for 10% of the total, measured relative to *your* event: it only breaks
+ties. A very blurry or very dark photo is capped whatever the rest. Closed eyes
+lower the score a little, nothing more.
 
 * **Reject**: a clear technical problem (Blurry, Motion blur, Subject out of
-  focus, Under/Overexposed, Eyes closed on a Strict portrait), a worse shot
-  of a burst (Duplicate), or a copy (Exact duplicate).
-* **Maybe** ("to review"): a mild problem (slightly soft, a bit dark, closed
-  eyes in a group photo), a burst shot almost as good as the kept one, the
-  other shots of a series of poses.
-* **Keep**: everything else. A composition the AI finds weak is never
-  flagged on its own (on delivered shoots it flagged product details,
-  changing rooms and laughs).
+  focus, Under/Overexposed, Eyes closed on Strict), a worse shot of a group
+  (Duplicate), or a copy (Exact duplicate).
+* **Maybe** ("보류"): a mild problem (slightly soft, a bit dark, closed eyes in
+  a group photo) or a shot almost as good as the kept one. When every shot of a
+  group has a clear problem, the best of them is Maybe rather than lost.
+* **Alternate** ("후보"): as good as a Keep, but a similar shot or the target
+  number already took its place.
+* **Keep**: everything else. A composition the AI finds weak is never flagged
+  on its own.
 
-All thresholds are **relative to your shoot** as well as absolute: a dim
+All thresholds are **relative to your event** as well as absolute: a dim
 reception shot entirely at ISO 12 800 with a soft vintage lens is not
 mass-rejected, but the one frame far blurrier than its siblings is.
 
@@ -158,7 +158,6 @@ mass-rejected, but the one frame far blurrier than its siblings is.
 * **Strict**: for event coverage with thousands of frames. Rejects soft and
   slightly dark photos and closed eyes.
 * **Balanced** (default): rejects clear defects; mild ones go to review.
-  Keeps a little under half of a typical wedding.
 * **Lenient**: for artistic work and intentional blur. Rejects only obvious
   failures (very blurry, nearly black, nearly white).
 
@@ -167,7 +166,7 @@ instantly.
 
 ### Choosing what is checked
 
-Each thing Pelli Instant flags has its own switch, grouped as you look at a
+Each thing selo flags has its own switch, grouped as you look at a
 photo: **sharpness** (blurry photos, motion blur, subject out of focus),
 **eyes** (closed eyes), **exposure** (underexposure, overexposure) and
 **similar photos** (keeping the best of each burst, with the number of
@@ -175,21 +174,17 @@ photos kept per group, exact duplicates). A check you turn off never flags a
 photo, and no longer weighs on its score. Turning off motion blur also means
 a frame softened by motion is not called "blurry" instead: shoot creative
 motion blur, turn it off. Turning off similar photos keeps every shot of a
-burst, still stacked. Turning off exact duplicates leaves copies to the
-similar photos (one kept, the others to review) or, with them off too, keeps
-every copy.
+burst, still stacked. Turning off exact duplicates leaves copies to the similar
+photos.
 
-The defaults for new shoots are in **Settings › Analysis**. Before a shoot is
-analysed for the first time, Pelli Instant shows its criteria: sort with one
-click, or turn a check on or off for this shoot (and keep the change for the
-next ones if you like). In the review, the **Sensitivity** menu changes them
-for the shoot at any time: the decisions are recomputed instantly, your own
-picks and rejects never move.
+The defaults are in **설정 › AI 분석**. They can be changed for one event
+before its first analysis, or at any time from the **강도** menu of the review:
+proposals are recomputed at once, and your own choices never move.
 
 ### Respect artistic blur
 
 For bokeh, a shallow depth of field, a blurred foreground and blur used on
-purpose. Pelli Instant judges a frame on its sharpest areas, but when the
+purpose. selo judges a frame on its sharpest areas, but when the
 sharp area is tiny (a ring, an eye at f/1.4) the photo can still read as
 soft, and the AI cannot tell a focus you placed elsewhere on purpose from a
 missed one. So this option stays on the safe side and changes three things:
@@ -208,8 +203,8 @@ rejected when nothing in it is sharp: for such work, turn the blur checks off.
 
 ### Lightroom, Capture One, Bridge, darktable
 
-Pelli Instant writes your stars, colour label, Lightroom's Pick/Reject flag
-and its own verdict into the **XMP sidecar** next to each RAW
+The XMP export writes your stars, colour label, Lightroom's Pick/Reject flag
+and the app's own verdict into the **XMP sidecar** next to each RAW
 (`IMG_0001.xmp`, or `IMG_0001.CR3.xmp` when that already exists). Every
 other setting in the file is kept exactly as it was: develop settings,
 keywords, history. The colour label is written by name in the language of
@@ -274,28 +269,26 @@ Public API: `src/lib.rs` (contract with `cull-engine`). Each module documents it
 * **Motion blur**: perpendicular-orientation width ratio, frame-wide and per
   tile (consistent direction required), vetoed when ≥ 2 tiles (≥ 15%) are
   sharp in both directions; maps ratio 1.35 → 0, 2.2 → 1.
-* **Groups**: complete linkage in time order; linkable = time window + same
-  body + (embedding cosine ≥ threshold and dHash ≤ 14, or cosine ≥ 0.965)
-  (else pHash ≤ 10) + same pose when both have a main face (centre shift
-  ≤ 0.8 face width, size ratio ≤ 1.3, |Δyaw| ≤ 12°, |Δpitch| ≤ 12°,
-  |Δroll| ≤ 15°, |Δmouth| ≤ 0.15, body hash ≤ 20 bits; a main face ≥ 0.5%
-  on one photo and none on the other is another pose); ≤ 60 s per group;
-  photos without time: groups holding one of their 8 previous neighbours in
-  input order, same tests plus pHash ≤ 16, ≤ 24 positions per group.
-  `Burst` (consecutive gaps ≤ 2 s) rejects Duplicates; `Similar` sends them
-  to Maybe. Groups are formed whatever `group_similar` says; off, their
-  members are judged as singles (uniqueness 1).
-* **Body hash**: dHash of a 27 × 36 grey canvas of the person around the
-  main face (±2 face widths, 0.4 above to 3.5 below the face box), the part
-  outside the photo filled with the crop's mean.
+* **Groups** (`group_setups`): one pass in time order. A photo joins the best of
+  the last 4 groups of its camera body when its embedding's cosine to the
+  group's running mean and to its first photo pass a threshold derived from the
+  user's `t` (default 0.90): `0.80 + 1.5 × (t − 0.90)` within 0.65-0.95 for
+  DINOv2, `0.89 + 0.8 × (t − 0.90)` within 0.80-0.97 for CLIP B/32; 0.08 lower
+  to the first photo. Without comparable embeddings: pHash ≤ 10 to the first
+  photo. Photos with and without a capture time never share a group. Copies
+  follow their original. `Burst`: every gap ≤ 2 s; `Similar` otherwise; both
+  are judged by the same rule.
+* **Target** (`assess_with_target`): greedy choice among the Keep photos by
+  `0.68 × score + 0.18 × scene shortfall − 0.24 × redundancy`, where redundancy
+  is the highest cosine to a chosen photo (from 0.45 for DINOv2, 0.70 for CLIP).
 * **Closed eyes**: openness = min of both eyes, max when `|yaw| ≥ 25°` or
   `pitch ≥ 15°`; each eye's probability comes from cull-ml (eye aspect
   ratio combined with the blendshapes' blink, squint and smile).
   Portraits: Strict only. Group photos (≥ 3 comparable faces): every
   sensitivity, Maybe except on Strict. Only faces ≥ 0.3% of the frame.
-* **Score**: focus 0.50, exposure 0.20, eyes 0.15, uniqueness 0.05, the
-  aesthetic weighted to 10% of the mean; the lock `0.6 + 0.8 × weakest`
-  below 0.5 takes focus and exposure only. `LowAesthetic` is never raised.
+* **Score**: focus 0.50, exposure 0.20, eyes 0.15, smile 0.08, uniqueness 0.05
+  (1 / √group size), the aesthetic weighted to 10% of the mean; the lock
+  `0.6 + 0.8 × weakest` below 0.5 takes focus and exposure only.
 * **Subject region** (Maximum precision, photos without a main face): the
   largest person or animal instance (RF-DETR mask, ≥ 1% of the frame).
   `subject_measures`: focus of its bounding box (region focus) and
@@ -305,12 +298,9 @@ Public API: `src/lib.rs` (contract with `cull-engine`). Each module documents it
   focus sub-score; it never raises `SubjectOutOfFocus`); the frame's
   overexposure counts at most +0.5 stop beyond the subject's own
   (`exposure::with_subject`), its underexposure is unchanged.
-* **Embedding spaces**: CLIP ViT-B/32 (Standard) and DINOv2 (Maximum)
-  cosines are not comparable; photos of different spaces never link on
-  their embeddings (pHash instead). DINOv2 thresholds map the user's
-  similarity threshold `t` (CLIP scale) to `0.76 + 2.6 × (t − 0.90)` and
-  the near-copy threshold 0.965 to 0.948: the same quantiles of the
-  candidate pairs of the calibration shoots (3 288 pairs).
+* **Embedding spaces**: CLIP ViT-B/32 (Standard) and DINOv2 (Maximum) cosines
+  are not comparable; photos of different spaces never link on their embeddings
+  (pHash instead).
 * **Exposure**: `ev_under` from the 98th percentile (or, when the top 0.1%
   is unclipped, from it), plus 0.1-0.3 × the extra darkness of the median;
   `ev_over` from the median beyond +0.5 stop over mid-grey plus 2.5 stops per
@@ -335,9 +325,7 @@ energies, the pHash robustness, face focus on hand-placed faces, and timings.
 ### Performance (release, one core)
 
 `compute_metrics` ≈ 12 ms for a 3000×2000 or 1620×1080 preview (CPU time,
-measured on a loaded shared machine); `region_sharpness` < 1 ms per face;
-`assess` ≈ 1.5 ms and `group_similar` ≈ 10 ms for 5 000 photos with 512-d
-embeddings.
+measured on a loaded shared machine); `region_sharpness` < 1 ms per face.
 
 ### Known limits
 
@@ -357,5 +345,4 @@ embeddings.
 * A blink on a single portrait is not flagged on Balanced: closed eyes on
   purpose (laughs, poses) were most of the alerts on real sessions.
 * Faces smaller than ~1.2% of the frame never reject on their focus.
-* Without capture times, groups rely on the file order given by the engine,
-  and are never bursts (no frame is rejected as a duplicate).
+* Without capture times, groups rely on the file order given by the engine.

@@ -1,6 +1,6 @@
 # cull-ml
 
-Neural networks of Pelli Instant: faces, eye state, CLIP embeddings (similar
+Neural networks of selo: faces, eye state, CLIP embeddings (similar
 shots, text search) and aesthetic score, run locally with ONNX Runtime
 through the [`ort`](https://crates.io/crates/ort) crate, on the CPU or a
 GPU (DirectML on Windows, CUDA on Linux; CoreML on request only: on Apple
@@ -41,7 +41,7 @@ the fp16 CLIP, `--check` verifies only).
 |---|---|---|---|
 | **YuNet 2023mar** (OpenCV Zoo, Shiqi Yu et al.) | `face_detection_yunet_2023mar.onnx` (0.23 MB) | MIT — [LICENSE](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE) | faces: box, score, 5 landmarks. **Required.** |
 | **MediaPipe Face Mesh V2** (Google), ONNX by [PINTO_model_zoo #410](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2) | `face_landmarks_detector_Nx3x256x256.onnx` (5.0 MB, from an 18.6 MB `.tar.gz`) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) ("Licensed under Apache License, Version 2.0"); PINTO folder LICENSE: Apache-2.0 | eye open/closed, head pose |
-| **MediaPipe Face Blendshapes V2** (Google), from the official `face_landmarker.task` (float16/1), ONNX by Pelli (tf2onnx, I/O renamed, explicit `Conv` pads; weights unchanged) | `face_blendshapes_v2.onnx` (1.9 MB) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) | blink / squint / smile → eye state (optional: the EAR alone without it) |
+| **MediaPipe Face Blendshapes V2** (Google), ONNX mirrored by [fernandotonon](https://huggingface.co/fernandotonon/QtMeshEditor-models), checked against MediaPipe's TFLite reference vectors | `face_blendshapes_v2.onnx` (1.1 MB) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) | blink / squint / smile → eye state (optional: the EAR alone without it) |
 | **CLIP ViT-B/32 image tower**, int8 (OpenAI; ONNX + quantization by [Xenova](https://huggingface.co/Xenova/clip-vit-base-patch32)) | `clip-vit-b32-vision-int8.onnx` (88.6 MB) | MIT — [openai/CLIP LICENSE](https://github.com/openai/CLIP/blob/main/LICENSE); HF card `license: mit` | embeddings, aesthetic (CPU) |
 | CLIP ViT-B/32 image tower, fp16 (optional, `--gpu`) | `clip-vit-b32-vision-fp16.onnx` (176 MB) | MIT | same, on CoreML/DirectML/CUDA |
 | **CLIP ViT-B/32 text tower**, fp16 | `clip-vit-b32-text-fp16.onnx` (127 MB) | MIT | text search |
@@ -49,10 +49,9 @@ the fp16 CLIP, `--check` verifies only).
 | CLIP BPE tokenizer: [`instant-clip-tokenizer`](https://crates.io/crates/instant-clip-tokenizer) + OpenAI vocabulary | compiled in | MIT | text search |
 | ONNX Runtime 1.31 (Microsoft) via `ort` 2.0.0-rc.15 | statically linked | MIT / `ort`: MIT OR Apache-2.0 | runtime |
 
-Desktop bundle (default set): ~223 MB of models; Windows adds the fp16 CLIP
-(`--gpu`, run by DirectML): ~399 MB. The Mac installer does not ship it (the
-int8 CPU path is faster on Apple Silicon). The optional Maximum pack
-(~1 GB) is downloaded by the app (see below).
+The installer carries the default set (222 MB) and the fp16 CLIP run by
+DirectML (`--gpu`): 398 MB. The optional Maximum pack (~1 GB) is downloaded by
+the app (see below).
 
 **Provenance caveat for legal review** (licenses of the *weights* are
 permissive; the training data have their own terms, as for virtually every
@@ -156,19 +155,18 @@ revisions: a change re-analyses the photos).
 `MaximumModels` (module `maximum`) loads the five files of the `maximum`
 bundle for this processor (~1 GB; an entry with an `arch` in the manifest
 is for that architecture only, none today), downloaded by the app into its
-data folder, see
-`cull-engine/src/modelpack.rs`); `analyze_maximum` then replaces, for the
+data folder (see `cull-engine/src/modelpack.rs`); `analyze_maximum` then replaces, for the
 same faces, mesh and blendshapes:
 
 | Step | Standard | Maximum |
 |---|---|---|
 | faces | YuNet | YuNet, plus **RetinaFace R50** at 1280 px on group photos (YuNet found 3+ faces or a face under 1/16 of the long side; score ≥ 0.9, a new face only where YuNet has none): its faces get the mesh and blendshapes too |
-| grouping embedding (`embedding`) | CLIP B/32, letterboxed | **DINOv2 B/14** fp32 (the int8 export of 1.1.0 is right or garbage depending on the processor's integer kernels), CLS of the photo squashed to 224x224, ImageNet normalisation (duplicates vs different scenes: +0.25 of cosine against +0.11 for CLIP B/32) |
+| grouping embedding (`embedding`) | CLIP B/32, letterboxed | **DINOv2 B/14** fp32 (its int8 export is right or garbage depending on the processor's integer kernels), CLS of the photo squashed to 224x224, ImageNet normalisation (duplicates vs different scenes: +0.25 of cosine against +0.11 for CLIP B/32) |
 | search embedding | `embedding` | `search_embedding`: **CLIP L/14** int8, letterboxed; queries with its fp16 text tower (`MaximumText`, loaded on first search) |
 | aesthetic | LAION V1 head on B/32 | **LAION V2** head on L/14 (an MLP without activations, collapsed exactly into one linear map), mapped onto V1's scale (`1.552 × v2 − 2.878`, median and MAD matched on the 570 photos of the calibration shoots) |
 | subject without a usable face | — | **RF-DETR-Seg Small** (384x384 squashed, ImageNet normalisation): largest person (COCO 1) or animal (16-25) mask scoring ≥ 0.5 and covering ≥ 1% of the frame → `subject` |
 
-`models_id` = the face tags + `retinaface-r50`, `dinov2-b14-fp32-sq` (1.1.0: `dinov2-b14-int8-sq`),
+`models_id` = the face tags + `retinaface-r50`, `dinov2-b14-fp32-sq`,
 `clip-l14-int8-lb`, `laion-v2-l14`, `rfdetr-seg-s-384`
 (`is_maximum_models_id`): switching precision re-analyses the photos.
 
@@ -183,8 +181,8 @@ the engine runs at most `MaximumModels::max_workers()` analysis workers
 with the pack (8, or 4 below 12 GB or 8 cores): more only wait, holding
 decoded photos in memory. Peak memory of the CLI on a 211-photo shoot
 (10-core M4, 32 GB, pack preparation included): Standard 2.8-3.5 GB,
-Maximum 4.4 GB with 8 workers, 3.7 GB with 4 (measured with 1.1.0's int8
-DINOv2: its fp32 sessions add ~0.3 GB). `MaximumModels::check` runs each model on a synthetic input
+Maximum 4.4 GB with 8 workers, 3.7 GB with 4 (measured with the int8
+DINOv2: the fp32 sessions add ~0.3 GB). `MaximumModels::check` runs each model on a synthetic input
 and compares its outputs with references computed from each model's fp32
 export (`assets/maximum-check.json`, the same for every processor), within
 a tolerance per model (`min_correlation`: Pearson ≥ 0.99, ≥ 0.85 for CLIP
@@ -195,7 +193,7 @@ the references (`--references`), and tries another variant of a model
 (`--file dinov2 dinov2-base-int8.onnx`: rejected on x86, correlation 0.49).
 
 Cost per photo on one worker (M4, machine loaded, load average ~20):
-DINOv2 ~240 ms (int8, 1.1.0; fp32 not measured on a Mac yet), CLIP L/14 ~360 ms (3 threads), RF-DETR ~500 ms (photos
+DINOv2 ~240 ms (int8), CLIP L/14 ~360 ms (3 threads), RF-DETR ~500 ms (photos
 without a usable face only), RetinaFace ~620 ms (group photos only).
 
 ## Accuracy observed
@@ -297,38 +295,17 @@ creation (`with_dimension_override`: DINOv2 and CLIP L/14 `1x3x224x224`,
 the L/14 text tower `1x77`), so ONNX Runtime folds the shape arithmetic and
 CoreML would take each graph in one partition.
 
-## Packaging ONNX Runtime (Tauri)
+## Packaging ONNX Runtime
 
-`ort` (`download-binaries`) fetches pyke's prebuilt ONNX Runtime 1.31 from
-`cdn.pyke.io` at build time (cached in `~/.cache/ort.pyke.io`, checksum
-verified, `tls-native`, honours `HTTPS_PROXY`). These are **static**
-libraries linked into the executable:
+`ort` (`download-binaries`) fetches pyke's prebuilt static ONNX Runtime 1.31
+from `cdn.pyke.io` at build time (cached, checksum verified, honours
+`HTTPS_PROXY`). On Windows x64 that build always links DirectML, so
+`DirectML.dll` must sit next to the `.exe`: `release.yml` takes the one
+`copy-dylibs` leaves in `target/<profile>/`, not the older one in System32.
+`ORT_LIB_PATH` with `ORT_PREFER_DYNAMIC_LINK=1` links another build instead.
 
-- **macOS arm64**: fully static (+ system `CoreML`/`Foundation`
-  frameworks). Nothing to ship; sign/notarise the single binary as usual.
-- **macOS x86_64 (Intel)**: pyke ships **no** prebuilt for this target in
-  rc.15. Either build ONNX Runtime (static) and point `ORT_LIB_PATH` at it,
-  or ship arm64-only.
-- **Windows x64**: ONNX Runtime is static, but pyke's Windows build always
-  links **DirectML** (with or without our `directml` feature):
-  `DirectML.dll` must sit next to the `.exe` (it is copied into
-  `target/<profile>/` by `copy-dylibs`). In `tauri.conf.json`:
-  `"bundle": { "resources": { "../target/release/DirectML.dll": "./" } }`
-  (or the equivalent `windows` installer hook), and keep it in the app's
-  code-signing step. Use the DirectML.dll from that folder (redistributable),
-  not the older one in System32.
-- **Linux CUDA**: static core + `libonnxruntime_providers_shared.so`
-  and `libonnxruntime_providers_cuda.so` (copied/symlinked into
-  `target/<profile>/`) next to the binary; CUDA 13 and cuDNN 9 runtime
-  libraries on the host. Without a GPU, the CPU fallback is automatic.
-- Alternative for all platforms: `ORT_LIB_PATH` + `ORT_PREFER_DYNAMIC_LINK=1`
-  to link a Microsoft release dylib instead (then ship `libonnxruntime.dylib`
-  / `onnxruntime.dll` in the bundle).
-- **Models**: either Tauri `resources` (~223 MB, read-only: checksums are
-  then re-hashed at each launch, ~0.15–0.6 s) or first-launch download with
-  the same manifest into the app data dir (writable: verification cached).
-  `ModelSet::load` takes the directory; the manifest is compiled in.
-- Rust ≥ 1.92 (required by `ort` rc.15).
+The models are Tauri resources. Their folder is read-only once installed, so the
+checksums are computed again at each launch (0.15 to 0.6 s).
 
 ## Tests and tools
 
@@ -358,6 +335,7 @@ libraries linked into the executable:
   (and never get an eye state); small low-contrast faces (vintage scans,
   veils) can be missed.
 - Animal faces are sometimes detected as faces (no eye state for them).
-- English-only text search (CLIP); the caller translates French queries.
+- English-only text search (CLIP); `cull-engine/src/query.rs` translates known
+  words.
 - Embeddings from the int8 (CPU) and fp16 (GPU) towers are close but not
   identical; `models_id` tells them apart.

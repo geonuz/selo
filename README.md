@@ -1,99 +1,212 @@
-# selo
+<h1 align="center">
+  <img src="public/icon.svg" width="88" alt=""><br>
+  selo
+</h1>
 
-**결혼·돌잔치·가족 행사 원본 사진에서 보정 의뢰용 베스트 컷을 빠르게 고르는 오픈소스 로컬 AI 사진 셀렉터**  
-*(Open-source local AI photo selector for wedding, birthday, and family event retouching picks — MIT License)*
+<h3 align="center">수천 장의 행사 사진에서, 보정 맡길 몇십 장만.</h3>
 
-> **지원 플랫폼 / Supported Release Target**: **Windows 10/11 (x64)**  
-> *(macOS 빌드/테스트 환경이 없어 공식 릴리즈는 Windows x64만 제공합니다. 소스 코드는 크로스플랫폼 Tauri 2 + Rust 기반이므로 macOS에서도 직접 빌드는 가능합니다.)*
+<p align="center">
+결혼식·돌잔치·가족 행사 원본에서 보정 의뢰할 사진을 고르는 Windows용 무료 오픈소스 앱<br>
+<sub>A free, open-source, fully local AI photo selector for choosing which event photos to have retouched.</sub>
+</p>
 
-`selo`는 [Synapsr/Pelli-Instant](https://github.com/Synapsr/Pelli-Instant) (MIT)를 기반으로 포크하여, 계정·결제·클라우드·텔레메트리를 완전히 제거하고 **전문 작가가 아닌 일반인이 수천 장의 원본 중 보정 의뢰할 제한된 매수(예: 50~80장)를 빠르고 정확하게 고르는 경험**에 집중해 재설계한 오픈소스 데스크톱 앱입니다.
+<p align="center">
+  <a href="#지원-환경">지원 환경</a> ·
+  <a href="#설치">설치</a> ·
+  <a href="#이렇게-씁니다">사용법</a> ·
+  <a href="#기능">기능</a> ·
+  <a href="#단축키">단축키</a> ·
+  <a href="#안전과-개인정보">안전과 개인정보</a> ·
+  <a href="#자주-묻는-질문">FAQ</a> ·
+  <a href="#도움과-참여">도움과 참여</a>
+</p>
 
----
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4" alt="Windows 10, 11 x64">
+  <img src="https://img.shields.io/badge/AI-100%25%20local-dfa24e" alt="AI 100% 로컬 실행">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 라이선스"></a>
+</p>
 
-## 주요 기능
+<p align="center"><sub>화면 언어: 한국어 · English</sub></p>
 
-### 1. 100% 로컬 · 오프라인 오픈소스 AI
-- 모든 사진 분석과 검색은 내 PC(ONNX Runtime / DirectML GPU / CPU)에서 로컬로 처리됩니다.
-- 회원가입, 로그인, 결제, 외부 서버 전송, 텔레메트리가 전혀 없습니다.
-- **모든 로컬 AI 기능 무료 개방**: 최고 정밀도(Maximum), 자연어 AI 검색, 로컬 상세 통계 모두 제한 없이 사용할 수 있습니다.
-- **PC 사양별 정밀도 가이드**: 시스템 RAM과 CPU 코어를 자동 확인해 권장 모드를 안내하되, 저사양 PC에서도 사용자가 원하면 최고 정밀도(Maximum) 실행을 허용합니다.
+**selo는 작가에게 받은 원본 1,000~5,000장 중에서 보정할 30~80장을 고르는 일을 돕습니다.** 흔들리거나 초점이 나간 사진, 똑같은 연사를 AI가 먼저 걸러 내고, 정해진 매수에 맞춰 후보를 제안합니다. 최종 선택은 언제나 사람이 합니다. 계정도, 결제도, 업로드도 없습니다.
 
-### 2. 보정 의뢰 중심 셀렉 워크플로우
-- **목표 매수(Quota) 게이지**: 행사 유형(일반 / 웨딩 / 돌잔치)과 목표 보정 매수(예: 60장 + 예비 5장)를 설정하고 실시간 진행률과 초과/부족 매수를 확인합니다.
-- **3단계 깔때기 셀렉**: `전체 → 1차 찜(H) → 최종 확정(K)` 흐름으로 수천 장을 부담 없이 압축합니다.
-- **보정 가능 / 보정 불가 안내**: 어두움·노출 과다처럼 스튜디오 보정으로 살릴 수 있는 컷과 흔들림·초점 나감·눈 감음처럼 복구가 어려운 컷을 구분해 표시합니다.
-- **사진별 보정 요청 메모**: 5종 퀵 프리셋(`피부 톤 보정`, `배경 사람 지우기`, `팔뚝/턱선 정리`, `드레스/한복 주름`, `밝기/색감 보정`)과 자유 메모를 사진마다 기록합니다.
-- **스튜디오 전달용 원클릭 내보내기**:
-  - 카카오톡·이메일 붙여넣기용 **파일명 목록 원클릭 복사** (줄바꿈/쉼표, 확장자, 보정 메모 포함 토글)
-  - 엑셀 호환(UTF-8 BOM) **보정 요청서 CSV** (`selo-retouch-order.csv`)
-  - 인쇄·PDF 저장 가능한 **HTML 컨택트 시트** (`selo-contact-sheet.html`)
-  - RAW / JPEG 포함 여부를 선택할 수 있는 **무손실 ZIP 묶음** (`selo-selected.zip`)
+![비슷한 컷을 묶고 두 사람의 의견을 함께 보여 주는 선별 화면](docs/images/review.webp)
 
-### 3. 행사 사진 특화 협업 & 빠른 검수
-- **자동 타임라인 챕터 & 구간 밸런스 바**: 촬영 시간 간격으로 행사를 자동 분할(예: 신부대기실 · 본식 · 원판 / 가족촬영 · 돌잡이 · 스냅)하고, 0장 선택된 누락 구간을 경고합니다.
-- **2인 공동 셀렉 모드 (신부/신랑 · 엄마/아빠)**: 한 PC에서 번갈아 `Y(픽)` / `V(비토)` / `W(전환)`로 투표하고, `둘 다 픽` 필터와 원클릭 `둘 다 픽 → 최종 확정` 일괄 승격을 지원합니다.
-- **연사 월드컵 (Burst World-Cup)**: 비슷한 연사 묶음을 2~4장 나란히 띄워 얼굴 줌 동기화로 비교하고 `1–4` 키 한 번으로 베스트 컷 선택 + 다음 묶음 자동 이동.
-- **원판/단체사진 얼굴 일괄 검수**: 사진 속 모든 얼굴을 눈 감음·초점 흐림 우선으로 한 화면에 띄워 3초 만에 확인하고, 클릭 시 해당 얼굴로 즉시 100% 확대합니다.
-- **한국어 웨딩·돌잔치 AI 검색**: “신부 부케”, “신부대기실”, “원판사진”, “돌잡이 아기”, “빨간 한복” 등 한국어 자연어 검색 지원.
+<p align="center"><sub>화면 속 사진은 데모용 그림입니다.</sub></p>
 
----
+## 지원 환경
 
-## 주요 단축키
-
-| 단축키 | 동작 |
+| 항목 | 지원 |
 | --- | --- |
-| `↑` / `P` | 사진 유지 (Pick) |
-| `↓` / `X` | 사진 제외 (Reject) |
-| `H` | 1차 찜 토글 (Shortlist) |
-| `K` | 최종 확정 토글 (Final) |
-| `Y` / `V` / `W` | 2인 공동 셀렉 모드에서 픽 / 비토 / 리뷰어 전환 |
-| `C` | 연사 비교 / 월드컵 보기 (`1`~`4`로 우승 컷 선택) |
-| `Space` / `Enter` | 루페(확대) 보기 |
-| `Z` | 얼굴 / 100% 확대 토글 |
-| `Ctrl + F` | AI 자연어 검색 |
-| `Ctrl + E` | 스튜디오 전달용 내보내기 |
+| 운영체제 | Windows 10, 11 (x64) |
+| 메모리 | 표준 정밀도 8 GB 이상, 최고 정밀도 16 GB 권장 |
+| 그래픽 | 없어도 됩니다. DirectX 12 GPU가 있으면 표준 분석에 씁니다(DirectML). |
+| 사진 | JPEG, PNG, TIFF, 카메라 RAW (CR2 · CR3 · NEF · ARW · RAF · ORF · RW2 · DNG · PEF · SRW 등) |
 
----
+> [!NOTE]
+> HEIC/HEIF 사진과 HDR PQ로 찍은 Canon CR3는 아직 읽지 못합니다. macOS와 Linux는 배포하지 않습니다.
 
-## 개발 환경 및 로컬 실행 (Windows)
+## 설치
 
-필수 도구: [Rust (rustup)](https://rustup.rs) (`rust-toolchain.toml` 자동 적용), Node.js 22+, pnpm 10+
+> [!IMPORTANT]
+> **아직 첫 정식 릴리스 전입니다.** 설치 파일이 [Releases](https://github.com/geonuz/selo/releases)에 올라오기 전에는 [소스에서 실행](CONTRIBUTING.md)해야 합니다.
 
-```powershell
-# 1. 프론트엔드 의존성 설치
-pnpm install
+1. [Releases](https://github.com/geonuz/selo/releases)에서 `selo-windows-x64-setup.exe`를 받습니다.
+2. 실행합니다. 설치 파일에 코드 서명이 없어 Windows SmartScreen이 막을 수 있습니다. 함께 올라온 `SHA256SUMS`로 파일을 확인한 뒤 **추가 정보 → 실행**을 누릅니다.
+3. selo를 열고 원본 폴더를 창에 끌어다 놓습니다.
 
-# 2. 브라우저 Mock 모드로 UI 빠르게 실행 (Rust 빌드 없이)
-pnpm dev
+표준 AI 모델이 설치 파일에 들어 있어 설치 후 바로 오프라인으로 쓸 수 있습니다. 자동 업데이트는 없으며, 새 버전은 같은 방법으로 덮어 설치합니다.
 
-# 3. 기본 AI 모델 다운로드 (Standard)
-pnpm models
+<details>
+<summary><b>파일이 저장되는 곳</b></summary>
 
-# 4. Tauri 데스크톱 앱 실행 (Windows)
-pnpm app
+| 무엇 | 어디 |
+| --- | --- |
+| 작업 목록, 내 선택, 메모 | `%APPDATA%\app.selo.desktop\library.sqlite` |
+| 최고 정밀도 모델 | `%APPDATA%\app.selo.desktop\models\maximum\` |
+| 미리보기 캐시 (비워도 안전) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
+| 로그 (사진·폴더 이름 없음) | `%LOCALAPPDATA%\app.selo.desktop\logs\` |
 
-# 5. 전체 테스트 및 타입/빌드 검증
-pnpm typecheck
-pnpm test
-pnpm build
-cargo test --workspace
-```
+</details>
 
-### 변환 모델(ONNX) 직접 재현 생성
+## 이렇게 씁니다
 
-오픈소스 원천(Apache-2.0 / MIT) 가중치에서 변환 ONNX 모델을 직접 생성하려면(Python 3.11/3.12 권장):
+1. **폴더를 놓습니다.** RAW와 JPEG 짝은 사진 한 장으로 합쳐집니다.
+2. **목표 매수를 정합니다.** 예를 들어 50장. AI가 행사의 각 구간과 다양한 장면이 고루 남도록 제안을 맞춥니다.
+3. **확인하며 고칩니다.** 모든 사진은 `선택` `후보` `보류` `제외` 중 하나입니다. 내가 정한 사진은 AI가 다시 바꾸지 않습니다.
+4. **작가에게 보냅니다.** 파일명 목록을 복사하거나, 보정 메모가 담긴 요청서를 만듭니다.
 
-```powershell
-pip install -r scripts/export-models.requirements.txt
-python scripts/export-models.py --target all --out-dir models --update-manifest
-```
+| 크게 보기 | 나란히 비교 |
+| --- | --- |
+| ![점수와 보정 메모가 있는 크게 보기](docs/images/loupe.webp) | ![같은 배율로 맞춘 비교 화면](docs/images/compare.webp) |
 
-자체 호스팅 모델 미러를 사용할 경우 환경 변수 `SELO_MODELS_BASE_URL`을 지정할 수 있습니다.
+## 기능
 
----
+| | |
+| --- | --- |
+| **자동 정리** | 초점 나감, 흔들림, 눈 감음, 어두움·밝음, 비슷한 컷, 완전 중복 |
+| **고르기** | 목표 매수, 집중 선별, 나란히 비교, 단체사진 얼굴 점검, 한국어 검색 |
+| **함께 고르기** | 한 PC에서 두 사람이 번갈아 의견을 남기고, 둘 다 고른 사진을 한 번에 반영 |
+| **보내기** | 파일명 복사, 보정 요청서(CSV), 인쇄용 시트(HTML), ZIP, 폴더 복사, Lightroom XMP |
 
-## License & Attribution
+<details>
+<summary><b>자동 정리</b></summary>
 
-Licensed under the [MIT License](LICENSE).  
-Forked from [Synapsr/Pelli-Instant](https://github.com/Synapsr/Pelli-Instant) (`Copyright (c) 2026 Synapsr`).  
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party libraries and open-source AI model attributions.
+- **보정으로 살릴 수 있는가**를 기준으로 봅니다. 어둡거나 밝은 사진은 `보정 가능`, 초점이 나가거나 흔들리거나 눈을 감은 사진은 `보정 불가`로 구분해 보여 줍니다.
+- 얼굴이 있으면 **눈의 초점**으로 판단합니다. 배경이 흐린 인물 사진을 흐린 사진으로 오해하지 않습니다.
+- 비슷한 컷은 한 묶음으로 쌓고, 가장 좋은 컷을 앞에 둡니다. 거의 비슷하게 좋은 컷은 `후보`로 남깁니다.
+- 기준(엄격하게 · 균형 있게 · 느슨하게)과 검사 항목은 언제든 바꿀 수 있고, 다시 분석하지 않고 바로 반영됩니다.
+- 판정마다 이유와 점수가 함께 나옵니다. 전체 규칙은 [판정 규칙](crates/cull-analysis/README.md)에 있습니다.
+
+</details>
+
+<details>
+<summary><b>고르기</b></summary>
+
+- **목표 매수**: 고른 장수, 부족하거나 넘친 장수를 늘 보여 줍니다.
+- **집중 선별**: 목표를 넘기면 넘친 만큼 덜어 내고, 모자라면 후보에서 올리도록 비교 화면을 이어서 띄웁니다.
+- **나란히 비교**: 최대 4장을 같은 배율로 놓고 봅니다. 얼굴 확대도 함께 움직입니다.
+- **단체사진 얼굴 점검**: 사진 속 얼굴을 모두 잘라 눈 감은 얼굴, 흐린 얼굴부터 보여 줍니다.
+- **한국어 검색**: “신부 부케”, “돌잡이”, “빨간 한복”처럼 찾습니다. 번역은 앱에 든 낱말 사전으로 하므로 사전에 없는 말은 영어로 찾는 편이 정확합니다.
+- **보정 메모**: 사진마다 `팔뚝·얼굴선 정리`, `배경 사람 제거` 같은 요청을 적습니다.
+
+</details>
+
+<details>
+<summary><b>보내기</b></summary>
+
+- **파일명 복사**: 카카오톡이나 메일에 바로 붙여 넣습니다. 확장자와 메모는 넣거나 뺄 수 있습니다.
+- **보정 요청서** `selo-retouch-order.csv`: 엑셀에서 바로 열립니다.
+- **셀렉 시트** `selo-contact-sheet.html`: 썸네일과 메모가 담긴 한 장짜리 문서로, 브라우저에서 PDF로 저장할 수 있습니다.
+- **ZIP** `selo-selected.zip`, **파일명 목록** `selo-selection.txt`, **폴더로 복사**.
+- **전문가용**: Lightroom이 읽는 별점·라벨·깃발을 RAW 옆 `.xmp`에 쓰고, 제외한 사진을 `_selo_rejected` 폴더로 옮깁니다.
+
+</details>
+
+<details>
+<summary><b>AI 정밀도</b></summary>
+
+| | 표준 | 최고 정밀도 |
+| --- | --- | --- |
+| 설치 | 앱에 포함 | 설정에서 약 1 GB 추가 다운로드 |
+| 속도 | 빠름 | 더 느림 |
+| 더 잘하는 것 | 일상적인 행사 사진 | 단체사진의 작은 얼굴, 연사 구분, 뒷모습 |
+
+최고 정밀도 모델 다섯 개 중 두 개는 이 저장소의 릴리스에서 받으므로, 첫 릴리스 전에는 앱에서 설치가 끝나지 않습니다. 모델 목록과 직접 만드는 방법은 [모델 문서](docs/models.md)에 있습니다.
+
+</details>
+
+## 단축키
+
+왼손 네 키로 분류하고, 방향키는 사진을 넘길 때만 씁니다. 앱에서 `?`를 누르면 전체 목록이 나옵니다.
+
+| 키 | 동작 | 키 | 동작 |
+| --- | --- | --- | --- |
+| `Q` | 제외 | `←` `→` | 이전 / 다음 사진 |
+| `W` | 보류 | `Alt`+`←` `→` | 비슷한 컷 묶음 안에서 이동 |
+| `E` | 후보 | `Space` | 크게 보기 |
+| `R` | 선택 | `Z`, `+` `-` | 확대 / 축소 |
+| `U` | 표시 해제 | `F` | 전체 화면 |
+| `S` | 이 연사에서 현재 사진만 선택 | `C` | 나란히 비교 |
+| `0`~`5` | 별점 | `G` | 비슷한 컷 펼치기 |
+| `6`~`9` | 빨강·노랑·초록·파랑 태그 | `Ctrl`+`F` | 검색 |
+| `Ctrl`+`Z` | 되돌리기 | `Ctrl`+`E` | 내보내기 |
+
+**비교 화면**에서는 `1`~`4`를 짧게 눌러 그 사진의 분류를 차례로 바꾸고, 길게 눌러 십자 메뉴를 엽니다.
+**함께 선별**에서는 `Y` 선택 의견, `N` 제외 의견, `Tab` 참여자 전환입니다.
+
+## 안전과 개인정보
+
+- **사진은 PC를 떠나지 않습니다.** 분석, 검색, 통계를 모두 PC 안에서 처리합니다. 계정, 사용 통계 전송, 광고가 없습니다.
+- **인터넷은 최고 정밀도 모델을 받을 때만 씁니다.** 받는 곳은 Hugging Face와 GitHub이고, 받은 파일은 SHA-256으로 검증합니다.
+- **원본의 내용을 바꾸지 않습니다.** 원본 폴더에 새로 쓰는 것은 내보내기에서 직접 고른 파일(목록, CSV, 시트, `.xmp`)뿐입니다.
+- **아무것도 삭제하지 않습니다.** 제외한 사진도 그대로 있습니다. ‘따로 빼두기’를 켰을 때만 하위 폴더로 옮기고, 같은 이름의 파일을 덮어쓰지 않습니다.
+- **얼굴을 찾지만 누구인지 알아보지 않습니다.** 얼굴의 위치, 초점, 눈이 떠 있는지만 봅니다.
+
+> [!WARNING]
+> AI 판정은 틀릴 수 있습니다. 보정을 의뢰하기 전에 `보류`와 `제외`를 한 번 훑어보고, 원본은 따로 백업해 두세요.
+
+## 자주 묻는 질문
+
+<details>
+<summary><b>정말 무료인가요?</b></summary>
+
+네. 유료 기능이 없고, 최고 정밀도와 검색도 제한 없이 씁니다. MIT 라이선스라 고쳐 쓰거나 재배포할 수도 있습니다.
+
+</details>
+
+<details>
+<summary><b>AI가 좋은 사진을 제외하면 어떻게 하나요?</b></summary>
+
+`제외` 탭에서 `R`을 누르면 선택으로 돌아옵니다. 자주 그렇다면 강도를 ‘느슨하게’로 바꾸거나 해당 검사를 끄세요. 직접 정한 사진은 기준을 바꿔도 그대로입니다.
+
+</details>
+
+<details>
+<summary><b>폴더를 옮기거나 사진을 지우면 선택이 사라지나요?</b></summary>
+
+선택은 selo의 작업 목록에 저장되며, 폴더 안에서의 위치로 사진을 구분합니다. 사진이 잠시 없어져도 선택은 남아 있다가 같은 자리에 돌아오면 다시 나타납니다. 폴더 자체를 옮기면 새 작업으로 열립니다.
+
+</details>
+
+<details>
+<summary><b>목록에서 작업을 지우면 사진도 지워지나요?</b></summary>
+
+아니요. selo 안의 분석 결과와 선택만 지워지고 사진 파일은 그대로입니다.
+
+</details>
+
+## 도움과 참여
+
+- **버그와 제안**: [Issues](https://github.com/geonuz/selo/issues). selo 버전, Windows 버전, 카메라와 파일 형식을 함께 적어 주세요. 다른 사람이 나온 사진은 동의 없이 올리지 마세요.
+- **보안 문제**: 공개 이슈 대신 [보안 정책](SECURITY.md)을 따라 주세요.
+- **개발 참여**: 빌드와 테스트는 [CONTRIBUTING.md](CONTRIBUTING.md), 구조는 [docs/architecture.md](docs/architecture.md)에 있습니다.
+
+## 만든 사람들
+
+selo는 [Synapsr](https://github.com/Synapsr)의 **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)**에서 출발했습니다. RAW 해독, 사진 측정, 분석 엔진의 바탕이 그 작업입니다. selo는 여기서 계정·결제·원격 전송을 걷어 내고, 전문 작가용 선별 도구를 보정 사진을 고르는 일반인의 흐름에 맞게 다시 만들었습니다. Synapsr가 운영하거나 보증하는 앱은 아닙니다.
+
+AI 모델과 라이브러리의 출처와 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
+
+<p align="center"><sub><a href="LICENSE">MIT License</a> · Copyright © 2026 Synapsr, selo contributors</sub></p>

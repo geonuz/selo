@@ -1,7 +1,7 @@
 # cull-decode
 
 Folder scanning, EXIF, RAW embedded previews and fast reduced-size JPEG
-decoding for Pelli Instant. RAWs are never demosaiced: the camera's own JPEG
+decoding for selo. RAWs are never demosaiced: the camera's own JPEG
 rendering embedded in the file is located from the container structure, read
 with a single ranged read and decoded directly at 1/2, 1/4 or 1/8 size.
 
@@ -41,7 +41,7 @@ JpgFromRaw at 1/4), using a cost model fitted on the samples.
 The RAW's orientation is applied to its preview. When the embedded JPEG has
 no EXIF (CR2, CR3, NEF), `best_jpeg_bytes` inserts an APP1 block with the
 orientation and the shooting data (camera, lens, exposure, date, GPS) so
-viewers rotate it and Pelli galleries can display the metadata; an embedded
+viewers rotate it and can display the metadata; an embedded
 orientation that disagrees with the RAW's is patched in place.
 
 ### Metadata
@@ -71,10 +71,9 @@ only by the fallback scanner on unknown containers.
 | anything else (progressive, CMYK, 4:1:1, damaged data) | jpeg-decoder with DCT scaling |
 
 `turbojpeg` was not used: it needs CMake and NASM on every build machine
-(macOS/Windows CI included) and links C code; the pure-Rust path is within
+and links C code; the pure-Rust path is within
 reach of the target. HEIF: no permissive pure-Rust HEVC decoder exists
-(libheif/libde265 are LGPL), so HEIF previews are unsupported; platform
-decoders (ImageIO, WIC) would be the way to add them in the desktop shell.
+(libheif/libde265 are LGPL), so HEIF previews are unsupported.
 
 ## Performance
 
