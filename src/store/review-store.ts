@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CullSettings, DecisionCounts, PhotoView, ProjectData, ProjectSummary, Reason, Scene, SimilarGroup, UserMark } from '@/lib/contract'
+import type { CullSettings, DecisionCounts, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark } from '@/lib/contract'
 import { api, toCullError } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -24,6 +24,7 @@ import {
   computeCameraCounts,
   computeGroupRows,
   computeReasonCounts,
+  computeStageCounts,
   computeTabCounts,
   computeVisible,
   DEFAULT_FILTERS,
@@ -31,8 +32,10 @@ import {
   isStackClosed,
   sameIds,
   type FilterTab,
+  type FunnelFilter,
   type GroupRow,
   type SortKey,
+  type StageCounts,
   type TabCounts,
   type ViewFilters,
 } from '@/lib/review/view'
@@ -81,6 +84,7 @@ interface Derived {
   visibleIds: string[]
   groupRows: GroupRow[]
   tabCounts: TabCounts
+  stageCounts: StageCounts
 }
 
 export interface ReviewState extends Derived {
@@ -118,9 +122,12 @@ export interface ReviewState extends Derived {
   setReason: (reason: Reason | null) => void
   setScene: (sceneId: number | null) => void
   setCamera: (camera: string | null) => void
+  setFunnel: (funnel: FunnelFilter) => void
   setStackGroups: (stack: boolean) => void
   toggleGroup: (groupId: number) => void
   clearFilters: () => void
+  toggleStage: (stage: Exclude<SelectionStage, 'none'>, options?: MarkOptions) => Promise<void>
+  updateProjectMeta: (patch: ProjectMetaPatch) => Promise<void>
   setColumns: (columns: number) => void
   focus: (id: string | null) => void
   click: (id: string, mods: ClickModifiers) => void
@@ -154,6 +161,7 @@ function derive(s: Base): Derived {
     visibleIds: sameIds(visible, s.visibleIds) ? s.visibleIds : visible,
     groupRows,
     tabCounts: computeTabCounts(data, s.filters, hits),
+    stageCounts: computeStageCounts(s.photos),
   }
 }
 
@@ -219,6 +227,7 @@ const initial = {
   visibleIds: [],
   groupRows: [],
   tabCounts: { selected: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
+  stageCounts: { shortlist: 0, final: 0, noted: 0 },
   reasonCounts: {},
   cameraCounts: [],
   focusId: null,
@@ -352,6 +361,11 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     setReason: (reason) => setFilters({ reason }),
     setScene: (sceneId) => setFilters({ sceneId }),
     setCamera: (camera) => setFilters({ camera }),
+    setFunnel: (funnel) => {
+      // Switching to shortlist/final opens across all decisions so promoted photos are never hidden by a tab.
+      if (funnel !== 'all') setFilters({ funnel, tab: 'all' })
+      else setFilters({ funnel })
+    },
     setStackGroups: (stackGroups) => setFilters({ stackGroups }),
     toggleGroup: (groupId) => {
       const expanded = { ...get().filters.expanded }
@@ -360,8 +374,36 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       setFilters({ expanded })
     },
     clearFilters: () => {
-      setFilters({ reason: null, sceneId: null, camera: null })
+      setFilters({ reason: null, sceneId: null, camera: null, funnel: 'all' })
       if (get().search.hits) get().clearSearch()
+    },
+    toggleStage: async (stage, options = {}) => {
+      const s = get()
+      const ids = options.ids ?? markTargets(s, s.visibleIds)
+      if (!ids.length) return
+      const already = ids.every((id) => s.photos[id]?.mark.stage === stage)
+      const nextStage: SelectionStage = already ? (stage === 'final' ? 'shortlist' : 'none') : stage
+      const patch: Partial<UserMark> = nextStage === 'none' ? { stage: 'none' } : { stage: nextStage, flag: 'pick' }
+      await get().mark(patch, { ...options, ids, advance: options.advance ?? false })
+    },
+    updateProjectMeta: async (patch) => {
+      const s = get()
+      if (!s.projectId || !s.project) return
+      const prev = s.project
+      const optimistic: ProjectSummary = {
+        ...prev,
+        targetCount: 'targetCount' in patch ? (patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null) : prev.targetCount,
+        reserveCount: patch.reserveCount !== undefined ? Math.max(0, patch.reserveCount) : prev.reserveCount,
+        eventType: patch.eventType ?? prev.eventType,
+      }
+      set({ project: optimistic })
+      try {
+        const saved = await api().updateProjectMeta(s.projectId, patch)
+        if (get().projectId === s.projectId) set({ project: saved })
+      } catch {
+        if (get().projectId === s.projectId) set({ project: prev })
+        notify({ title: t('errors.generic'), tone: 'danger' })
+      }
     },
     setColumns: (columns) => {
       if (columns !== get().columns) set({ columns })

@@ -5,35 +5,64 @@
 //! was new or empty) get [`cull_decode::EXPORT_MARKER`], so the scan never
 //! imports their photos again.
 
-use crate::view::{ExportError, ExportOptions, ExportReport};
+use crate::view::{ExportError, ExportOptions, ExportReport, ExportScope};
 use crate::{Engine, EngineError, Result};
+use base64::Engine as _;
 use cull_analysis::{XmpPayload, XmpSource};
-use cull_types::{final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, UserMark};
+use cull_types::{
+    final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, SelectionStage, UserMark,
+};
 use std::fs::Metadata;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Name of the selection list written at the project root.
-pub const FILE_LIST_NAME: &str = "Pelli-selection.txt";
+pub const FILE_LIST_NAME: &str = "selo-selection.txt";
+/// Name of the retouching order CSV written at the project root.
+pub const RETOUCH_CSV_NAME: &str = "selo-retouch-order.csv";
+/// Name of the printable HTML contact sheet written at the project root.
+pub const CONTACT_SHEET_NAME: &str = "selo-contact-sheet.html";
+/// Name of the ZIP archive containing the chosen photos.
+pub const ZIP_ARCHIVE_NAME: &str = "selo-selected.zip";
 /// Largest modification-time difference of an earlier copy: FAT and exFAT
 /// disks keep it to 2 s.
 const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
+fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -> bool {
+    match scope {
+        ExportScope::Selected => decision == FinalDecision::Selected,
+        ExportScope::FinalOnly => mark.stage == SelectionStage::Final,
+        ExportScope::ShortlistAndFinal => {
+            matches!(mark.stage, SelectionStage::Shortlist | SelectionStage::Final)
+        }
+    }
+}
+
+fn stage_label(stage: SelectionStage) -> &'static str {
+    match stage {
+        SelectionStage::None => "선택",
+        SelectionStage::Shortlist => "1차 찜",
+        SelectionStage::Final => "최종 확정",
+    }
+}
+
 impl Engine {
     pub fn export_project(&self, project_id: &str, opts: &ExportOptions) -> Result<ExportReport> {
-        let _awake = crate::system::KeepAwake::new("Pelli Instant: exporting photos");
+        let _awake = crate::system::KeepAwake::new("selo: exporting photos");
         let _export = crate::Counted::new(&self.exports);
         let project = self.project_row(project_id)?;
         let state = self.state(project_id)?;
-        let items: Vec<(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>)> = {
+        let items: Vec<(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)> = {
             let st = state.lock();
             st.assets
                 .iter()
                 .map(|a| {
-                    let mark = st.marks.get(&a.id).copied().unwrap_or_default();
+                    let mark = st.marks.get(&a.id).cloned().unwrap_or_default();
                     let assessment = st.assessments.get(&a.id).cloned();
+                    let thumb = st.analyses.get(&a.id).and_then(|r| r.thumb_path.clone());
                     let d = final_decision(assessment.as_ref().map(|x| x.verdict), &mark);
-                    (a.clone(), d, mark, assessment)
+                    (a.clone(), d, mark, assessment, thumb)
                 })
                 .collect()
         };
@@ -52,7 +81,7 @@ impl Engine {
                 .xmp
                 .label_language
                 .unwrap_or_else(|| LabelLanguage::from_code(&self.language()).unwrap_or_default());
-            for (asset, decision, mark, assessment) in items.iter().filter(|i| i.0.primary.kind == FileKind::Raw) {
+            for (asset, decision, mark, assessment, _) in items.iter().filter(|i| i.0.primary.kind == FileKind::Raw) {
                 // Stars, label and flag set in Pelli are the photographer's;
                 // the others come from the decision and never replace those
                 // of another tool.
@@ -111,7 +140,7 @@ impl Engine {
             if fresh {
                 export_folder(&dest)?;
             }
-            for (asset, ..) in items.iter().filter(|i| i.1 == FinalDecision::Selected) {
+            for (asset, ..) in items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)) {
                 let asset = find(&asset.id).unwrap_or_else(|| asset.clone());
                 let (media, sidecar) =
                     files_to_copy(&asset, opts.copy_selected.include_raw, opts.copy_selected.include_jpeg);
@@ -142,13 +171,59 @@ impl Engine {
             }
         }
 
-        // 4. File-name list for Lightroom's filter ("Filename contains").
+        // 4. File-name list for studios or Lightroom's filter ("Filename contains").
+        let delivered: Vec<&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)> =
+            items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
+
         if opts.file_list {
-            let stems: Vec<&str> =
-                items.iter().filter(|i| i.1 == FinalDecision::Selected).map(|i| i.0.stem.as_str()).collect();
+            let stems: Vec<&str> = delivered.iter().map(|i| i.0.stem.as_str()).collect();
             let path = project.root_path.join(FILE_LIST_NAME);
             match crate::pipeline::write_atomic(&path, format!("{}\n", stems.join(", ")).as_bytes()) {
                 Ok(()) => report.file_list_path = Some(path.to_string_lossy().into_owned()),
+                Err(e) => fail(&mut report, "", e.to_string()),
+            }
+        }
+
+        // 5. Retouching Order CSV (UTF-8 BOM so Excel opens Korean cleanly).
+        if opts.retouch_csv {
+            let path = project.root_path.join(RETOUCH_CSV_NAME);
+            let csv = build_retouch_csv(&delivered);
+            match crate::pipeline::write_atomic(&path, csv.as_bytes()) {
+                Ok(()) => report.csv_path = Some(path.to_string_lossy().into_owned()),
+                Err(e) => fail(&mut report, "", e.to_string()),
+            }
+        }
+
+        // 6. Self-contained printable HTML Contact Sheet (print-to-PDF ready).
+        if opts.contact_sheet {
+            let path = project.root_path.join(CONTACT_SHEET_NAME);
+            let html = build_contact_sheet(&project.name, project.target_count, &delivered);
+            match crate::pipeline::write_atomic(&path, html.as_bytes()) {
+                Ok(()) => report.contact_sheet_path = Some(path.to_string_lossy().into_owned()),
+                Err(e) => fail(&mut report, "", e.to_string()),
+            }
+        }
+
+        // 7. ZIP archive of selected files (STORED method, zero-overhead for JPEGs/RAWs).
+        if opts.zip_selected.enabled {
+            let dest_dir = opts
+                .zip_selected
+                .destination
+                .as_deref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| project.root_path.clone());
+            let zip_path = dest_dir.join(ZIP_ARCHIVE_NAME);
+            let files: Vec<PathBuf> = delivered
+                .iter()
+                .flat_map(|(asset, ..)| {
+                    let asset = find(&asset.id).unwrap_or_else(|| asset.clone());
+                    let (media, _) =
+                        files_to_copy(&asset, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
+                    media
+                })
+                .collect();
+            match write_zip_stored(&zip_path, &files) {
+                Ok(()) => report.zip_path = Some(zip_path.to_string_lossy().into_owned()),
                 Err(e) => fail(&mut report, "", e.to_string()),
             }
         }
@@ -199,7 +274,7 @@ fn sanitize_folder_name(name: &str) -> String {
         .collect();
     let cleaned = cleaned.trim_matches('.').trim().to_string();
     if cleaned.is_empty() {
-        "_Rejets Pelli".to_string()
+        "_selo_rejected".to_string()
     } else {
         cleaned
     }
@@ -221,7 +296,7 @@ fn export_folder(dir: &Path) -> Result<()> {
         const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
         file.attributes(FILE_ATTRIBUTE_HIDDEN);
     }
-    let text = "Folder filled by Pelli Instant: its analyses never import these photos again.\n\
+    let text = "Folder filled by selo: its analyses never import these photos again.\n\
                 Delete this file to analyse them.\n";
     file.open(&marker)
         .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
@@ -295,6 +370,250 @@ fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, dir: &Path)
         return Ok(());
     }
     Err(EngineError::io(&dir.join(stem), std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name")))
+}
+
+// ---------------------------------------------------------------------------
+// Studio delivery exports: CSV, HTML Contact Sheet, pure-Rust STORED ZIP
+// ---------------------------------------------------------------------------
+
+fn csv_escape(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
+fn build_retouch_csv(
+    items: &[&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)],
+) -> String {
+    let mut out = String::from("\u{FEFF}No,파일명,원본경로,단계,별점,보정요청사항\r\n");
+    for (idx, (asset, _, mark, _, _)) in items.iter().enumerate() {
+        let file_name = asset
+            .primary
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| asset.rel_path.clone());
+        let fields = [
+            (idx + 1).to_string(),
+            csv_escape(&file_name),
+            csv_escape(&asset.rel_path),
+            csv_escape(stage_label(mark.stage)),
+            mark.rating.to_string(),
+            csv_escape(&mark.retouch_note),
+        ];
+        out.push_str(&fields.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn build_contact_sheet(
+    project_name: &str,
+    target_count: Option<u32>,
+    items: &[&(PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>)],
+) -> String {
+    let quota = target_count.map(|n| format!(" / 목표 {n}장")).unwrap_or_default();
+    let mut cards = String::new();
+    for (idx, (asset, _, mark, _, thumb)) in items.iter().enumerate() {
+        let file_name = asset
+            .primary
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| asset.rel_path.clone());
+        let img_html = thumb
+            .as_ref()
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|bytes| {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                format!("<img src=\"data:image/jpeg;base64,{b64}\" alt=\"{}\" />", html_escape(&file_name))
+            })
+            .unwrap_or_else(|| "<div class=\"ph\">No preview</div>".to_string());
+        let note_html = if mark.retouch_note.trim().is_empty() {
+            String::new()
+        } else {
+            format!("<p class=\"note\">{}</p>", html_escape(mark.retouch_note.trim()))
+        };
+        let badge = if mark.stage != SelectionStage::None {
+            format!("<span class=\"badge\">{}</span>", html_escape(stage_label(mark.stage)))
+        } else {
+            String::new()
+        };
+        cards.push_str(&format!(
+            "<article class=\"card\"><div class=\"thumb\">{img_html}<span class=\"idx\">#{}</span>{badge}</div><div class=\"meta\"><div class=\"name\">{}</div>{note_html}</div></article>\n",
+            idx + 1,
+            html_escape(&file_name),
+        ));
+    }
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title} — selo 셀렉 시트</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; padding: 28px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif; background: #fafafa; color: #18181b; }}
+  header {{ display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #e4e4e7; padding-bottom: 14px; margin-bottom: 22px; }}
+  h1 {{ margin: 0; font-size: 20px; font-weight: 700; }}
+  .summary {{ font-size: 13px; color: #52525b; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }}
+  .card {{ background: #fff; border: 1px solid #e4e4e7; border-radius: 10px; overflow: hidden; break-inside: avoid; }}
+  .thumb {{ position: relative; aspect-ratio: 4 / 3; background: #f4f4f5; display: flex; align-items: center; justify-content: center; overflow: hidden; }}
+  .thumb img {{ width: 100%; height: 100%; object-fit: contain; }}
+  .ph {{ font-size: 11px; color: #a1a1aa; }}
+  .idx {{ position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,0.68); color: #fff; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 999px; }}
+  .badge {{ position: absolute; right: 6px; top: 6px; background: #5840f0; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }}
+  .meta {{ padding: 8px 10px; }}
+  .name {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; word-break: break-all; }}
+  .note {{ margin: 5px 0 0; font-size: 11px; color: #4338ca; background: #eef2ff; padding: 4px 6px; border-radius: 6px; line-height: 1.35; }}
+  @media print {{ body {{ padding: 10px; background: #fff; }} .grid {{ grid-template-columns: repeat(4, 1fr); gap: 8px; }} }}
+</style>
+</head>
+<body>
+<header>
+  <h1>{title}</h1>
+  <div class="summary">선택 {count}장{quota} · selo</div>
+</header>
+<main class="grid">
+{cards}
+</main>
+</body>
+</html>
+"#,
+        title = html_escape(project_name),
+        count = items.len(),
+        quota = html_escape(&quota),
+        cards = cards
+    )
+}
+
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Write a standard ZIP archive using STORED (uncompressed) entries with UTF-8 names.
+/// Atomic via temporary file in the same directory.
+fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| EngineError::io(parent, e))?;
+    }
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| ZIP_ARCHIVE_NAME.into());
+    let tmp = dest.with_file_name(format!(".{name}.selo-tmp"));
+
+    let result = (|| -> std::io::Result<()> {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        let mut central: Vec<(Vec<u8>, u32, u32, u32)> = Vec::with_capacity(files.len());
+        let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut offset: u32 = 0;
+
+        for src in files {
+            let data = std::fs::read(src)?;
+            let base = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into());
+            let mut entry_name = base.clone();
+            let mut dup = 1u32;
+            while !used_names.insert(entry_name.to_lowercase()) {
+                let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into());
+                let ext = src.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+                entry_name = format!("{stem}-{dup}{ext}");
+                dup += 1;
+            }
+            let name_bytes = entry_name.into_bytes();
+            let crc = crc32_ieee(&data);
+            let size = u32::try_from(data.len()).map_err(|_| std::io::Error::other("file exceeds 4 GB ZIP limit"))?;
+            let name_len = u16::try_from(name_bytes.len()).map_err(|_| std::io::Error::other("file name too long"))?;
+
+            // Local file header (30 bytes + name)
+            out.write_all(&0x0403_4B50u32.to_le_bytes())?; // signature
+            out.write_all(&20u16.to_le_bytes())?; // version needed (2.0)
+            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 filename flag
+            out.write_all(&0u16.to_le_bytes())?; // compression method: STORED
+            out.write_all(&0u16.to_le_bytes())?; // mod time
+            out.write_all(&0u16.to_le_bytes())?; // mod date
+            out.write_all(&crc.to_le_bytes())?;
+            out.write_all(&size.to_le_bytes())?;
+            out.write_all(&size.to_le_bytes())?;
+            out.write_all(&name_len.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?; // extra length
+            out.write_all(&name_bytes)?;
+            out.write_all(&data)?;
+
+            central.push((name_bytes.clone(), crc, size, offset));
+            offset = offset
+                .checked_add(30 + name_bytes.len() as u32 + size)
+                .ok_or_else(|| std::io::Error::other("ZIP archive exceeds 4 GB"))?;
+        }
+
+        let cd_start = offset;
+        let mut cd_size: u32 = 0;
+        for (name_bytes, crc, size, local_offset) in &central {
+            let name_len = name_bytes.len() as u16;
+            out.write_all(&0x0201_4B50u32.to_le_bytes())?; // central dir signature
+            out.write_all(&20u16.to_le_bytes())?; // version made by
+            out.write_all(&20u16.to_le_bytes())?; // version needed
+            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 flag
+            out.write_all(&0u16.to_le_bytes())?; // STORED
+            out.write_all(&0u16.to_le_bytes())?; // mod time
+            out.write_all(&0u16.to_le_bytes())?; // mod date
+            out.write_all(&crc.to_le_bytes())?;
+            out.write_all(&size.to_le_bytes())?;
+            out.write_all(&size.to_le_bytes())?;
+            out.write_all(&name_len.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?; // extra len
+            out.write_all(&0u16.to_le_bytes())?; // comment len
+            out.write_all(&0u16.to_le_bytes())?; // disk start
+            out.write_all(&0u16.to_le_bytes())?; // internal attr
+            out.write_all(&0u32.to_le_bytes())?; // external attr
+            out.write_all(&local_offset.to_le_bytes())?;
+            out.write_all(name_bytes)?;
+            cd_size += 46 + name_bytes.len() as u32;
+        }
+
+        let count = u16::try_from(central.len()).map_err(|_| std::io::Error::other("too many ZIP entries"))?;
+        out.write_all(&0x0605_4B50u32.to_le_bytes())?; // EOCD signature
+        out.write_all(&0u16.to_le_bytes())?; // disk num
+        out.write_all(&0u16.to_le_bytes())?; // cd start disk
+        out.write_all(&count.to_le_bytes())?;
+        out.write_all(&count.to_le_bytes())?;
+        out.write_all(&cd_size.to_le_bytes())?;
+        out.write_all(&cd_start.to_le_bytes())?;
+        out.write_all(&0u16.to_le_bytes())?; // comment len
+        out.flush()?;
+        drop(out);
+
+        std::fs::rename(&tmp, dest)
+    })();
+
+    result.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        EngineError::io(dest, e)
+    })
 }
 
 /// Copy `src` to `target` through a hidden temporary file in the same
@@ -397,7 +716,47 @@ mod tests {
     #[test]
     fn folder_names() {
         assert_eq!(sanitize_folder_name("  ../Rejets:2 "), "-Rejets-2");
-        assert_eq!(sanitize_folder_name(""), "_Rejets Pelli");
+        assert_eq!(sanitize_folder_name(""), "_selo_rejected");
+    }
+
+    #[test]
+    fn studio_exports_csv_html_and_zip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let img = write(&tmp.path().join("IMG_0001.JPG"), b"jpeg-bytes-here");
+        let a = PhotoAsset {
+            id: "1".into(),
+            rel_path: "IMG_0001.JPG".into(),
+            stem: "IMG_0001".into(),
+            primary: SourceFile { path: img.clone(), kind: FileKind::Jpeg, size: 15, modified_ms: 1 },
+            companions: vec![],
+            xmp_sidecar: None,
+        };
+        let mark = UserMark {
+            flag: Flag::Pick,
+            rating: 5,
+            label: ColorLabel::Green,
+            stage: SelectionStage::Final,
+            retouch_note: "팔뚝 정리, 배경 사람 제거".into(),
+        };
+        let entry = (a, FinalDecision::Selected, mark, None, None);
+        let list = [&entry];
+
+        let csv = build_retouch_csv(&list);
+        assert!(csv.starts_with('\u{FEFF}'));
+        assert!(csv.contains("IMG_0001.JPG"));
+        assert!(csv.contains("최종 확정"));
+        assert!(csv.contains("\"팔뚝 정리, 배경 사람 제거\""));
+
+        let html = build_contact_sheet("본식 스냅", Some(50), &list);
+        assert!(html.contains("본식 스냅"));
+        assert!(html.contains("목표 50장"));
+        assert!(html.contains("팔뚝 정리, 배경 사람 제거"));
+
+        let zip_path = tmp.path().join("out.zip");
+        write_zip_stored(&zip_path, &[img]).unwrap();
+        let raw = std::fs::read(&zip_path).unwrap();
+        assert_eq!(&raw[0..4], b"PK\x03\x04");
+        assert!(raw.windows(15).any(|w| w == b"jpeg-bytes-here"));
     }
 
     fn write(path: &Path, data: &[u8]) -> PathBuf {

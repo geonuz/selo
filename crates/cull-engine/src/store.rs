@@ -5,15 +5,15 @@
 
 use crate::EngineError;
 use cull_types::{
-    ColorLabel, CullSettings, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SourceFile, SubjectObservation,
-    TechnicalMetrics, UserMark,
+    ColorLabel, CullSettings, EventType, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SelectionStage,
+    SourceFile, SubjectObservation, TechnicalMetrics, UserMark,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Version of [`SCHEMA`], kept in `kv.schema_version`.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS project (
@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS project (
     analyzed_at     INTEGER,
     settings_json   TEXT NOT NULL,
     -- 'standard' or 'maximum': precision of the last analysis.
-    precision       TEXT
+    precision       TEXT,
+    target_count    INTEGER,
+    reserve_count   INTEGER NOT NULL DEFAULT 0,
+    event_type      TEXT NOT NULL DEFAULT 'general'
 );
 CREATE TABLE IF NOT EXISTS photo (
     project_id      TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
@@ -64,6 +67,8 @@ CREATE TABLE IF NOT EXISTS mark (
     flag            TEXT NOT NULL,
     rating          INTEGER NOT NULL,
     label           TEXT NOT NULL,
+    stage           TEXT NOT NULL DEFAULT 'none',
+    retouch_note    TEXT NOT NULL DEFAULT '',
     updated_at      INTEGER NOT NULL,
     PRIMARY KEY (project_id, photo_id),
     FOREIGN KEY (project_id, photo_id) REFERENCES photo(project_id, id) ON DELETE CASCADE
@@ -108,6 +113,12 @@ pub struct ProjectRow {
     pub settings: CullSettings,
     /// Precision of the last analysis.
     pub precision: Option<Precision>,
+    /// Target number of photos to select (e.g. 50, 60).
+    pub target_count: Option<u32>,
+    /// Optional backup/reserve count.
+    pub reserve_count: u32,
+    /// Event preset (`general` | `wedding` | `doljanchi`).
+    pub event_type: EventType,
 }
 
 /// Everything stored about one analysed photo.
@@ -179,6 +190,38 @@ fn precision_str(p: Precision) -> &'static str {
     }
 }
 
+fn event_type_str(e: EventType) -> &'static str {
+    match e {
+        EventType::General => "general",
+        EventType::Wedding => "wedding",
+        EventType::Doljanchi => "doljanchi",
+    }
+}
+
+fn parse_event_type(s: &str) -> EventType {
+    match s {
+        "wedding" => EventType::Wedding,
+        "doljanchi" => EventType::Doljanchi,
+        _ => EventType::General,
+    }
+}
+
+fn stage_str(s: SelectionStage) -> &'static str {
+    match s {
+        SelectionStage::None => "none",
+        SelectionStage::Shortlist => "shortlist",
+        SelectionStage::Final => "final",
+    }
+}
+
+fn parse_stage(s: &str) -> SelectionStage {
+    match s {
+        "shortlist" => SelectionStage::Shortlist,
+        "final" => SelectionStage::Final,
+        _ => SelectionStage::None,
+    }
+}
+
 fn embedding_to_blob(e: &[f32]) -> Vec<u8> {
     e.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
@@ -205,11 +248,38 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(SCHEMA)?;
+        Self::migrate(&conn)?;
         conn.execute(
-            "INSERT OR IGNORE INTO kv(key, value) VALUES ('schema_version', ?1)",
+            "INSERT INTO kv(key, value) VALUES ('schema_version', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SCHEMA_VERSION.to_string()],
         )?;
         Ok(Store { conn })
+    }
+
+    /// Idempotently adds columns introduced in schema v2 to existing libraries.
+    fn migrate(conn: &Connection) -> Result<(), EngineError> {
+        let has_col = |table: &str, col: &str| -> Result<bool, EngineError> {
+            let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+            let names = st.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<Vec<_>, _>>()?;
+            Ok(names.iter().any(|n| n == col))
+        };
+        if !has_col("project", "target_count")? {
+            conn.execute("ALTER TABLE project ADD COLUMN target_count INTEGER", [])?;
+        }
+        if !has_col("project", "reserve_count")? {
+            conn.execute("ALTER TABLE project ADD COLUMN reserve_count INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        if !has_col("project", "event_type")? {
+            conn.execute("ALTER TABLE project ADD COLUMN event_type TEXT NOT NULL DEFAULT 'general'", [])?;
+        }
+        if !has_col("mark", "stage")? {
+            conn.execute("ALTER TABLE mark ADD COLUMN stage TEXT NOT NULL DEFAULT 'none'", [])?;
+        }
+        if !has_col("mark", "retouch_note")? {
+            conn.execute("ALTER TABLE mark ADD COLUMN retouch_note TEXT NOT NULL DEFAULT ''", [])?;
+        }
+        Ok(())
     }
 
     // -- key/value ---------------------------------------------------------
@@ -237,6 +307,9 @@ impl Store {
     fn project_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
         let settings_json: String = r.get(7)?;
         let precision: Option<String> = r.get(8)?;
+        let target_count: Option<i64> = r.get(9)?;
+        let reserve_count: i64 = r.get(10)?;
+        let event_type: String = r.get(11)?;
         Ok(ProjectRow {
             id: r.get(0)?,
             root_path: PathBuf::from(r.get::<_, String>(1)?),
@@ -247,11 +320,14 @@ impl Store {
             analyzed_at: r.get(6)?,
             settings: serde_json::from_str(&settings_json).unwrap_or_default(),
             precision: precision.and_then(|p| serde_json::from_value(serde_json::Value::String(p)).ok()),
+            target_count: target_count.and_then(|n| u32::try_from(n).ok()).filter(|&n| n > 0),
+            reserve_count: u32::try_from(reserve_count.max(0)).unwrap_or(0),
+            event_type: parse_event_type(&event_type),
         })
     }
 
     const PROJECT_COLS: &'static str = "id, root_path, name, recursive, created_at, \
-        last_opened_at, analyzed_at, settings_json, precision";
+        last_opened_at, analyzed_at, settings_json, precision, target_count, reserve_count, event_type";
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>, EngineError> {
         let mut st =
@@ -274,12 +350,14 @@ impl Store {
     pub fn upsert_project(&self, p: &ProjectRow) -> Result<(), EngineError> {
         self.conn.execute(
             "INSERT INTO project (id, root_path, name, recursive, created_at, last_opened_at,
-                                  analyzed_at, settings_json, precision)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                                  analyzed_at, settings_json, precision, target_count, reserve_count, event_type)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, recursive = excluded.recursive,
                 last_opened_at = excluded.last_opened_at, analyzed_at = excluded.analyzed_at,
-                settings_json = excluded.settings_json, precision = excluded.precision",
+                settings_json = excluded.settings_json, precision = excluded.precision,
+                target_count = excluded.target_count, reserve_count = excluded.reserve_count,
+                event_type = excluded.event_type",
             params![
                 p.id,
                 p.root_path.to_string_lossy(),
@@ -290,6 +368,9 @@ impl Store {
                 p.analyzed_at,
                 serde_json::to_string(&p.settings)?,
                 p.precision.map(precision_str),
+                p.target_count.map(|n| n as i64),
+                p.reserve_count as i64,
+                event_type_str(p.event_type),
             ],
         )?;
         Ok(())
@@ -503,7 +584,9 @@ impl Store {
     // -- marks -------------------------------------------------------------
 
     pub fn marks(&self, project_id: &str) -> Result<Vec<(String, UserMark)>, EngineError> {
-        let mut st = self.conn.prepare("SELECT photo_id, flag, rating, label FROM mark WHERE project_id = ?1")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT photo_id, flag, rating, label, stage, retouch_note FROM mark WHERE project_id = ?1")?;
         let rows = st.query_map(params![project_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -511,6 +594,8 @@ impl Store {
                     flag: parse_flag(&r.get::<_, String>(1)?),
                     rating: r.get::<_, i64>(2)?.clamp(0, 5) as u8,
                     label: parse_label(&r.get::<_, String>(3)?),
+                    stage: parse_stage(&r.get::<_, String>(4)?),
+                    retouch_note: r.get::<_, String>(5)?,
                 },
             ))
         })?;
@@ -527,11 +612,20 @@ impl Store {
         let tx = self.conn.transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, stage, retouch_note, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
             for (id, m) in marks {
-                st.execute(params![project_id, id, flag_str(m.flag), m.rating as i64, label_str(m.label), now])?;
+                st.execute(params![
+                    project_id,
+                    id,
+                    flag_str(m.flag),
+                    m.rating as i64,
+                    label_str(m.label),
+                    stage_str(m.stage),
+                    m.retouch_note,
+                    now
+                ])?;
             }
         }
         tx.commit()?;
@@ -640,6 +734,9 @@ mod tests {
             analyzed_at: None,
             settings: CullSettings::default(),
             precision: Some(Precision::Maximum),
+            target_count: Some(60),
+            reserve_count: 5,
+            event_type: EventType::Wedding,
         };
         s.upsert_project(&p).unwrap();
         s.sync_photos("p", &[asset("a", "IMG_10.jpg"), asset("b", "IMG_2.jpg")]).unwrap();
@@ -672,12 +769,23 @@ mod tests {
         assert_eq!(a[0].embedding.as_deref(), Some(&[0.5f32, -1.0][..]));
         assert_eq!(a[0].search_embedding.as_deref(), Some(&[0.25f32][..]));
         assert_eq!(s.project("p").unwrap().unwrap().precision, Some(Precision::Maximum));
-        s.save_marks("p", &[("a".into(), UserMark { flag: Flag::Pick, rating: 4, label: ColorLabel::Green })], 9)
-            .unwrap();
+        assert_eq!(s.project("p").unwrap().unwrap().target_count, Some(60));
+        assert_eq!(s.project("p").unwrap().unwrap().reserve_count, 5);
+        assert_eq!(s.project("p").unwrap().unwrap().event_type, EventType::Wedding);
+        let mark_with_note = UserMark {
+            flag: Flag::Pick,
+            rating: 4,
+            label: ColorLabel::Green,
+            stage: SelectionStage::Final,
+            retouch_note: "팔뚝 정리".into(),
+        };
+        s.save_marks("p", &[("a".into(), mark_with_note.clone())], 9).unwrap();
         assert_eq!(s.marks("p").unwrap()[0].1.rating, 4);
+        assert_eq!(s.marks("p").unwrap()[0].1.stage, SelectionStage::Final);
+        assert_eq!(s.marks("p").unwrap()[0].1.retouch_note, "팔뚝 정리");
         // Analysed again: the photographer's mark stays.
         assert!(s.save_analyses("p", &[row], |_| true, 8).unwrap().is_empty());
-        assert_eq!(s.marks("p").unwrap()[0].1, UserMark { flag: Flag::Pick, rating: 4, label: ColorLabel::Green });
+        assert_eq!(s.marks("p").unwrap()[0].1, mark_with_note);
         // Uploads are remembered per gallery.
         s.mark_uploaded("p", "g1", "a", (10, 1), 5).unwrap();
         assert_eq!(s.uploaded("p", "g1").unwrap().get("a"), Some(&(10, 1)));
@@ -694,5 +802,48 @@ mod tests {
         s.delete_project("p").unwrap();
         assert!(s.projects().unwrap().is_empty());
         assert!(s.run_totals().unwrap().is_empty(), "forgotten with their project");
+    }
+
+    #[test]
+    fn migrates_v1_schema_to_v2() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("legacy.sqlite");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE project (
+                    id TEXT PRIMARY KEY, root_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+                    recursive INTEGER NOT NULL, created_at INTEGER NOT NULL, last_opened_at INTEGER NOT NULL,
+                    analyzed_at INTEGER, settings_json TEXT NOT NULL, precision TEXT
+                );
+                CREATE TABLE photo (
+                    project_id TEXT NOT NULL, id TEXT NOT NULL, rel_path TEXT NOT NULL,
+                    asset_json TEXT NOT NULL, present INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (project_id, id)
+                );
+                CREATE TABLE mark (
+                    project_id TEXT NOT NULL, photo_id TEXT NOT NULL, flag TEXT NOT NULL,
+                    rating INTEGER NOT NULL, label TEXT NOT NULL, updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (project_id, photo_id)
+                );
+                CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO kv VALUES ('schema_version', '1');
+                INSERT INTO project VALUES ('p1', '/shoot', 'Shoot', 1, 10, 20, NULL, '{}', NULL);
+                INSERT INTO photo VALUES ('p1', 'ph1', 'IMG_1.JPG', '{}', 1);
+                INSERT INTO mark VALUES ('p1', 'ph1', 'pick', 5, 'green', 30);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("2"));
+        let p = store.project("p1").unwrap().unwrap();
+        assert_eq!(p.target_count, None);
+        assert_eq!(p.reserve_count, 0);
+        assert_eq!(p.event_type, EventType::General);
+        let marks = store.marks("p1").unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].1.flag, Flag::Pick);
+        assert_eq!(marks[0].1.stage, SelectionStage::None);
+        assert_eq!(marks[0].1.retouch_note, "");
     }
 }

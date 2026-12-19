@@ -162,7 +162,7 @@ fn full_workflow_without_models() {
         .set_marks(
             &project.id,
             std::slice::from_ref(&blurred_id),
-            MarkPatch { flag: Some(Flag::Pick), rating: Some(4), label: None },
+            MarkPatch { flag: Some(Flag::Pick), rating: Some(4), ..Default::default() },
         )
         .unwrap();
     assert_eq!(views[0].decision, cull_engine::cull_types::FinalDecision::Selected);
@@ -171,7 +171,7 @@ fn full_workflow_without_models() {
         .set_marks(
             &project.id,
             std::slice::from_ref(&pair_id),
-            MarkPatch { flag: Some(Flag::Pick), rating: Some(5), label: None },
+            MarkPatch { flag: Some(Flag::Pick), rating: Some(5), ..Default::default() },
         )
         .unwrap();
 
@@ -201,6 +201,10 @@ fn full_workflow_without_models() {
                 },
                 move_rejected: MoveRejectedOptions { enabled: true, folder_name: "_Rejets Pelli".into() },
                 file_list: true,
+                scope: Default::default(),
+                retouch_csv: true,
+                contact_sheet: true,
+                zip_selected: Default::default(),
             },
         )
         .unwrap();
@@ -312,7 +316,7 @@ fn an_empty_reopening_keeps_the_project() {
     let engine = engine_in(tmp.path());
     let project = engine.open_folder(&shoot, true).unwrap();
     let id = engine.get_project(&project.id).unwrap().photos[0].id.clone();
-    let pick = MarkPatch { flag: Some(Flag::Pick), rating: Some(5), label: None };
+    let pick = MarkPatch { flag: Some(Flag::Pick), rating: Some(5), ..Default::default() };
     engine.set_marks(&project.id, std::slice::from_ref(&id), pick).unwrap();
 
     // Without its sub-folders, the folder has no photo: nothing is removed.
@@ -388,7 +392,7 @@ fn camera_ratings_become_the_photographers_marks() {
     let mark = |engine: &Engine, name: &str| photos(engine).into_iter().find(|p| p.file_name == name).unwrap().mark;
 
     // Marked before its analysis: the photographer's choice stays.
-    let blue = MarkPatch { flag: None, rating: None, label: Some(ColorLabel::Blue) };
+    let blue = MarkPatch { label: Some(ColorLabel::Blue), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0004.jpg")], blue).unwrap();
     engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
 
@@ -424,6 +428,10 @@ fn camera_ratings_become_the_photographers_marks() {
         },
         move_rejected: MoveRejectedOptions { enabled: false, folder_name: "_Rejets Pelli".into() },
         file_list: false,
+        scope: Default::default(),
+        retouch_csv: false,
+        contact_sheet: false,
+        zip_selected: Default::default(),
     };
     assert_eq!(engine.export_project(&project.id, &xmp_only).unwrap().xmp_written, 1);
     let xmp = std::fs::read_to_string(shoot.join("IMG_0006.xmp")).unwrap();
@@ -434,7 +442,7 @@ fn camera_ratings_become_the_photographers_marks() {
 
     // The photographer removes the stars: they never come back, through a
     // reopening, a new analysis of the photo or a restart.
-    let unrated = MarkPatch { flag: None, rating: Some(0), label: None };
+    let unrated = MarkPatch { rating: Some(0), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0001.jpg")], unrated).unwrap();
     engine.open_folder(&shoot, true).unwrap();
     engine.clear_cache().unwrap();
@@ -470,7 +478,7 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
         engine.get_project(&project.id).unwrap().photos.into_iter().find(|p| p.file_name == name).unwrap().id
     };
     let flag = |name: &str, flag| {
-        let patch = MarkPatch { flag: Some(flag), rating: None, label: None };
+        let patch = MarkPatch { flag: Some(flag), ..Default::default() };
         engine.set_marks(&project.id, &[id(name)], patch).unwrap();
     };
     flag("IMG_0300.dng", Flag::Pick);
@@ -526,7 +534,7 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     assert!(read("IMG_0302.xmp").contains("xmp:Label=\"Client pick\""));
 
     // Unflagged in Pelli: the decision is the AI's again, and so is the flag.
-    let unflag = MarkPatch { flag: Some(Flag::None), rating: None, label: None };
+    let unflag = MarkPatch { flag: Some(Flag::None), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0300.dng")], unflag).unwrap();
     export(&options);
     let data = engine.get_project(&project.id).unwrap();

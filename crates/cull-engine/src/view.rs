@@ -2,11 +2,21 @@
 //! change both together.
 
 use cull_types::{
-    Assessment, ColorLabel, CullSettings, FileKind, FinalDecision, LabelLanguage, NormRect, Precision, Reason, Scene,
-    SimilarGroup, UserMark,
+    Assessment, ColorLabel, CullSettings, EventType, FileKind, FinalDecision, LabelLanguage, NormRect, Precision,
+    Reason, Scene, SelectionStage, SimilarGroup, UserMark,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
+
+/// Deserializes a JSON field that distinguishes between absent (`None`),
+/// explicit `null` (`Some(None)`), and a value (`Some(Some(v))`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +106,25 @@ pub struct ProjectSummary {
     pub settings: CullSettings,
     /// Precision of the last analysis, `None` before the first one.
     pub precision: Option<Precision>,
+    /// Target number of photos to deliver/retouch (e.g. 50, 60, 80). `None` = no quota.
+    #[serde(default)]
+    pub target_count: Option<u32>,
+    /// Optional backup/reserve picks count beyond the target quota.
+    #[serde(default)]
+    pub reserve_count: u32,
+    /// Event preset (`general`, `wedding`, `doljanchi`).
+    #[serde(default)]
+    pub event_type: EventType,
+}
+
+/// Partial update of project-level selection goal / event metadata.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectMetaPatch {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub target_count: Option<Option<u32>>,
+    pub reserve_count: Option<u32>,
+    pub event_type: Option<EventType>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -134,12 +163,16 @@ pub struct SearchHit {
 }
 
 /// Partial update of a [`UserMark`] (`setMarks` patch).
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MarkPatch {
     pub flag: Option<cull_types::Flag>,
     pub rating: Option<u8>,
     pub label: Option<ColorLabel>,
+    #[serde(default)]
+    pub stage: Option<SelectionStage>,
+    #[serde(default)]
+    pub retouch_note: Option<String>,
 }
 
 impl MarkPatch {
@@ -152,6 +185,12 @@ impl MarkPatch {
         }
         if let Some(l) = self.label {
             mark.label = l;
+        }
+        if let Some(s) = self.stage {
+            mark.stage = s;
+        }
+        if let Some(ref note) = self.retouch_note {
+            mark.retouch_note = note.trim().to_string();
         }
     }
 }
@@ -209,6 +248,35 @@ pub struct MoveRejectedOptions {
     pub folder_name: String,
 }
 
+/// Which subset of photos to export for studio delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportScope {
+    /// All selected photos (`FinalDecision::Selected`).
+    #[default]
+    Selected,
+    /// Only photos promoted to the `Final` stage (`최종 확정`).
+    FinalOnly,
+    /// Photos in either `Shortlist` (`찜`) or `Final` (`최종 확정`).
+    ShortlistAndFinal,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ZipSelectedOptions {
+    pub enabled: bool,
+    /// Optional destination folder; defaults to the project root.
+    pub destination: Option<String>,
+    #[serde(default = "default_true")]
+    pub include_raw: bool,
+    #[serde(default = "default_true")]
+    pub include_jpeg: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportOptions {
@@ -216,6 +284,18 @@ pub struct ExportOptions {
     pub copy_selected: CopySelectedOptions,
     pub move_rejected: MoveRejectedOptions,
     pub file_list: bool,
+    /// Which photos to include in delivery exports (list, CSV, contact sheet, copy, ZIP).
+    #[serde(default)]
+    pub scope: ExportScope,
+    /// Write UTF-8 BOM CSV with filenames, stage, rating, and retouching notes.
+    #[serde(default)]
+    pub retouch_csv: bool,
+    /// Write self-contained printable HTML contact sheet with thumbnails & retouching notes.
+    #[serde(default)]
+    pub contact_sheet: bool,
+    /// Package selected photos into a ZIP archive (zero-compression STORED for speed).
+    #[serde(default)]
+    pub zip_selected: ZipSelectedOptions,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -232,6 +312,12 @@ pub struct ExportReport {
     pub copied: u32,
     pub moved: u32,
     pub file_list_path: Option<String>,
+    #[serde(default)]
+    pub csv_path: Option<String>,
+    #[serde(default)]
+    pub contact_sheet_path: Option<String>,
+    #[serde(default)]
+    pub zip_path: Option<String>,
     pub errors: Vec<ExportError>,
 }
 

@@ -1,4 +1,4 @@
-import { Award, Check, Flag, Layers } from 'lucide-react'
+import { Award, BadgeCheck, Check, Flag, Heart, Layers, StickyNote } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
 import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
 import { LabelSwatch, StarsBadge } from '@/components/ui/Marks'
@@ -7,6 +7,7 @@ import type { PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useT, type Translate } from '@/lib/i18n'
+import { assessRetouchability } from '@/lib/retouch'
 import { framePosition, isBest } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -61,6 +62,8 @@ export const PhotoCard = memo(function PhotoCard({
   const pending = photo.status !== 'analyzed'
   const rejected = !pending && photo.decision === 'rejected'
   const reasons = photo.assessment?.reasons ?? []
+  const retouchability = assessRetouchability(reasons)
+  const hasNote = photo.mark.retouchNote.trim().length > 0
   const groupSize = group?.photoIds.length ?? 0
   const closed = stacked && !expanded
   const best = isBest(group, shownId)
@@ -120,13 +123,34 @@ export const PhotoCard = memo(function PhotoCard({
           </span>
         )}
         {!selected && reasons.length > 0 && (
-          <div className="pointer-events-none absolute left-2 top-2 flex gap-1 opacity-0 transition-opacity duration-200 group-hover/card:opacity-100">
+          <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-200 group-hover/card:opacity-100">
             {reasons.slice(0, 3).map((r) => (
               <span key={r} title={t(`reason.${r}`)} className="flex size-6 items-center justify-center rounded-full bg-black/65 text-white/90">
                 <ReasonIcon reason={r} className="size-3.5" />
               </span>
             ))}
+            {retouchability && (
+              <span
+                className={cn(
+                  'rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm',
+                  retouchability === 'unrecoverable' ? 'bg-rose-600/90 text-white' : 'bg-amber-500/90 text-[#1b1200]',
+                )}
+              >
+                {t(retouchability === 'unrecoverable' ? 'selo.retouch.unrecoverableBadge' : 'selo.retouch.retouchableBadge')}
+              </span>
+            )}
           </div>
+        )}
+        {photo.mark.stage !== 'none' && (
+          <span
+            className={cn(
+              'pointer-events-none absolute bottom-2 left-2 inline-flex h-5 items-center gap-1 rounded-full px-2 text-[10px] font-semibold shadow-md',
+              photo.mark.stage === 'final' ? 'bg-[#5840f0] text-white' : 'bg-rose-500/90 text-white',
+            )}
+          >
+            {photo.mark.stage === 'final' ? <BadgeCheck className="size-3" aria-hidden /> : <Heart className="size-3 fill-current" aria-hidden />}
+            {t(photo.mark.stage === 'final' ? 'selo.funnel.stageFinal' : 'selo.funnel.stageShortlist')}
+          </span>
         )}
         {inDuplicates && best && (
           <span className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-full bg-[#5840f0] px-2 text-[11px] font-semibold text-white shadow-md shadow-[#5840f0]/30">
@@ -160,6 +184,11 @@ export const PhotoCard = memo(function PhotoCard({
         <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={pending} size={7} />
         <span className={cn('min-w-0 flex-1 truncate text-xs', rejected ? 'text-default-400' : 'text-default-600')}>{photo.fileName}</span>
         <LabelSwatch label={photo.mark.label} size={8} />
+        {hasNote && (
+          <span title={photo.mark.retouchNote} className="flex text-amber-400">
+            <StickyNote className="size-3" aria-label={t('selo.retouch.noteTitle')} />
+          </span>
+        )}
         <StarsBadge rating={photo.mark.rating} />
         {photo.mark.flag !== 'none' && <Flag className={cn('size-3', DECISION_TEXT[photo.decision], photo.mark.flag === 'pick' && 'fill-current')} aria-hidden />}
         {/* The best of an unfolded or walked burst, wherever it sits in it. */}

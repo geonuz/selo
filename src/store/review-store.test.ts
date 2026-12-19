@@ -301,4 +301,32 @@ describe('review store', () => {
     expect(useReviewStore.getState().photos[id].thumbUrl).toBe('blob:thumb')
     expect(useReviewStore.getState().filters.tab).toBe('rejected')
   })
+
+  it('tracks 3-stage funnel picks, retouch notes, and target quota metadata', async () => {
+    const { mock } = await setup()
+    const [a, b] = useReviewStore.getState().visibleIds
+    await useReviewStore.getState().toggleStage('shortlist', { ids: [a] })
+    await useReviewStore.getState().toggleStage('final', { ids: [b] })
+    await useReviewStore.getState().mark({ retouchNote: '팔뚝 정리' }, { ids: [b], advance: false })
+
+    const s = useReviewStore.getState()
+    expect(s.stageCounts).toEqual({ shortlist: 2, final: 1, noted: 1 })
+    expect(s.photos[a].mark.stage).toBe('shortlist')
+    expect(s.photos[b].mark.stage).toBe('final')
+    expect(s.photos[b].mark.retouchNote).toBe('팔뚝 정리')
+
+    s.setFunnel('final')
+    expect(useReviewStore.getState().visibleIds).toEqual([b])
+    s.setFunnel('shortlist')
+    expect(useReviewStore.getState().visibleIds).toContain(a)
+    expect(useReviewStore.getState().visibleIds).toContain(b)
+
+    await useReviewStore.getState().updateProjectMeta({ targetCount: 60, reserveCount: 5, eventType: 'doljanchi' })
+    expect(useReviewStore.getState().project?.targetCount).toBe(60)
+    expect(useReviewStore.getState().project?.reserveCount).toBe(5)
+    expect(useReviewStore.getState().project?.eventType).toBe('doljanchi')
+    const persisted = await mock.getProject(PROJECT)
+    expect(persisted.project.targetCount).toBe(60)
+    expect(persisted.project.eventType).toBe('doljanchi')
+  })
 })

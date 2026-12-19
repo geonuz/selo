@@ -38,6 +38,12 @@ export type Sensitivity = 'strict' | 'balanced' | 'lenient'
 export type Flag = 'none' | 'pick' | 'reject'
 export type ColorLabel = 'none' | 'red' | 'yellow' | 'green' | 'blue' | 'purple'
 export type FinalDecision = 'selected' | 'toReview' | 'rejected'
+/** Event preset for non-professional event photo selection workflows. */
+export type EventType = 'general' | 'wedding' | 'doljanchi'
+/** 3-stage selection funnel: none -> shortlist (찜) -> final (최종 확정). */
+export type SelectionStage = 'none' | 'shortlist' | 'final'
+/** Which subset of photos to include in studio delivery exports. */
+export type ExportScope = 'selected' | 'finalOnly' | 'shortlistAndFinal'
 /** `loading`: the Maximum pack's models load, before the first photo. */
 export type Stage = 'scanning' | 'loading' | 'analyzing' | 'grouping' | 'done'
 export interface NormRect {
@@ -127,6 +133,10 @@ export interface UserMark {
   /** 0..5 */
   rating: number
   label: ColorLabel
+  /** 3-stage funnel stage (`none` | `shortlist` | `final`) */
+  stage: SelectionStage
+  /** per-photo retouching note for the studio/photographer */
+  retouchNote: string
 }
 
 export interface SimilarGroup {
@@ -231,6 +241,18 @@ export interface ProjectSummary {
    * ready: `startAnalysis` re-measures its photos.
    */
   precision: Precision | null
+  /** target photo count for retouching delivery (e.g. 50, 60, 80); null = no quota */
+  targetCount: number | null
+  /** optional backup/reserve picks count beyond the target quota */
+  reserveCount: number
+  /** event preset (`general`, `wedding`, `doljanchi`) */
+  eventType: EventType
+}
+
+export interface ProjectMetaPatch {
+  targetCount?: number | null
+  reserveCount?: number
+  eventType?: EventType
 }
 
 export interface ProjectData {
@@ -313,6 +335,12 @@ export interface ShootStats {
   photos: number
   counts: DecisionCounts
   precision: Precision | null
+}
+
+export interface ProjectMetaPatch {
+  targetCount?: number | null
+  reserveCount?: number
+  eventType?: EventType
 }
 
 export interface StatsDetail {
@@ -460,6 +488,13 @@ export interface XmpExportOptions {
   keepUserMarks: boolean
 }
 
+export interface ZipSelectedOptions {
+  enabled: boolean
+  destination: string | null
+  includeRaw: boolean
+  includeJpeg: boolean
+}
+
 export interface ExportOptions {
   xmp: XmpExportOptions
   copySelected: {
@@ -476,8 +511,16 @@ export interface ExportOptions {
     /** sub-folder created next to each rejected photo */
     folderName: string
   }
-  /** write selected.txt (file names, comma separated, for Lightroom filter) */
+  /** write selo-selection.txt (file names, comma separated) */
   fileList: boolean
+  /** which subset to export: all selected, final only, or shortlist+final */
+  scope?: ExportScope
+  /** write UTF-8 BOM CSV with filenames, stage, rating and retouching notes */
+  retouchCsv?: boolean
+  /** write self-contained printable HTML contact sheet */
+  contactSheet?: boolean
+  /** package chosen photos into a ZIP archive */
+  zipSelected?: ZipSelectedOptions
 }
 
 export interface ExportReport {
@@ -485,6 +528,9 @@ export interface ExportReport {
   copied: number
   moved: number
   fileListPath: string | null
+  csvPath?: string | null
+  contactSheetPath?: string | null
+  zipPath?: string | null
   errors: { photoId: string; message: string }[]
 }
 
@@ -710,6 +756,7 @@ export interface CullApi {
   /** forget a project (deletes cached previews, never the photos) */
   removeProject(projectId: string): Promise<void>
   getProject(projectId: string): Promise<ProjectData>
+  updateProjectMeta(projectId: string, patch: ProjectMetaPatch): Promise<ProjectSummary>
 
   /** Returns immediately; progress via events. Never needs an account. */
   startAnalysis(projectId: string, settings: CullSettings): Promise<void>
@@ -843,6 +890,7 @@ export const COMMANDS = {
   openFolder: 'open_folder',
   removeProject: 'remove_project',
   getProject: 'get_project',
+  updateProjectMeta: 'update_project_meta',
   startAnalysis: 'start_analysis',
   cancelAnalysis: 'cancel_analysis',
   recompute: 'recompute',

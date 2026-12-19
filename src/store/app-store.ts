@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AppInfo, AppSettings, AuthState, CullSettings, ProjectSummary } from '@/lib/contract'
+import type { AppInfo, AppSettings, AuthState, CullSettings, ProjectMetaPatch, ProjectSummary } from '@/lib/contract'
 import { api, initApi, toCullError } from '@/lib/api'
 import { detectLanguage, isLanguage, t, useI18nStore } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -62,7 +62,7 @@ export interface AppState {
   /** analyse `project` with its criteria (or `settings`), on the analysis screen */
   analyze: (project: ProjectSummary, settings?: CullSettings) => Promise<void>
   /** start the pending first analysis with the criteria chosen for it, optionally kept as the defaults */
-  confirmAnalysis: (settings: CullSettings, remember: boolean) => Promise<void>
+  confirmAnalysis: (settings: CullSettings, remember: boolean, meta?: ProjectMetaPatch) => Promise<void>
   dismissAnalysis: () => void
   /** leave the analysis results for the review, on the most useful tab */
   reviewResults: () => void
@@ -245,11 +245,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     await useAnalysisStore.getState().start(project.id, settings)
   },
 
-  confirmAnalysis: async (settings, remember) => {
+  confirmAnalysis: async (settings, remember, meta) => {
     const project = get().pendingAnalysis
     if (!project) return
     if (remember) void get().updateSettings({ cull: settings })
-    await get().analyze(project, settings)
+    let nextProject = project
+    if (meta) {
+      try {
+        nextProject = await api().updateProjectMeta(project.id, meta)
+      } catch {
+        /* continue with analysis even if meta save fails */
+      }
+    }
+    await get().analyze(nextProject, settings)
   },
 
   dismissAnalysis: () => set({ dialog: null, pendingAnalysis: null }),

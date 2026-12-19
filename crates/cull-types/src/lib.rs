@@ -698,13 +698,40 @@ impl ColorLabel {
     }
 }
 
+/// Event preset for non-professional event selection workflows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum EventType {
+    #[default]
+    General,
+    Wedding,
+    Doljanchi,
+}
+
+/// 3-stage selection funnel for narrowing thousands of photos down to a target quota:
+/// `None` (initial AI/ordinary), `Shortlist` (1차 찜/후보), `Final` (최종 확정).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SelectionStage {
+    #[default]
+    None,
+    Shortlist,
+    Final,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UserMark {
     pub flag: Flag,
     /// 0..=5 stars.
     pub rating: u8,
     pub label: ColorLabel,
+    /// Selection funnel stage (`none` | `shortlist` | `final`).
+    #[serde(default)]
+    pub stage: SelectionStage,
+    /// Per-photo retouching note sent to the studio/photographer.
+    #[serde(default)]
+    pub retouch_note: String,
 }
 
 /// Final state of a photo after the photographer's review: their flag wins

@@ -311,7 +311,8 @@ impl ProjectState {
         let mut c = DecisionCounts::default();
         for a in &self.assets {
             let ai = self.assessments.get(&a.id).map(|x| x.verdict);
-            c.add(final_decision(ai, &self.marks.get(&a.id).copied().unwrap_or_default()));
+            let default_mark = UserMark::default();
+            c.add(final_decision(ai, self.marks.get(&a.id).unwrap_or(&default_mark)));
         }
         c
     }
@@ -529,6 +530,9 @@ impl Engine {
                 last_opened_at: now,
                 analyzed_at: existing.as_ref().and_then(|e| e.analyzed_at),
                 precision: existing.as_ref().and_then(|e| e.precision),
+                target_count: existing.as_ref().and_then(|e| e.target_count),
+                reserve_count: existing.as_ref().map(|e| e.reserve_count).unwrap_or(0),
+                event_type: existing.as_ref().map(|e| e.event_type).unwrap_or_default(),
                 settings: existing.map(|e| e.settings).unwrap_or_else(|| defaults.clone()),
             };
             store.upsert_project(&row)?;
@@ -608,7 +612,26 @@ impl Engine {
             counts: st.counts(),
             settings: p.settings.clone(),
             precision: p.precision,
+            target_count: p.target_count,
+            reserve_count: p.reserve_count,
+            event_type: p.event_type,
         })
+    }
+
+    /// Update project-level goal metadata (target quota, reserve count, event preset).
+    pub fn update_project_meta(&self, project_id: &str, patch: ProjectMetaPatch) -> Result<ProjectSummary> {
+        let mut row = self.project_row(project_id)?;
+        if let Some(target) = patch.target_count {
+            row.target_count = target.filter(|&n| n > 0);
+        }
+        if let Some(reserve) = patch.reserve_count {
+            row.reserve_count = reserve;
+        }
+        if let Some(event_type) = patch.event_type {
+            row.event_type = event_type;
+        }
+        self.store.lock().upsert_project(&row)?;
+        self.summary(&row)
     }
 
     pub fn get_project(&self, project_id: &str) -> Result<ProjectData> {
@@ -622,7 +645,7 @@ impl Engine {
 
     pub(crate) fn photo_view(&self, st: &ProjectState, a: &PhotoAsset) -> PhotoView {
         let row = st.analyses.get(&a.id);
-        let mark = st.marks.get(&a.id).copied().unwrap_or_default();
+        let mark = st.marks.get(&a.id).cloned().unwrap_or_default();
         let assessment = st.assessments.get(&a.id).cloned();
         let exif = row.and_then(|r| r.exif.clone()).unwrap_or_default();
         let all_files = std::iter::once(&a.primary).chain(a.companions.iter());
@@ -705,7 +728,7 @@ impl Engine {
             }
             let mark = st.marks.entry(id.clone()).or_default();
             patch.apply(mark);
-            changed.push((id.clone(), *mark));
+            changed.push((id.clone(), mark.clone()));
         }
         self.store.lock().save_marks(project_id, &changed, now_ms())?;
         let views = changed

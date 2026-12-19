@@ -1,13 +1,28 @@
 import { Button, Modal, ModalBody, ModalContent, ModalFooter } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, FileText, FolderInput, FolderOpen, HardDrive, Images, Tags, type LucideIcon } from 'lucide-react'
+import {
+  Archive,
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  FileSpreadsheet,
+  FileText,
+  FolderInput,
+  FolderOpen,
+  HardDrive,
+  Images,
+  LayoutGrid,
+  Tags,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DECISION_BG } from '@/components/ui/Decision'
-import type { ExportOptions } from '@/lib/contract'
+import type { ExportOptions, ExportScope } from '@/lib/contract'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatBytes, formatNumber, shortenPath } from '@/lib/format'
 import { useI18nStore, useT } from '@/lib/i18n'
+import { formatSelectionList, matchesExportScope } from '@/lib/retouch'
 import { useAppStore } from '@/store/app-store'
 import { useExportStore } from '@/store/export-store'
 import { DEFAULT_XMP_MAPPING, usePrefsStore, xmpExportMapping } from '@/store/prefs-store'
@@ -20,6 +35,10 @@ export const DEFAULT_EXPORT: ExportOptions = {
   copySelected: { enabled: false, destination: null, includeRaw: true, includeJpeg: true, keepStructure: true },
   moveRejected: { enabled: false, folderName: '_selo_rejected' },
   fileList: true,
+  scope: 'selected',
+  retouchCsv: true,
+  contactSheet: false,
+  zipSelected: { enabled: false, destination: null, includeRaw: true, includeJpeg: true },
 }
 
 /** Last choices of the session, so a second export starts where the first ended. */
@@ -138,25 +157,68 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const t = useT()
   const project = useReviewStore((s) => s.project)
   const photos = useReviewStore((s) => s.photos)
+  const dateOrder = useReviewStore((s) => s.dateOrder)
   const phase = useExportStore((s) => s.phase)
   const run = useExportStore((s) => s.run)
-  const [options, setOptions] = useState<ExportOptions>(remembered ?? DEFAULT_EXPORT)
+  const stageCounts = useReviewStore((s) => s.stageCounts)
+
+  const [options, setOptions] = useState<ExportOptions>(() => {
+    const base = remembered ?? DEFAULT_EXPORT
+    // Default to finalOnly when the user has promoted final picks and hasn't explicitly overridden.
+    if (!remembered && stageCounts.final > 0) return { ...base, scope: 'finalOnly' }
+    return base
+  })
+  const [separator, setSeparator] = useState<'newline' | 'comma'>('newline')
+  const [withExtension, setWithExtension] = useState(false)
+  const [includeNotes, setIncludeNotes] = useState(true)
+  const [copiedList, setCopiedList] = useState(false)
+  const [proOpen, setProOpen] = useState(false)
 
   useEffect(() => {
     remembered = options
   }, [options])
 
-  const counts = useMemo(() => {
-    const c = { selected: 0, toReview: 0, rejected: 0, total: 0, raw: 0, selectedBytes: 0 }
-    for (const p of Object.values(photos)) {
+  const scope: ExportScope = options.scope ?? 'selected'
+
+  const { counts, scopedPhotos, scopedBytes } = useMemo(() => {
+    const c = { selected: 0, toReview: 0, rejected: 0, total: 0, raw: 0, final: 0, shortlistAndFinal: 0 }
+    const scoped = []
+    let bytes = 0
+    for (const id of dateOrder) {
+      const p = photos[id]
+      if (!p) continue
       c.total += 1
       if (p.hasRaw) c.raw += 1
-      if (p.status !== 'analyzed') continue
-      c[p.decision] += 1
-      if (p.decision === 'selected') c.selectedBytes += p.sizeBytes
+      if (p.mark.stage === 'final') {
+        c.final += 1
+        c.shortlistAndFinal += 1
+      } else if (p.mark.stage === 'shortlist') {
+        c.shortlistAndFinal += 1
+      }
+      if (p.status === 'analyzed') c[p.decision] += 1
+      if (matchesExportScope(p, scope)) {
+        scoped.push(p)
+        bytes += p.sizeBytes
+      }
     }
-    return c
-  }, [photos])
+    return { counts: c, scopedPhotos: scoped, scopedBytes: bytes }
+  }, [photos, dateOrder, scope])
+
+  const quickListText = useMemo(
+    () => formatSelectionList(scopedPhotos, { separator, withExtension, includeNotes }),
+    [scopedPhotos, separator, withExtension, includeNotes],
+  )
+
+  const copyQuickList = async () => {
+    if (!quickListText) return
+    try {
+      await navigator.clipboard.writeText(quickListText)
+      setCopiedList(true)
+      setTimeout(() => setCopiedList(false), 1800)
+    } catch {
+      /* clipboard blocked in non-secure context */
+    }
+  }
 
   if (phase === 'exporting' || phase === 'uploading') return <ExportRunning onHide={onClose} />
   if (phase === 'done') {
@@ -177,17 +239,29 @@ function ExportContent({ onClose }: { onClose: () => void }) {
 
   const set = <K extends keyof ExportOptions>(key: K, value: ExportOptions[K]) => setOptions((o) => ({ ...o, [key]: value }))
   const xmpOn = options.xmp.enabled && counts.raw > 0
-  const localOn = xmpOn || options.copySelected.enabled || options.moveRejected.enabled || options.fileList
+  const zipOn = Boolean(options.zipSelected?.enabled)
+  const localOn =
+    xmpOn ||
+    options.copySelected.enabled ||
+    options.moveRejected.enabled ||
+    options.fileList ||
+    Boolean(options.retouchCsv) ||
+    Boolean(options.contactSheet) ||
+    zipOn
+  const needsScopedPhotos =
+    options.fileList || Boolean(options.retouchCsv) || Boolean(options.contactSheet) || options.copySelected.enabled || zipOn
   const problem = !localOn
     ? t('export.nothing')
-    : options.copySelected.enabled && !options.copySelected.destination
-      ? t('export.needDestination')
-      : null
+    : needsScopedPhotos && scopedPhotos.length === 0
+      ? t('selo.export.emptyScope')
+      : options.copySelected.enabled && !options.copySelected.destination
+        ? t('export.needDestination')
+        : null
 
   const confirm = () => {
     const mapping = xmpExportMapping(usePrefsStore.getState().xmpMapping, useI18nStore.getState().language)
     const revealPath = options.copySelected.enabled && options.copySelected.destination ? options.copySelected.destination : project.rootPath
-    void run(project.id, { ...options, xmp: { ...options.xmp, ...mapping, enabled: xmpOn } }, null, {
+    void run(project.id, { ...options, scope, xmp: { ...options.xmp, ...mapping, enabled: xmpOn } }, null, {
       revealPath,
       rejectsFolder: options.moveRejected.folderName,
       xmp: xmpOn,
@@ -198,6 +272,12 @@ function ExportContent({ onClose }: { onClose: () => void }) {
     const path = await api().pickFolder()
     if (path) set('copySelected', { ...options.copySelected, enabled: true, destination: path })
   }
+
+  const scopeOptions: { value: ExportScope; label: string; count: number }[] = [
+    { value: 'selected', label: t('selo.export.scopeSelected', { count: formatNumber(counts.selected) }), count: counts.selected },
+    { value: 'shortlistAndFinal', label: t('selo.export.scopeShortlist', { count: formatNumber(counts.shortlistAndFinal) }), count: counts.shortlistAndFinal },
+    { value: 'finalOnly', label: t('selo.export.scopeFinal', { count: formatNumber(counts.final) }), count: counts.final },
+  ]
 
   return (
     <>
@@ -220,9 +300,123 @@ function ExportContent({ onClose }: { onClose: () => void }) {
       </div>
 
       <ModalBody className="gap-2.5 px-7 py-4 [@media(max-height:760px)]:py-3">
-        <OutputCard icon={FileText} title={t('export.cards.fileList', { count: counts.selected })} body={t('export.cards.fileListBody')} on={options.fileList} onToggle={(enabled) => set('fileList', enabled)} />
+        {(counts.shortlistAndFinal > 0 || counts.final > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/[0.03] px-4 py-2.5 ring-1 ring-white/[0.06]">
+            <span className="text-xs font-medium text-default-500">{t('selo.export.scopeLabel')}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {scopeOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => set('scope', opt.value)}
+                  className={cn(
+                    'focus-ring rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                    scope === opt.value
+                      ? 'bg-[#5840f0] text-white'
+                      : 'bg-white/[0.05] text-default-400 hover:bg-white/[0.1] hover:text-foreground',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-        <OutputCard icon={Images} title={t('export.cards.copy', { count: counts.selected })} body={t('export.cards.copyBody')} on={options.copySelected.enabled} onToggle={(enabled) => set('copySelected', { ...options.copySelected, enabled })}>
+        {/* Quick clipboard copy for KakaoTalk / Email studio delivery */}
+        <div className="glass rounded-2xl p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3.5">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#5840f0]/20 text-[#b6abff]">
+                <ClipboardCopy className="size-5" />
+              </span>
+              <div>
+                <p className="text-[14px] font-semibold text-foreground">{t('selo.export.quickCopyTitle')}</p>
+                <p className="mt-0.5 text-xs text-default-500">{t('selo.export.quickCopyBody')}</p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              radius="full"
+              isDisabled={scopedPhotos.length === 0}
+              onPress={() => void copyQuickList()}
+              className={cn('h-8 shrink-0 px-3.5 text-xs font-semibold', copiedList ? 'bg-success text-[#0b1f10]' : 'btn-brand')}
+              startContent={copiedList ? <Check className="size-3.5" /> : <ClipboardCopy className="size-3.5" />}
+            >
+              {copiedList ? t('selo.export.copied') : t('selo.export.copyBtn')}
+            </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 pl-[54px]">
+            <button
+              type="button"
+              onClick={() => setSeparator(separator === 'newline' ? 'comma' : 'newline')}
+              className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-default-600 hover:bg-white/[0.1]"
+            >
+              {separator === 'newline' ? t('selo.export.sepNewline') : t('selo.export.sepComma')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWithExtension((v) => !v)}
+              className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-default-600 hover:bg-white/[0.1]"
+            >
+              {withExtension ? t('selo.export.extOn') : t('selo.export.extOff')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncludeNotes((v) => !v)}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                includeNotes ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40' : 'bg-white/[0.06] text-default-500 hover:bg-white/[0.1]',
+              )}
+            >
+              {t('selo.export.includeNotes')}
+            </button>
+          </div>
+          {quickListText && (
+            <pre className="mt-2.5 ml-[54px] max-h-20 overflow-y-auto rounded-xl bg-black/30 px-3 py-2 font-mono text-[11px] leading-relaxed text-default-400">
+              {quickListText}
+            </pre>
+          )}
+        </div>
+
+        <OutputCard
+          icon={FileSpreadsheet}
+          title={t('selo.export.csvTitle', { count: scopedPhotos.length })}
+          body={t('selo.export.csvBody')}
+          on={Boolean(options.retouchCsv)}
+          onToggle={(enabled) => set('retouchCsv', enabled)}
+        />
+
+        <OutputCard
+          icon={LayoutGrid}
+          title={t('selo.export.sheetTitle', { count: scopedPhotos.length })}
+          body={t('selo.export.sheetBody')}
+          on={Boolean(options.contactSheet)}
+          onToggle={(enabled) => set('contactSheet', enabled)}
+        />
+
+        <OutputCard
+          icon={FileText}
+          title={t('export.cards.fileList', { count: scopedPhotos.length })}
+          body={t('export.cards.fileListBody')}
+          on={options.fileList}
+          onToggle={(enabled) => set('fileList', enabled)}
+        />
+
+        <OutputCard
+          icon={Archive}
+          title={t('selo.export.zipTitle', { count: scopedPhotos.length })}
+          body={t('selo.export.zipBody')}
+          on={zipOn}
+          onToggle={(enabled) =>
+            set('zipSelected', {
+              ...(options.zipSelected ?? { destination: null, includeRaw: true, includeJpeg: true }),
+              enabled,
+            })
+          }
+        />
+
+        <OutputCard icon={Images} title={t('export.cards.copy', { count: scopedPhotos.length })} body={t('export.cards.copyBody')} on={options.copySelected.enabled} onToggle={(enabled) => set('copySelected', { ...options.copySelected, enabled })}>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -241,16 +435,54 @@ function ExportContent({ onClose }: { onClose: () => void }) {
           <p className="mt-2.5 flex items-start gap-2 text-xs leading-snug text-default-500">
             <HardDrive className="mt-px size-3.5 shrink-0" aria-hidden />
             <span>
-              <span className="tabular font-semibold text-default-700">{t('export.cards.copySize', { size: formatBytes(counts.selectedBytes) })}</span> · {t('export.cards.copySpace')}
+              <span className="tabular font-semibold text-default-700">{t('export.cards.copySize', { size: formatBytes(scopedBytes) })}</span> · {t('export.cards.copySpace')}
             </span>
           </p>
         </OutputCard>
 
-        <OutputCard icon={FolderInput} title={t('export.cards.move', { count: counts.rejected })} body={t('export.cards.moveBody')} on={options.moveRejected.enabled} onToggle={(enabled) => set('moveRejected', { ...options.moveRejected, enabled })} />
-
-        <OutputCard icon={Tags} title={t('export.cards.xmp')} body={counts.raw > 0 ? t('export.cards.xmpBody') : t('export.xmp.noRaw')} on={xmpOn} disabled={counts.raw === 0} onToggle={(enabled) => set('xmp', { ...options.xmp, enabled })}>
-          <XmpMapping />
-        </OutputCard>
+        {/* Collapsible Pro Options (Lightroom XMP & Reject folder move) */}
+        <div className="pt-1">
+          <button
+            type="button"
+            aria-expanded={proOpen}
+            onClick={() => setProOpen((v) => !v)}
+            className="focus-ring flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-medium text-default-400 hover:bg-white/[0.04] hover:text-foreground"
+          >
+            <span>{t('selo.export.proSection')}</span>
+            <ChevronDown className={cn('size-4 transition-transform duration-200', proOpen && 'rotate-180')} aria-hidden />
+          </button>
+          <AnimatePresence initial={false}>
+            {proOpen && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="mt-2 space-y-2.5">
+                  <OutputCard
+                    icon={FolderInput}
+                    title={t('export.cards.move', { count: counts.rejected })}
+                    body={t('export.cards.moveBody')}
+                    on={options.moveRejected.enabled}
+                    onToggle={(enabled) => set('moveRejected', { ...options.moveRejected, enabled })}
+                  />
+                  <OutputCard
+                    icon={Tags}
+                    title={t('export.cards.xmp')}
+                    body={counts.raw > 0 ? t('export.cards.xmpBody') : t('export.xmp.noRaw')}
+                    on={xmpOn}
+                    disabled={counts.raw === 0}
+                    onToggle={(enabled) => set('xmp', { ...options.xmp, enabled })}
+                  >
+                    <XmpMapping />
+                  </OutputCard>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </ModalBody>
 
       <ModalFooter className="items-center px-7 pb-6 pt-2 [@media(max-height:760px)]:pb-4">

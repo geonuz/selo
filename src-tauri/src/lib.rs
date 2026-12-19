@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "open_folder",
     "remove_project",
     "get_project",
+    "update_project_meta",
     "start_analysis",
     "cancel_analysis",
     "recompute",

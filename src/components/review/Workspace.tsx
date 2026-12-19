@@ -9,6 +9,7 @@ import { EmptyGrid } from './EmptyGrid'
 import { MarkFlash } from './MarkFlash'
 import { PhotoGrid } from './PhotoGrid'
 import { ReasonChips } from './ReasonChips'
+import { SelectionBar } from './SelectionBar'
 import { TitleBar } from './TitleBar'
 
 const Loupe = lazy(() => import('@/components/loupe/Loupe').then((m) => ({ default: m.Loupe })))
@@ -49,6 +50,7 @@ export function Workspace() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {mode === 'grid' ? (
           <>
+            <SelectionBar />
             <ReasonChips />
             <div className="relative min-h-0 flex-1">
               <GridArea />

@@ -16,6 +16,9 @@ function project(id: string, name: string, lastOpenedAt: number, rootPath = `/Ph
     counts: { selected: 0, toReview: 0, rejected: 0 },
     settings: DEFAULT_SETTINGS,
     precision: null,
+    targetCount: null,
+    reserveCount: 0,
+    eventType: 'general',
   }
 }
 

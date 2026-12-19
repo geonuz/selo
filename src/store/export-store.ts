@@ -62,7 +62,14 @@ const IDLE = {
   background: false,
 }
 
-const anyLocalOutput = (o: ExportOptions) => o.xmp.enabled || o.copySelected.enabled || o.moveRejected.enabled || o.fileList
+const anyLocalOutput = (o: ExportOptions) =>
+  o.xmp.enabled ||
+  o.copySelected.enabled ||
+  o.moveRejected.enabled ||
+  o.fileList ||
+  Boolean(o.retouchCsv) ||
+  Boolean(o.contactSheet) ||
+  Boolean(o.zipSelected?.enabled)
 
 /** An export or upload failure in the photographer's words. */
 export function uploadErrorText(code: string | null, message: string | null): string {

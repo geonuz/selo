@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { data, photo } from '@/test/fixtures'
-import { applyMarkPatch, finalDecision } from './decision'
+import { applyMarkPatch, EMPTY_MARK, finalDecision } from './decision'
 import { burstFrames, computeGroupRows, computeReasonCounts, computeTabCounts, computeVisible, DEFAULT_FILTERS, framePosition, groupOrder, isBest, sameIds, stackCover, type ViewFilters } from './view'
 
 const burst = { id: 1, kind: 'burst' as const, photoIds: ['p3', 'p2', 'p4'] }
@@ -24,10 +24,10 @@ const filters = (patch: Partial<ViewFilters> = {}): ViewFilters => ({ ...DEFAULT
 
 describe('final decision', () => {
   it('lets the photographer flag win over the AI verdict', () => {
-    expect(finalDecision('reject', { flag: 'pick', rating: 0, label: 'none' })).toBe('selected')
-    expect(finalDecision('keep', { flag: 'reject', rating: 0, label: 'none' })).toBe('rejected')
-    expect(finalDecision('maybe', { flag: 'none', rating: 3, label: 'red' })).toBe('toReview')
-    expect(finalDecision(null, { flag: 'none', rating: 0, label: 'none' })).toBe('toReview')
+    expect(finalDecision('reject', { ...EMPTY_MARK, flag: 'pick' })).toBe('selected')
+    expect(finalDecision('keep', { ...EMPTY_MARK, flag: 'reject' })).toBe('rejected')
+    expect(finalDecision('maybe', { ...EMPTY_MARK, rating: 3, label: 'red' })).toBe('toReview')
+    expect(finalDecision(null, EMPTY_MARK)).toBe('toReview')
   })
 
   it('recomputes the decision when a mark is applied', () => {

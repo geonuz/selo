@@ -8,8 +8,10 @@ import {
   type CullApi,
   type CullEvents,
   type CullSettings,
+  type EventType,
   type ExportOptions,
   type ExportReport,
+  type ExportScope,
   type GallerySummary,
   type ModelPack,
   type ModelPackState,
@@ -97,6 +99,9 @@ interface ProjectState {
   analyzed: Set<string>
   analyzedAt: number | null
   precision: Precision | null
+  targetCount: number | null
+  reserveCount: number
+  eventType: EventType
   settings: CullSettings
   groups: SimilarGroup[]
   scenes: Scene[]
@@ -380,6 +385,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       analyzed: new Set(),
       analyzedAt: def.analyzed ? daysAgo(def.analyzed.daysAgo) : null,
       precision: def.analyzed ? 'standard' : null,
+      targetCount: def.scenes.includes('ceremony') ? 50 : null,
+      reserveCount: 0,
+      eventType: def.scenes.includes('ceremony') ? 'wedding' : 'general',
       // Like the engine: a project never analysed starts from the defaults.
       settings: def.analyzed ? { ...DEFAULT_SETTINGS } : { ...settings.cull },
       groups: [],
@@ -434,12 +442,12 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const r = records[i]
       const a = ps.assessments.get(r.id)
       if (!a) continue
-      if (a.verdict === 'keep' && rng.chance(0.3)) ps.marks.set(r.id, { flag: 'pick', rating: rng.pick([3, 4, 4, 5]), label: 'none' })
-      else if (a.verdict === 'maybe' && rng.chance(0.35)) ps.marks.set(r.id, { flag: rng.chance(0.55) ? 'pick' : 'reject', rating: 0, label: 'none' })
-      else if (a.verdict === 'keep' && rng.chance(0.06)) ps.marks.set(r.id, { flag: 'none', rating: 0, label: rng.pick(['green', 'blue', 'yellow'] as const) })
+      if (a.verdict === 'keep' && rng.chance(0.3)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'pick', rating: rng.pick([3, 4, 4, 5]) })
+      else if (a.verdict === 'maybe' && rng.chance(0.35)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: rng.chance(0.55) ? 'pick' : 'reject' })
+      else if (a.verdict === 'keep' && rng.chance(0.06)) ps.marks.set(r.id, { ...EMPTY_MARK, label: rng.pick(['green', 'blue', 'yellow'] as const) })
       // Now and then, the photographer turns the AI around.
-      else if (a.verdict === 'reject' && turn.chance(0.06)) ps.marks.set(r.id, { flag: 'pick', rating: 0, label: 'none' })
-      else if (a.verdict === 'keep' && turn.chance(0.04)) ps.marks.set(r.id, { flag: 'reject', rating: 0, label: 'none' })
+      else if (a.verdict === 'reject' && turn.chance(0.06)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'pick' })
+      else if (a.verdict === 'keep' && turn.chance(0.04)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'reject' })
     }
   }
 
@@ -514,6 +522,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       counts: countDecisions(records.map((r) => view(ps, r))),
       settings: ps.settings,
       precision: ps.precision,
+      targetCount: ps.targetCount,
+      reserveCount: ps.reserveCount,
+      eventType: ps.eventType,
     }
   }
 
@@ -1006,6 +1017,14 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       if (ps.analyzedAt) scheduleThumbs(ps)
       return result
     },
+    updateProjectMeta: (projectId, patch) =>
+      respond(() => {
+        const ps = project(projectId)
+        if ('targetCount' in patch) ps.targetCount = patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null
+        if (patch.reserveCount !== undefined) ps.reserveCount = Math.max(0, patch.reserveCount)
+        if (patch.eventType !== undefined) ps.eventType = patch.eventType
+        return summary(ps)
+      }, 40),
 
     startAnalysis: (projectId, cullSettings) =>
       respond(() => {
@@ -1071,7 +1090,14 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       await wait(Math.min(2600, 700 + views.length * 1.2) / speed).finally(() => {
         exports -= 1
       })
-      const selected = views.filter((v) => v.decision === 'selected')
+      const scope: ExportScope = exportOptions.scope ?? 'selected'
+      const matchesScope = (v: PhotoView) =>
+        scope === 'finalOnly'
+          ? v.mark.stage === 'final'
+          : scope === 'shortlistAndFinal'
+            ? v.mark.stage === 'shortlist' || v.mark.stage === 'final'
+            : v.decision === 'selected'
+      const selected = views.filter(matchesScope)
       const rejected = views.filter((v) => v.decision === 'rejected')
       telemetryLog('export_completed', { photos: views.length, xmp: exportOptions.xmp.enabled, copied: exportOptions.copySelected.enabled, moved: exportOptions.moveRejected.enabled })
       const perPhoto = (v: PhotoView) =>
@@ -1080,7 +1106,10 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         xmpWritten: exportOptions.xmp.enabled ? views.filter((v) => v.hasRaw).length : 0,
         copied: exportOptions.copySelected.enabled ? selected.reduce((n, v) => n + perPhoto(v), 0) : 0,
         moved: exportOptions.moveRejected.enabled ? rejected.length : 0,
-        fileListPath: exportOptions.fileList ? `${ps.def.rootPath}/Pelli Instant - sélection.txt` : null,
+        fileListPath: exportOptions.fileList ? `${ps.def.rootPath}/selo-selection.txt` : null,
+        csvPath: exportOptions.retouchCsv ? `${ps.def.rootPath}/selo-retouch-order.csv` : null,
+        contactSheetPath: exportOptions.contactSheet ? `${ps.def.rootPath}/selo-contact-sheet.html` : null,
+        zipPath: exportOptions.zipSelected?.enabled ? `${exportOptions.zipSelected.destination ?? ps.def.rootPath}/selo-selected.zip` : null,
         errors: [],
       }
     },

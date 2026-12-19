@@ -201,7 +201,7 @@ describe('mock engine', () => {
     const rejected = data.photos.find((p) => p.decision === 'rejected' && p.mark.flag === 'none')!
     const [updated] = await api.setMarks('prj-lea-thomas', [rejected.id], { flag: 'pick', rating: 5 })
     expect(updated.decision).toBe('selected')
-    expect(updated.mark).toEqual({ flag: 'pick', rating: 5, label: 'none' })
+    expect(updated.mark).toEqual({ flag: 'pick', rating: 5, label: 'none', stage: 'none', retouchNote: '' })
     const strict = await api.recompute('prj-lea-thomas', { ...DEFAULT_SETTINGS, sensitivity: 'strict' })
     expect(strict.photos.find((p) => p.id === rejected.id)?.decision).toBe('selected')
   })
@@ -333,7 +333,7 @@ describe('mock engine', () => {
     })
     expect(report.copied).toBe(selected)
     expect(report.moved).toBe(data.photos.filter((p) => p.decision === 'rejected').length)
-    expect(report.fileListPath).toContain('Pelli Instant')
+    expect(report.fileListPath).toContain('selo-selection.txt')
 
     const progress: number[] = []
     api.on('upload-progress', (p) => progress.push(p.done))

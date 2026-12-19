@@ -46,6 +46,8 @@ export function ShortcutsDialog() {
         { label: 'shortcuts.pick', keys: ['↑'], alt: ['P'] },
         { label: 'shortcuts.reject', keys: ['↓'], alt: ['X'] },
         { label: 'shortcuts.unflag', keys: ['U'] },
+        { label: 'selo.funnel.shortcutShortlist', keys: ['H'] },
+        { label: 'selo.funnel.shortcutFinal', keys: ['K'] },
         { label: 'shortcuts.choose', keys: ['S'] },
         { label: 'shortcuts.stars', keys: ['0', '…', '5'] },
         { label: 'shortcuts.labels', keys: ['6', '7', '8', '9'] },

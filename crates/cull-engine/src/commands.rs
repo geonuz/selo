@@ -3,7 +3,7 @@
 //! Arguments are the camelCase JSON object the UI sends.
 
 use crate::settings::SettingsPatch;
-use crate::view::{ExportOptions, MarkPatch};
+use crate::view::{ExportOptions, MarkPatch, ProjectMetaPatch};
 use crate::{Engine, EngineError, Result};
 use cull_types::CullSettings;
 use serde::de::DeserializeOwned;
@@ -192,6 +192,10 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
             let data = engine.get_project(&arg::<String>(args, "projectId")?)?;
             host.allow_directory(Path::new(&data.project.root_path));
             ok(data)
+        }
+        "update_project_meta" => {
+            let patch: ProjectMetaPatch = arg(args, "patch")?;
+            ok(engine.update_project_meta(&arg::<String>(args, "projectId")?, patch)?)
         }
 
         "start_analysis" => {

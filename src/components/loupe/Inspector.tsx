@@ -1,13 +1,14 @@
 import { Button, Tooltip } from '@heroui/react'
 import { useReducedMotion } from 'framer-motion'
-import { Award, CircleCheck, Columns2, Info, Loader } from 'lucide-react'
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Award, CircleCheck, Columns2, Info, Loader, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecisionDot, DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
 import type { FaceView, PhotoView, ScoreBreakdown } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatAperture, formatBytes, formatCaptureDate, formatFocal, formatNumber, formatPercent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
+import { appendRetouchPreset, assessRetouchability, reasonRetouchability, RETOUCH_NOTE_PRESET_KEYS } from '@/lib/retouch'
 import { effectiveSort, groupOrder } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -75,6 +76,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
   const framesKey = useReviewStore((s) => (group ? groupOrder(group, effectiveSort(s.filters.sort, s.search.hits), s).join('\n') : ''))
   const frames = useMemo(() => (framesKey ? framesKey.split('\n') : []), [framesKey])
   const a = photo.assessment
+  const retouchability = a ? assessRetouchability(a.reasons) : null
   const Icon = DECISION_ICON[photo.decision]
   const userFlag = photo.mark.flag !== 'none'
   const aspect = photo.width && photo.height ? photo.width / photo.height : 1.5
@@ -112,19 +114,58 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
               )}
             </div>
             <div className="mt-4">
+              {retouchability && (
+                <div
+                  className={cn(
+                    'mb-3 flex items-start gap-2 rounded-xl px-3 py-2 text-xs leading-snug',
+                    retouchability === 'unrecoverable'
+                      ? 'bg-rose-500/12 text-rose-200 ring-1 ring-rose-500/25'
+                      : 'bg-amber-500/12 text-amber-200 ring-1 ring-amber-500/25',
+                  )}
+                >
+                  {retouchability === 'unrecoverable' ? (
+                    <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-400" aria-hidden />
+                  ) : (
+                    <Sparkles className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-hidden />
+                  )}
+                  <div>
+                    <span className="font-semibold">
+                      {t(retouchability === 'unrecoverable' ? 'selo.retouch.unrecoverableBadge' : 'selo.retouch.retouchableBadge')}
+                    </span>
+                    <p className="mt-0.5 text-[11px] opacity-85">
+                      {t(retouchability === 'unrecoverable' ? 'selo.retouch.unrecoverableTip' : 'selo.retouch.retouchableTip')}
+                    </p>
+                  </div>
+                </div>
+              )}
               {a && a.reasons.length > 0 ? (
                 <ul className="space-y-2.5">
-                  {a.reasons.map((r) => (
-                    <li key={r} className="flex gap-2.5">
-                      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-default-100 text-default-600 dark:bg-white/[0.06]">
-                        <ReasonIcon reason={r} className="size-3.5" />
-                      </span>
-                      <span>
-                        <span className="block text-[13px] font-medium text-foreground">{t(`reason.${r}`)}</span>
-                        <span className="block text-xs leading-snug text-default-500">{t(`reasonDetail.${r}`)}</span>
-                      </span>
-                    </li>
-                  ))}
+                  {a.reasons.map((r) => {
+                    const kind = reasonRetouchability(r)
+                    return (
+                      <li key={r} className="flex gap-2.5">
+                        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-default-100 text-default-600 dark:bg-white/[0.06]">
+                          <ReasonIcon reason={r} className="size-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                            <span>{t(`reason.${r}`)}</span>
+                            {kind !== 'neutral' && (
+                              <span
+                                className={cn(
+                                  'rounded-full px-1.5 py-px text-[10px] font-semibold',
+                                  kind === 'unrecoverable' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300',
+                                )}
+                              >
+                                {t(kind === 'unrecoverable' ? 'selo.retouch.unrecoverableBadge' : 'selo.retouch.retouchableBadge')}
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-xs leading-snug text-default-500">{t(`reasonDetail.${r}`)}</span>
+                        </span>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : (
                 <p className="flex items-center gap-2 text-[13px] text-success">
@@ -143,6 +184,10 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
             )}
           </>
         )}
+      </Section>
+
+      <Section title={t('selo.retouch.noteTitle')} aside={photo.mark.retouchNote.trim() && <StickyNote className="size-3.5 text-amber-400" aria-hidden />}>
+        <RetouchNoteEditor photo={photo} />
       </Section>
 
       <Section title={t('inspector.closeUps')} aside={photo.faces.length > 0 && <span className="tabular text-xs text-default-400">{photo.faces.length}</span>}>
@@ -199,6 +244,73 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
         </dl>
       </Section>
     </aside>
+  )
+}
+
+/**
+ * Per-photo retouching note with quick preset chips.
+ * Saves on blur, preset click, or ⌘/Ctrl+Enter.
+ */
+function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
+  const t = useT()
+  const mark = useReviewStore((s) => s.mark)
+  const [draft, setDraft] = useState(photo.mark.retouchNote)
+
+  useEffect(() => {
+    setDraft(photo.mark.retouchNote)
+  }, [photo.id, photo.mark.retouchNote])
+
+  const commit = (value: string) => {
+    const trimmed = value.trim()
+    if (trimmed === photo.mark.retouchNote.trim()) return
+    void mark({ retouchNote: trimmed }, { ids: [photo.id], advance: false })
+  }
+
+  const addPreset = (phrase: string) => {
+    const next = appendRetouchPreset(draft, phrase)
+    setDraft(next)
+    commit(next)
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <textarea
+        rows={2}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => commit(draft)}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            e.preventDefault()
+            commit(draft)
+            e.currentTarget.blur()
+          }
+        }}
+        placeholder={t('selo.retouch.notePlaceholder')}
+        className="focus-ring w-full resize-none rounded-xl bg-default-100/80 px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-default-400 dark:bg-white/[0.05]"
+      />
+      <div className="flex flex-wrap gap-1">
+        {RETOUCH_NOTE_PRESET_KEYS.map((key) => {
+          const phrase = t(`selo.retouch.presets.${key}`)
+          const active = draft.includes(phrase)
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => addPreset(phrase)}
+              className={cn(
+                'focus-ring rounded-full px-2 py-0.5 text-[11px] transition-colors',
+                active
+                  ? 'bg-[#5840f0]/25 text-[#d4ccff] ring-1 ring-[#7c6af0]/40'
+                  : 'bg-default-100 text-default-600 hover:bg-default-200 dark:bg-white/[0.05] dark:text-default-400 dark:hover:bg-white/[0.1] dark:hover:text-foreground',
+              )}
+            >
+              + {phrase}
+            </button>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 

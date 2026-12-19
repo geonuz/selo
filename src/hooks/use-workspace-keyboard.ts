@@ -55,6 +55,9 @@ function run(action: ShortcutAction): void {
     case 'flag':
       void review.mark({ flag: action.flag })
       break
+    case 'stage':
+      void review.toggleStage(action.stage)
+      break
     case 'choose':
       void review.choose()
       break

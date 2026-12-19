@@ -591,7 +591,7 @@ impl AnalysisJob<'_> {
                 }
                 counts.add(final_decision(
                     assessment.map(|x| x.verdict),
-                    &st.marks.get(&a.id).copied().unwrap_or_default(),
+                    &st.marks.get(&a.id).cloned().unwrap_or_default(),
                 ));
             }
             AnalysisSummary {

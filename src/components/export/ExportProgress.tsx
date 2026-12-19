@@ -86,6 +86,9 @@ export function ExportReportView() {
           </Line>
         )}
         {report?.fileListPath && <Line>{t('export.reportList')}</Line>}
+        {report?.csvPath && <Line>{t('selo.export.reportCsv')}</Line>}
+        {report?.contactSheetPath && <Line>{t('selo.export.reportSheet')}</Line>}
+        {report?.zipPath && <Line>{t('selo.export.reportZip')}</Line>}
         {uploadReport && uploadReport.uploaded > 0 && <Line>{t('export.reportUploaded', { count: uploadReport.uploaded })}</Line>}
         {uploadReport && (uploadReport.skipped ?? 0) > 0 && <Line>{t('export.reportUploadSkipped', { count: uploadReport.skipped ?? 0 })}</Line>}
         {uploadReport && uploadReport.failed > 0 && (

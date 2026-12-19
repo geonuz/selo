@@ -1,11 +1,11 @@
 import { Button, Modal, ModalBody, ModalContent, ModalFooter } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, ChevronDown, ScanEye } from 'lucide-react'
+import { ArrowRight, ChevronDown, ScanEye, Target } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
-import type { CullSettings, ProjectSummary } from '@/lib/contract'
+import type { CullSettings, EventType, ProjectSummary } from '@/lib/contract'
 import { normalizeCriteria, sameCriteria } from '@/lib/criteria'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
@@ -13,6 +13,8 @@ import { CriteriaChips } from './CriteriaChips'
 import { CriteriaList } from './CriteriaList'
 
 const EASE = [0.22, 1, 0.36, 1] as const
+const TARGET_PRESETS = [30, 50, 60, 80, 100] as const
+const EVENT_TYPES: EventType[] = ['general', 'wedding', 'doljanchi']
 
 /**
  * Before the first analysis of a shoot: what the AI will check, at a glance.
@@ -45,11 +47,17 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const defaults = useAppStore((s) => s.settings?.cull)
   const confirm = useAppStore((s) => s.confirmAnalysis)
   const [criteria, setCriteria] = useState(() => normalizeCriteria(project.settings))
+  const [eventType, setEventType] = useState<EventType>(project.eventType ?? 'general')
+  const [targetInput, setTargetInput] = useState<string>(project.targetCount ? String(project.targetCount) : '')
   const [details, setDetails] = useState(false)
   const [remember, setRemember] = useState(false)
   const differs = defaults !== undefined && !sameCriteria(criteria, normalizeCriteria(defaults))
   const change = (patch: Partial<CullSettings>) => setCriteria((c) => ({ ...c, ...patch }))
-  const start = () => void confirm(criteria, remember && differs)
+  const start = () => {
+    const parsed = Number.parseInt(targetInput.trim(), 10)
+    const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+    void confirm(criteria, remember && differs, { targetCount, eventType })
+  }
 
   // Enter sorts right away, unless a control has the focus (it gets the key).
   useEffect(() => {
@@ -76,6 +84,65 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
       </div>
 
       <ModalBody className="gap-0 px-7 py-4 short:py-3">
+        <div className="glass mb-3 rounded-2xl p-4 short:mb-2 short:py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+              <Target className="size-4 text-[#a599f5]" aria-hidden />
+              {t('selo.goal.title')}
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {EVENT_TYPES.map((ev) => (
+                <button
+                  key={ev}
+                  type="button"
+                  onClick={() => setEventType(ev)}
+                  className={cn(
+                    'focus-ring rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    eventType === ev ? 'bg-[#5840f0]/30 text-white ring-1 ring-[#7c6af0]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
+                  )}
+                >
+                  {t(`selo.goal.events.${ev}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-default-500">{t('selo.goal.targetLabel')}</span>
+            <input
+              type="number"
+              min={1}
+              max={9999}
+              value={targetInput}
+              onChange={(e) => setTargetInput(e.target.value)}
+              placeholder={t('selo.goal.targetPlaceholder')}
+              className="focus-ring h-7 w-20 rounded-lg bg-white/[0.07] px-2.5 text-xs text-foreground placeholder:text-default-400"
+            />
+            <button
+              type="button"
+              onClick={() => setTargetInput('')}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                targetInput === '' ? 'bg-white/[0.14] text-white' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08]',
+              )}
+            >
+              {t('selo.goal.noQuota')}
+            </button>
+            {TARGET_PRESETS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setTargetInput(String(n))}
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-[11px] font-medium tabular transition-colors',
+                  targetInput === String(n) ? 'bg-[#5840f0] text-white' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <p className="mb-2 text-[13px] font-medium text-foreground short:mb-1.5">{t('preAnalysis.sensitivity')}</p>
         <SensitivityPicker value={criteria.sensitivity} onChange={(sensitivity) => change({ sensitivity })} />
 

@@ -151,7 +151,7 @@ impl Totals {
         for asset in &st.assets {
             // Photos analysed: measured (not pending, not failed).
             let Some(row) = st.analyses.get(&asset.id).filter(|r| r.metrics.is_some()) else { continue };
-            let mark = st.marks.get(&asset.id).copied().unwrap_or_default();
+            let mark = st.marks.get(&asset.id).cloned().unwrap_or_default();
             let assessment = st.assessments.get(&asset.id);
             let verdict = assessment.map(|a| a.verdict);
             let decision = final_decision(verdict, &mark);
@@ -374,6 +374,9 @@ mod tests {
             analyzed_at: Some(created_at),
             settings: CullSettings::default(),
             precision: Some(Precision::Standard),
+            target_count: None,
+            reserve_count: 0,
+            event_type: cull_types::EventType::General,
         }
     }
 

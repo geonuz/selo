@@ -5,6 +5,7 @@ import type { Reason } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
+import { reasonRetouchability } from '@/lib/retouch'
 import { REASONS } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 
@@ -50,13 +51,28 @@ export function ReasonChips() {
             <Chip active={active === null} onPress={() => setReason(null)}>
               {t('review.chips.all')}
             </Chip>
-            {reasons.map((r) => (
-              <Chip key={r} active={active === r} onPress={() => setReason(active === r ? null : r)}>
-                <ReasonIcon reason={r} className="size-3.5 opacity-70" />
-                <span className="tabular font-semibold">{formatNumber(counts.get(r) ?? 0)}</span>
-                {t(`reasonPlural.${r}`)}
-              </Chip>
-            ))}
+            {reasons.map((r) => {
+              const kind = reasonRetouchability(r)
+              const tip =
+                kind === 'unrecoverable'
+                  ? t('selo.retouch.unrecoverableTip')
+                  : kind === 'retouchable'
+                    ? t('selo.retouch.retouchableTip')
+                    : undefined
+              return (
+                <Chip key={r} active={active === r} title={tip} onPress={() => setReason(active === r ? null : r)}>
+                  {kind !== 'neutral' && (
+                    <span
+                      aria-hidden
+                      className={cn('size-1.5 rounded-full', kind === 'unrecoverable' ? 'bg-rose-400' : 'bg-amber-400')}
+                    />
+                  )}
+                  <ReasonIcon reason={r} className="size-3.5 opacity-70" />
+                  <span className="tabular font-semibold">{formatNumber(counts.get(r) ?? 0)}</span>
+                  {t(`reasonPlural.${r}`)}
+                </Chip>
+              )
+            })}
           </div>
         </motion.nav>
       )}
@@ -64,10 +80,11 @@ export function ReasonChips() {
   )
 }
 
-function Chip({ active, onPress, children }: { active: boolean; onPress: () => void; children: React.ReactNode }) {
+function Chip({ active, title, onPress, children }: { active: boolean; title?: string; onPress: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
+      title={title}
       aria-pressed={active}
       onClick={onPress}
       className={cn(

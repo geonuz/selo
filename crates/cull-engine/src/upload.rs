@@ -130,7 +130,7 @@ impl Engine {
             .assets
             .iter()
             .filter(|a| {
-                let mark = st.marks.get(&a.id).copied().unwrap_or_default();
+                let mark = st.marks.get(&a.id).cloned().unwrap_or_default();
                 let d = final_decision(st.assessments.get(&a.id).map(|x| x.verdict), &mark);
                 d == FinalDecision::Selected
                     || (which == UploadWhich::SelectedAndToReview && d == FinalDecision::ToReview)
@@ -469,7 +469,7 @@ mod tests {
         engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
         let ids: HashMap<String, String> =
             engine.get_project(&project.id).unwrap().photos.into_iter().map(|p| (p.file_name, p.id)).collect();
-        let flag = |flag| MarkPatch { flag: Some(flag), rating: None, label: None };
+        let flag = |flag| MarkPatch { flag: Some(flag), ..Default::default() };
         let picked: Vec<String> =
             ["IMG_0001.jpg", "IMG_0002.jpg", "IMG_0200.dng", "IMG_0300.arw"].iter().map(|n| ids[*n].clone()).collect();
         engine.set_marks(&project.id, &picked, flag(Flag::Pick)).unwrap();
@@ -617,7 +617,7 @@ mod tests {
         // One more pick: only that one is sent.
         let id =
             engine.get_project(&pid).unwrap().photos.into_iter().find(|p| p.file_name == "IMG_0003.jpg").unwrap().id;
-        engine.set_marks(&pid, &[id], MarkPatch { flag: Some(Flag::Pick), rating: None, label: None }).unwrap();
+        engine.set_marks(&pid, &[id], MarkPatch { flag: Some(Flag::Pick), ..Default::default() }).unwrap();
         engine.start_upload(&pid, new_gallery("Mariage")).unwrap();
         let third = wait_for(&events, "upload-done", 3);
         assert_eq!((third["uploaded"].as_u64(), third["skipped"].as_u64()), (Some(1), Some(4)));

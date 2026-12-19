@@ -51,6 +51,7 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     openFolder: (path, recursive) => call(COMMANDS.openFolder, { path, recursive }),
     removeProject: (projectId) => call(COMMANDS.removeProject, { projectId }),
     getProject: (projectId) => call(COMMANDS.getProject, { projectId }),
+    updateProjectMeta: (projectId, patch) => call(COMMANDS.updateProjectMeta, { projectId, patch }),
 
     startAnalysis: (projectId, settings) => call(COMMANDS.startAnalysis, { projectId, settings }),
     cancelAnalysis: (projectId) => call(COMMANDS.cancelAnalysis, { projectId }),

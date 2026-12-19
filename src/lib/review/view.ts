@@ -2,6 +2,8 @@ import type { PhotoView, Reason, SimilarGroup } from '@/lib/contract'
 
 export type FilterTab = 'selected' | 'toReview' | 'rejected' | 'all' | 'duplicates'
 export type SortKey = 'date' | 'score' | 'name' | 'relevance'
+/** 3-stage selection funnel filter: all photos -> 1st pass shortlist -> final picks. */
+export type FunnelFilter = 'all' | 'shortlist' | 'final'
 
 export const TABS: FilterTab[] = ['selected', 'toReview', 'rejected', 'all', 'duplicates']
 
@@ -22,6 +24,7 @@ export interface ViewFilters {
   reason: Reason | null
   sceneId: number | null
   camera: string | null
+  funnel: FunnelFilter
   stackGroups: boolean
   expanded: Readonly<Record<number, true>>
 }
@@ -42,6 +45,7 @@ export const DEFAULT_FILTERS: ViewFilters = {
   reason: null,
   sceneId: null,
   camera: null,
+  funnel: 'all',
   stackGroups: true,
   expanded: {},
 }
@@ -57,13 +61,37 @@ function hasReason(photo: PhotoView, reason: Reason): boolean {
   return reasons.includes(reason)
 }
 
-/** Sidebar + search scope (everything but the decision tab). */
+/** Sidebar + search + funnel scope (everything but the decision tab). */
 export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits): boolean {
   if (hits && hits[photo.id] === undefined) return false
   if (filters.sceneId !== null && photo.sceneId !== filters.sceneId) return false
   if (filters.camera !== null && (photo.exif.camera ?? '') !== filters.camera) return false
   if (filters.reason !== null && !hasReason(photo, filters.reason)) return false
+  if (filters.funnel === 'shortlist' && photo.mark.stage !== 'shortlist' && photo.mark.stage !== 'final') return false
+  if (filters.funnel === 'final' && photo.mark.stage !== 'final') return false
   return true
+}
+
+export interface StageCounts {
+  shortlist: number
+  final: number
+  noted: number
+}
+
+export function computeStageCounts(photos: Readonly<Record<string, PhotoView>>): StageCounts {
+  let shortlist = 0
+  let final = 0
+  let noted = 0
+  for (const p of Object.values(photos)) {
+    if (p.mark.stage === 'final') {
+      final += 1
+      shortlist += 1
+    } else if (p.mark.stage === 'shortlist') {
+      shortlist += 1
+    }
+    if (p.mark.retouchNote.trim().length > 0) noted += 1
+  }
+  return { shortlist, final, noted }
 }
 
 /** Decision tab; photos still waiting for the analysis only show in "all". */
