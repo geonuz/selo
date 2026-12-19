@@ -1,5 +1,5 @@
 import { Bookmark, Check, CheckCircle2, CircleDashed, Crown, MinusCircle, Users } from 'lucide-react'
-import { resolveReviewerNames } from '@/lib/chapters'
+import { resolveReviewerNames } from '@/lib/review/decision'
 import type { PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'

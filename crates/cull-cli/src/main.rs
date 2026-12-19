@@ -85,7 +85,6 @@ fn engine(
         models_dir,
         url_mapper: mapper,
         events,
-        secrets: None,
     }) {
         Ok(e) => e,
         Err(e) => {

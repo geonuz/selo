@@ -1,50 +1,26 @@
 import { create } from 'zustand'
 import type { Language } from '@/lib/contract'
-import { de } from './locales/de'
 import { en } from './locales/en'
-import { es } from './locales/es'
-import { fr } from './locales/fr'
-import { it } from './locales/it'
 import { ko } from './locales/ko'
-import { nl } from './locales/nl'
-import { pl } from './locales/pl'
-import { pt } from './locales/pt'
-import { sv } from './locales/sv'
 import type { Catalogue, MessageKey, MessageTree, MessageValue, Plural, Vars } from './types'
 
-export type Messages = Catalogue<typeof fr>
-export type TKey = MessageKey<typeof fr>
+export type Messages = Catalogue<typeof en>
+export type TKey = MessageKey<typeof en>
 export type Translate = (key: TKey, vars?: Vars) => string
 
-export const CATALOGUES: Record<Language, Messages> = { ko, en, fr, es, de, it, pt, nl, pl, sv }
-/** Languages supported by selo (Korean & English first). */
-export const LANGUAGES: Language[] = ['ko', 'en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl', 'sv']
+export const CATALOGUES: Record<Language, Messages> = { ko, en }
+/** Languages supported by selo (Korean & English). */
+export const LANGUAGES: Language[] = ['ko', 'en']
 
 /** Each language in its own words, for the language menu. */
 export const LANGUAGE_NAMES: Record<Language, string> = {
   ko: '한국어',
   en: 'English',
-  fr: 'Français',
-  es: 'Español',
-  de: 'Deutsch',
-  it: 'Italiano',
-  pt: 'Português',
-  nl: 'Nederlands',
-  pl: 'Polski',
-  sv: 'Svenska',
 }
 
 const LOCALES: Record<Language, string> = {
   ko: 'ko-KR',
   en: 'en-GB',
-  fr: 'fr-FR',
-  es: 'es-ES',
-  de: 'de-DE',
-  it: 'it-IT',
-  pt: 'pt-BR',
-  nl: 'nl-NL',
-  pl: 'pl-PL',
-  sv: 'sv-SE',
 }
 
 export function isLanguage(value: unknown): value is Language {
@@ -91,7 +67,7 @@ function numberFormat(language: Language): Intl.NumberFormat {
 
 /** Translates `key` in `language`; numbers in `vars` are formatted for the locale. */
 export function translate(language: Language, key: TKey, vars?: Vars): string {
-  let value = lookup(CATALOGUES[language] as unknown as MessageTree, key) ?? lookup(fr as unknown as MessageTree, key)
+  let value = lookup(CATALOGUES[language] as unknown as MessageTree, key) ?? lookup(en as unknown as MessageTree, key)
   if (value === undefined) return key
   if (isPlural(value)) {
     const count = Number(vars?.count ?? 0)

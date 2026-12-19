@@ -1,4 +1,5 @@
-import type { DecisionCounts, FinalDecision, PhotoView, UserMark, Verdict } from '@/lib/contract'
+import type { DecisionCounts, FinalDecision, PhotoView, ProjectSummary, UserMark, Verdict } from '@/lib/contract'
+import type { Translate } from '@/lib/i18n'
 
 /** Mirror of `cull_types::final_decision`: the photographer's flag wins. */
 export function finalDecision(verdict: Verdict | null | undefined, mark: UserMark): FinalDecision {
@@ -92,4 +93,15 @@ export function chooseChanges(photos: Readonly<Record<string, PhotoView>>, winne
   const changes: MarkChange[] = [{ ids: [winner], patch: { flag: 'pick' } }]
   if (rejected.size) changes.push({ ids: [...rejected], patch: { flag: 'reject' } })
   return changes
+}
+
+/** Resolves reviewer A & B display names using custom names or localized defaults. */
+export function resolveReviewerNames(
+  project: Pick<ProjectSummary, 'reviewerA' | 'reviewerB'> | null,
+  t: Translate,
+): { a: string; b: string } {
+  return {
+    a: project?.reviewerA?.trim() || t('selo.joint.defaults.generalA'),
+    b: project?.reviewerB?.trim() || t('selo.joint.defaults.generalB'),
+  }
 }

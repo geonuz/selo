@@ -9,7 +9,7 @@ use cull_types::{
     SourceFile, SubjectObservation, TechnicalMetrics, UserMark, Vote,
 };
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Version of [`SCHEMA`], kept in `kv.schema_version`.
@@ -82,18 +82,6 @@ CREATE TABLE IF NOT EXISTS mark (
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
-);
--- Photos already sent to a Pelli gallery (fingerprint of the primary file),
--- so sending again only uploads what is new or changed.
-CREATE TABLE IF NOT EXISTS upload (
-    project_id      TEXT NOT NULL,
-    photo_id        TEXT NOT NULL,
-    gallery_id      TEXT NOT NULL,
-    file_size       INTEGER NOT NULL,
-    file_mtime      INTEGER NOT NULL,
-    uploaded_at     INTEGER NOT NULL,
-    PRIMARY KEY (project_id, gallery_id, photo_id),
-    FOREIGN KEY (project_id, photo_id) REFERENCES photo(project_id, id) ON DELETE CASCADE
 );
 -- Analyses that measured photos: how many, how long the whole run took
 -- (from the scan to the decisions) and in which precision. The measured
@@ -712,36 +700,6 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    // -- uploads -----------------------------------------------------------
-
-    /// Photos of a project already in `gallery_id`: id → (size, mtime) of
-    /// the primary file when it was sent.
-    pub fn uploaded(&self, project_id: &str, gallery_id: &str) -> Result<HashMap<String, (u64, i64)>, EngineError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT photo_id, file_size, file_mtime FROM upload WHERE project_id = ?1 AND gallery_id = ?2")?;
-        let rows = st.query_map(params![project_id, gallery_id], |r| {
-            Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)?)))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    pub fn mark_uploaded(
-        &self,
-        project_id: &str,
-        gallery_id: &str,
-        photo_id: &str,
-        (size, mtime): (u64, i64),
-        now: i64,
-    ) -> Result<(), EngineError> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO upload (project_id, photo_id, gallery_id, file_size, file_mtime, uploaded_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![project_id, photo_id, gallery_id, size as i64, mtime, now],
-        )?;
-        Ok(())
-    }
-
     // -- analysis runs -----------------------------------------------------
 
     /// Remembers an analysis that measured `photos` photos in `duration_ms`.
@@ -994,10 +952,6 @@ mod tests {
         // Analysed again: the photographer's mark stays.
         assert!(s.save_analyses("p", &[row], |_| true, 8).unwrap().is_empty());
         assert_eq!(s.marks("p").unwrap()[0].1, mark_with_note);
-        // Uploads are remembered per gallery.
-        s.mark_uploaded("p", "g1", "a", (10, 1), 5).unwrap();
-        assert_eq!(s.uploaded("p", "g1").unwrap().get("a"), Some(&(10, 1)));
-        assert!(s.uploaded("p", "g2").unwrap().is_empty());
         // A rescan without "a" keeps its data but hides it.
         s.sync_photos("p", &[asset("b", "IMG_2.jpg")]).unwrap();
         assert_eq!(s.photos("p").unwrap().len(), 1);

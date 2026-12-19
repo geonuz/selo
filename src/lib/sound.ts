@@ -9,7 +9,7 @@
  */
 import { usePrefsStore } from '@/store/prefs-store'
 
-export type SoundName = 'analysisDone' | 'exportDone' | 'keep' | 'reject' | 'startup' | 'key'
+export type SoundName = 'analysisDone' | 'exportDone' | 'keep' | 'reject' | 'startup'
 type Chime = 'analysisDone' | 'exportDone'
 
 let ctx: AudioContext | null = null
@@ -164,48 +164,6 @@ function whiteNoise(c: AudioContext): AudioBuffer {
   return noiseBuffer
 }
 
-/**
- * One typed letter, motion-design style: a clean, very short crystal
- * "tock" (a damped sine near 1.9 kHz over a soft low pop and a 1 ms grain
- * of noise), its pitch varying a little from one letter to the next. Very
- * quiet: it accompanies the voice-over, it doesn't compete with it.
- */
-function key(c: AudioContext): void {
-  const at = c.currentTime + 0.002
-  const vary = 0.95 + Math.random() * 0.1
-  const level = 0.05 + Math.random() * 0.015
-  const out = c.createGain()
-  out.gain.value = level
-  out.connect(c.destination)
-  const partials: [number, number, number][] = [
-    // frequency, level, decay (s)
-    [1900 * vary, 1, 0.006],
-    [420 * vary, 0.35, 0.01],
-  ]
-  for (const [freq, amp, decay] of partials) {
-    const osc = c.createOscillator()
-    const gain = c.createGain()
-    osc.type = 'sine'
-    osc.frequency.value = freq
-    gain.gain.setValueAtTime(0.0001, at)
-    gain.gain.linearRampToValueAtTime(amp, at + 0.0005)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + decay * 7)
-    osc.connect(gain)
-    gain.connect(out)
-    osc.start(at)
-    osc.stop(at + decay * 7 + 0.01)
-  }
-  const grain = c.createBufferSource()
-  grain.buffer = whiteNoise(c)
-  const grainGain = c.createGain()
-  grainGain.gain.setValueAtTime(0.25, at)
-  grainGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.0015)
-  grain.connect(grainGain)
-  grainGain.connect(out)
-  grain.start(at)
-  grain.stop(at + 0.005)
-}
-
 function tap(c: AudioContext, { freq, from, decay, volume, lowpass, click }: Tap): void {
   const at = c.currentTime + 0.005
   const tone = c.createBiquadFilter()
@@ -287,10 +245,6 @@ export function playSound(name: SoundName): void {
   if (c.state === 'suspended') void c.resume().catch(() => {})
   if (name === 'keep' || name === 'reject') {
     tap(c, TAPS[name])
-    return
-  }
-  if (name === 'key') {
-    key(c)
     return
   }
   if (name === 'startup') {

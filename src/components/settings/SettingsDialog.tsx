@@ -9,7 +9,6 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { SettingRow as Row } from '@/components/ui/SettingRow'
 import { PrecisionChoice } from '@/components/precision/PrecisionChoice'
 import { InstantLogo } from '@/components/ui/Logo'
-import { UpdateSettings } from '@/components/update/UpdateSettings'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DEFAULT_SETTINGS, type CullSettings } from '@/lib/contract'
@@ -255,9 +254,6 @@ function AboutPanel() {
           <dd className="text-[13px] font-medium text-foreground">{info.accelerator}</dd>
         </div>
       </dl>
-      <div className="mt-3 rounded-2xl border border-default-200/70 px-4 dark:border-white/[0.07]">
-        <UpdateSettings />
-      </div>
       <h4 className="mt-7 text-[13px] font-semibold text-foreground">{t('settings.about.licences')}</h4>
       <p className="mt-0.5 text-xs text-default-500">{t('settings.about.licencesHint')}</p>
       <ul className="mt-3 divide-y divide-default-200/60 overflow-hidden rounded-xl border border-default-200/70 dark:divide-white/[0.05] dark:border-white/[0.07]">

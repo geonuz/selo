@@ -48,18 +48,10 @@ export function ExportDialog() {
   const open = useAppStore((s) => s.dialog === 'export')
   const close = useAppStore((s) => s.closeDialog)
   const phase = useExportStore((s) => s.phase)
-  const background = useExportStore((s) => s.background)
-  // Opened again (the title bar's pill, the Export button) while photos are
-  // sent, or after they were sent in the background: the dialog shows them.
-  useEffect(() => {
-    if (open && background) useExportStore.getState().show()
-  }, [open, background])
   const dismiss = () => {
     if (phase === 'exporting') return
     close()
-    // Photos on their way to Pelli: the upload goes on, the title bar shows it.
-    if (phase === 'uploading') useExportStore.getState().hide()
-    else useExportStore.getState().reset()
+    useExportStore.getState().reset()
   }
   return (
     <Modal
@@ -225,7 +217,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
     }
   }
 
-  if (phase === 'exporting' || phase === 'uploading') return <ExportRunning onHide={onClose} />
+  if (phase === 'exporting') return <ExportRunning />
   if (phase === 'done') {
     return (
       <>
@@ -270,7 +262,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const confirm = () => {
     const mapping = xmpExportMapping(usePrefsStore.getState().xmpMapping, useI18nStore.getState().language)
     const revealPath = options.copySelected.enabled && options.copySelected.destination ? options.copySelected.destination : project.rootPath
-    void run(project.id, { ...options, scope, xmp: { ...options.xmp, ...mapping, enabled: xmpOn } }, null, {
+    void run(project.id, { ...options, scope, xmp: { ...options.xmp, ...mapping, enabled: xmpOn } }, {
       revealPath,
       rejectsFolder: options.moveRejected.folderName,
       xmp: xmpOn,

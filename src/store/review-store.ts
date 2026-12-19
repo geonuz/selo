@@ -1,10 +1,9 @@
 import { create } from 'zustand'
-import type { CullSettings, DecisionCounts, FinalDecision, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote } from '@/lib/contract'
-import { api, toCullError } from '@/lib/api'
+import type { CullSettings, DecisionCounts, FinalDecision, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SimilarGroup, UserMark, Vote } from '@/lib/contract'
+import { api } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { playSound } from '@/lib/sound'
-import { usePlusStore } from './plus-store'
 import { applyMarkPatch, chooseChanges, countDecisions, toggledFlagForDecision, type MarkChange } from '@/lib/review/decision'
 import {
   clickSelection,
@@ -22,9 +21,7 @@ import {
   burstFrames,
   captureOrder,
   computeAllCounts,
-  computeCameraCounts,
   computeGroupRows,
-  computeReasonCounts,
   computeVisible,
   DEFAULT_FILTERS,
   groupIdOf,
@@ -33,7 +30,6 @@ import {
   type ConsensusCounts,
   type ConsensusFilter,
   type FilterTab,
-  type FunnelFilter,
   type GroupRow,
   type SortKey,
   type StageCounts,
@@ -99,12 +95,9 @@ export interface ReviewState extends Derived {
   photos: Record<string, PhotoView>
   dateOrder: string[]
   groups: Record<number, SimilarGroup>
-  groupList: SimilarGroup[]
   scenes: Scene[]
   filters: ViewFilters
   search: SearchState
-  reasonCounts: Partial<Record<Reason, number>>
-  cameraCounts: { camera: string; count: number }[]
   /** the photo under the cursor: a visible photo, or a frame of the closed stack being walked */
   focusId: string | null
   /** where the focus is shown in `visibleIds` (`slotOf`): itself, or its stack's slot */
@@ -130,9 +123,6 @@ export interface ReviewState extends Derived {
   setTab: (tab: FilterTab) => void
   setSort: (sort: SortKey) => void
   setReason: (reason: Reason | null) => void
-  setScene: (sceneId: number | null) => void
-  setCamera: (camera: string | null) => void
-  setFunnel: (funnel: FunnelFilter) => void
   setConsensus: (consensus: ConsensusFilter) => void
   setJointMode: (enabled: boolean) => void
   setActiveReviewer: (reviewer: 'a' | 'b') => void
@@ -140,7 +130,6 @@ export interface ReviewState extends Derived {
   toggleGroup: (groupId: number) => void
   clearFilters: () => void
   toggleDecision: (target: FinalDecision, options?: MarkOptions) => Promise<void>
-  toggleStage: (stage: Exclude<SelectionStage, 'none'>, options?: MarkOptions) => Promise<void>
   vote: (value: Vote, options?: MarkOptions) => Promise<void>
   promoteMutualPicksToFinal: () => Promise<number>
   updateProjectMeta: (patch: ProjectMetaPatch) => Promise<void>
@@ -242,7 +231,6 @@ const initial = {
   photos: {},
   dateOrder: [],
   groups: {},
-  groupList: [],
   scenes: [],
   filters: DEFAULT_FILTERS,
   search: EMPTY_SEARCH,
@@ -252,8 +240,6 @@ const initial = {
   stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
   consensusCounts: { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 },
   tabReasonCounts: {},
-  reasonCounts: {},
-  cameraCounts: [],
   focusId: null,
   focusSlot: null,
   walkGroupId: null,
@@ -362,10 +348,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         photos,
         dateOrder: captureOrder(data.photos),
         groups,
-        groupList: data.groups,
         scenes: data.scenes,
-        reasonCounts: computeReasonCounts(data.photos),
-        cameraCounts: computeCameraCounts(data.photos),
       }
       if (keep) {
         const sceneIds = new Set(data.scenes.map((sc) => sc.id))
@@ -390,25 +373,15 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         if (!photos[p.id]) added = true
         photos[p.id] = p
       }
-      const all = Object.values(photos)
       update({
         photos,
-        dateOrder: added ? captureOrder(all) : s.dateOrder,
-        reasonCounts: computeReasonCounts(all),
-        cameraCounts: added ? computeCameraCounts(all) : s.cameraCounts,
+        dateOrder: added ? captureOrder(Object.values(photos)) : s.dateOrder,
       })
     },
 
     setTab: (tab) => setFilters({ tab }),
     setSort: (sort) => setFilters({ sort }),
     setReason: (reason) => setFilters({ reason }),
-    setScene: (sceneId) => setFilters({ sceneId }),
-    setCamera: (camera) => setFilters({ camera }),
-    setFunnel: (funnel) => {
-      // Switching to shortlist/final opens across all decisions so promoted photos are never hidden by a tab.
-      if (funnel !== 'all') setFilters({ funnel, tab: 'all' })
-      else setFilters({ funnel })
-    },
     setConsensus: (consensus) => {
       if (consensus !== 'all') setFilters({ consensus, tab: 'all' })
       else setFilters({ consensus })
@@ -469,9 +442,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         patch: { flag: f as UserMark['flag'] },
       }))
       if (changes.length) await get().markMany(changes)
-    },
-    toggleStage: async (stage, options = {}) => {
-      await get().toggleDecision(stage === 'final' ? 'selected' : 'alternative', options)
     },
     vote: async (value, options = {}) => {
       const s = get()
@@ -723,13 +693,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         // Results only in other tabs (the review opens on "to review"): show them all.
         const counts = get().tabCounts
         if (counts[get().filters.tab] === 0 && counts.all > 0) update({ filters: { ...get().filters, tab: 'all' } })
-      } catch (error) {
-        // Plus went away (released, refunded): say what AI search needs.
-        if (toCullError(error).code === 'plusRequired') {
-          set({ search: EMPTY_SEARCH })
-          usePlusStore.getState().openDialog('search')
-          return
-        }
+      } catch {
         set({ search: { ...get().search, status: 'error' } })
       }
     },

@@ -7,7 +7,7 @@ use crate::view::{ExportOptions, MarkPatch, ProjectMetaPatch};
 use crate::{Engine, EngineError, Result};
 use cull_types::CullSettings;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,11 +17,9 @@ pub trait Host: Send + Sync {
     fn pick_folder(&self) -> Option<PathBuf>;
     fn reveal(&self, path: &Path) -> Result<()>;
     fn open_external(&self, url: &str) -> Result<()>;
-    /// Human name of this computer ("MacBook Pro de Léa").
-    fn device_name(&self) -> String;
     /// `macos`, `windows`, `linux`, `web`.
     fn platform(&self) -> &'static str {
-        crate::pelli::platform()
+        crate::system::platform()
     }
     fn app_version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
@@ -77,30 +75,6 @@ fn check_external(url: &str) -> Result<()> {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UploadRequest {
-    pub gallery_id: Option<String>,
-    pub new_gallery: Option<NewGallery>,
-    pub which: UploadWhich,
-    pub folder_per_scene: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewGallery {
-    pub title: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum UploadWhich {
-    Selected,
-    SelectedAndToReview,
-}
-
 /// Run one command. Blocking: hosts call it from a worker thread.
 pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Value) -> Result<Value> {
     match command {
@@ -142,32 +116,6 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
         }
         "cancel_model_pack" => ok(engine.cancel_model_pack()),
         "remove_model_pack" => ok(engine.remove_model_pack()?),
-
-        "auth_status" => ok(engine.auth_status()),
-        "auth_start" => {
-            let state = engine.auth_start(&host.device_name())?;
-            if let crate::account::AuthState::Pending { auth_url, .. } = &state {
-                host.open_external(auth_url)?;
-            }
-            ok(state)
-        }
-        "auth_poll" => ok(engine.auth_poll()?),
-        "auth_logout" => ok(engine.auth_logout()?),
-        "refresh_account" => ok(engine.refresh_account()?),
-
-        "plus_status" => ok(engine.plus_status()),
-        "plus_offer" => ok(engine.plus_offer(&arg::<Option<String>>(args, "lang")?.unwrap_or_default())?),
-        "plus_checkout" => {
-            let url = engine.plus_checkout(&arg::<Option<String>>(args, "lang")?.unwrap_or_default())?;
-            check_external(&url)?;
-            host.open_external(&url)?;
-            ok(json!({ "url": url }))
-        }
-        "plus_poll" => ok(engine.plus_poll()?),
-        "plus_cancel_checkout" => ok(engine.plus_cancel_checkout()?),
-        "plus_activate" => ok(engine.plus_activate(&arg::<String>(args, "key")?)?),
-        "plus_release" => ok(engine.plus_release()?),
-        "telemetry_preview" => ok(engine.telemetry_preview()),
 
         "pick_folder" => ok(host.pick_folder().map(|p| p.to_string_lossy().into_owned())),
         "list_projects" => {
@@ -233,20 +181,6 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
                 host.allow_directory(Path::new(dest));
             }
             ok(engine.export_project(&arg::<String>(args, "projectId")?, &options)?)
-        }
-        "list_galleries" => ok(engine.list_galleries()?),
-        "upload_check" => {
-            let which = arg::<Option<UploadWhich>>(args, "which")?.unwrap_or(UploadWhich::Selected);
-            ok(engine.upload_check(&arg::<String>(args, "projectId")?, which)?)
-        }
-        "upload_to_pelli" => {
-            let request: UploadRequest = arg(args, "request")?;
-            engine.start_upload(&arg::<String>(args, "projectId")?, request)?;
-            Ok(Value::Null)
-        }
-        "cancel_upload" => {
-            engine.cancel_upload(&arg::<String>(args, "projectId")?);
-            Ok(Value::Null)
         }
 
         "reveal_in_folder" => {

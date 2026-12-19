@@ -46,8 +46,6 @@ interface WorkspaceState {
   activeDraftBucket: FinalDecision
   /** shows confirmation dialog when leaving compare with unapplied draft edits */
   compareExitPrompt: boolean
-  /** Timeline chapter bar visibility. */
-  chaptersOpen: boolean
   /** Opens the Group Photo Face Audit modal inside Loupe. */
   faceAuditOpen: boolean
   zoom: ZoomState
@@ -65,7 +63,6 @@ interface WorkspaceState {
   recompareBucket: (bucketIds: string[]) => void
   resetCompareDraft: () => void
   setComparePage: (page: number) => void
-  toggleChapters: () => void
   setFaceAuditOpen: (open: boolean) => void
   setZoom: (zoom: Partial<ZoomState>) => void
   resetZoom: () => void
@@ -94,7 +91,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   mode: 'grid',
   compareFrom: 'grid',
   ...EMPTY_COMPARE,
-  chaptersOpen: true,
   faceAuditOpen: false,
   zoom: NO_ZOOM,
   fullscreen: false,
@@ -182,7 +178,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ comparePage: Math.min(pages - 1, Math.max(0, page)) })
   },
 
-  toggleChapters: () => set({ chaptersOpen: !get().chaptersOpen }),
   setFaceAuditOpen: (faceAuditOpen) => set({ faceAuditOpen }),
   setZoom: (zoom) => {
     const prev = get().zoom

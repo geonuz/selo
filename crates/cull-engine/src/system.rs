@@ -116,28 +116,45 @@ pub fn cpu_cores() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
 }
 
-/// Keeps a long job the photographer started (analysis, Maximum pack,
-/// export, upload) at full speed until it is dropped, even with the window
-/// hidden: on macOS, no App Nap (it throttles the threads of an app nobody
-/// looks at) and no idle system sleep; on Windows, no idle sleep. The screen
-/// may still turn off. Made and dropped on the job's own thread, one per
-/// thread (on Windows, dropping one ends the thread's request).
+pub fn platform() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+}
+
+pub fn os() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+}
+
+pub fn arch() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else if cfg!(target_arch = "x86_64") {
+        "x64"
+    } else {
+        std::env::consts::ARCH
+    }
+}
+
+/// Keeps a long job (analysis, Maximum pack, export) from hitting idle
+/// system sleep on Windows until dropped.
 pub struct KeepAwake {
-    #[cfg(target_os = "macos")]
-    activity: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
     /// Not `Send`: Windows ties the request to the calling thread.
     _thread: std::marker::PhantomData<*const ()>,
 }
 
 impl KeepAwake {
-    /// `reason` shows in `pmset -g assertions` (macOS).
-    pub fn new(reason: &str) -> KeepAwake {
-        #[cfg(target_os = "macos")]
-        let activity = {
-            use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
-            NSProcessInfo::processInfo()
-                .beginActivityWithOptions_reason(NSActivityOptions::UserInitiated, &NSString::from_str(reason))
-        };
+    pub fn new(_reason: &str) -> KeepAwake {
         #[cfg(target_os = "windows")]
         {
             use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
@@ -146,23 +163,12 @@ impl KeepAwake {
                 SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
             }
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = reason;
-        KeepAwake {
-            #[cfg(target_os = "macos")]
-            activity,
-            _thread: std::marker::PhantomData,
-        }
+        KeepAwake { _thread: std::marker::PhantomData }
     }
 }
 
 impl Drop for KeepAwake {
     fn drop(&mut self) {
-        #[cfg(target_os = "macos")]
-        // SAFETY: `activity` is the object `beginActivityWithOptions` returned.
-        unsafe {
-            objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.activity);
-        }
         #[cfg(target_os = "windows")]
         // SAFETY: as in `new`, on the same thread (the guard is not `Send`).
         unsafe {

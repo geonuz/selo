@@ -1,7 +1,7 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
 import { Bookmark, Columns2, Pencil, Play, RefreshCw, SlidersHorizontal, Sparkles, Target, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { resolveReviewerNames } from '@/lib/chapters'
+import { resolveReviewerNames } from '@/lib/review/decision'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'

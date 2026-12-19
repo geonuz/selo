@@ -1,5 +1,5 @@
 import { Bookmark, CheckCircle2, CircleDashed, MinusCircle, type LucideIcon } from 'lucide-react'
-import type { FinalDecision, PhotoView } from '@/lib/contract'
+import type { FinalDecision } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 
 export const DECISION_TEXT: Record<FinalDecision, string> = {
@@ -21,10 +21,6 @@ export const DECISION_ICON: Record<FinalDecision, LucideIcon> = {
   alternative: Bookmark,
   toReview: CircleDashed,
   rejected: MinusCircle,
-}
-
-export function isUserDecision(photo: PhotoView): boolean {
-  return photo.mark.flag !== 'none'
 }
 
 /**

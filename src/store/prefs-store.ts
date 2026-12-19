@@ -29,22 +29,16 @@ export interface PrefsState {
   includeSubfolders: boolean
   /** small chimes when an analysis or an export ends */
   sounds: boolean
-  /** the welcome tour's voice-over */
-  voice: boolean
   /** what the export writes in the XMP sidecars (the photographer's own marks always win) */
   xmpMapping: XmpMapping
-  /** the last version the update announcement was closed for: it is not announced again */
-  dismissedUpdate: string | null
   setThumbSize: (size: number) => void
   toggleSidebar: () => void
   toggleInspector: () => void
   setAutoAdvance: (value: boolean) => void
   setIncludeSubfolders: (value: boolean) => void
   setSounds: (value: boolean) => void
-  setVoice: (value: boolean) => void
   setXmpMapping: (decision: XmpDecision, patch: { rating?: number; label?: ColorLabel }) => void
   setLabelLanguage: (language: Language | null) => void
-  setDismissedUpdate: (version: string) => void
 }
 
 export const THUMB_MIN = 120
@@ -107,16 +101,13 @@ export const usePrefsStore = create<PrefsState>()(
       autoAdvance: true,
       includeSubfolders: true,
       sounds: true,
-      voice: true,
       xmpMapping: DEFAULT_XMP_MAPPING,
-      dismissedUpdate: null,
       setThumbSize: (size) => set({ thumbSize: Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, size))) }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
       setAutoAdvance: (autoAdvance) => set({ autoAdvance }),
       setIncludeSubfolders: (includeSubfolders) => set({ includeSubfolders }),
       setSounds: (sounds) => set({ sounds }),
-      setVoice: (voice) => set({ voice }),
       setXmpMapping: (decision, patch) =>
         set(({ xmpMapping }) => ({
           xmpMapping: {
@@ -126,7 +117,6 @@ export const usePrefsStore = create<PrefsState>()(
           },
         })),
       setLabelLanguage: (labelLanguage) => set(({ xmpMapping }) => ({ xmpMapping: { ...xmpMapping, labelLanguage } })),
-      setDismissedUpdate: (dismissedUpdate) => set({ dismissedUpdate }),
     }),
     {
       name: 'pelli-cull:prefs',
@@ -142,9 +132,7 @@ export const usePrefsStore = create<PrefsState>()(
         autoAdvance: s.autoAdvance,
         includeSubfolders: s.includeSubfolders,
         sounds: s.sounds,
-        voice: s.voice,
         xmpMapping: s.xmpMapping,
-        dismissedUpdate: s.dismissedUpdate,
       }),
     },
   ),

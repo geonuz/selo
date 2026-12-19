@@ -1,21 +1,9 @@
-//! Pelli Instant desktop shell.
+//! selo desktop shell (Tauri).
 //!
 //! Thin layer over `cull-engine`: every command of `src/lib/contract.ts` is
-//! routed to [`cull_engine::commands::dispatch`] by a single invoke handler
-//! (but the app updates, answered by [`updates`]), engine events are
-//! re-emitted as Tauri events, previews are served by the asset protocol
-//! (scope = cache dir + opened project folders), the Pelli token lives in
-//! the OS keychain, and the engine's services (telemetry, the daily licence
-//! check) start with the app.
-//!
-//! Logs go to the terminal and to `pelli-instant.log` in the app's log
-//! folder (macOS `~/Library/Logs/io.pelli.instant`, Windows
-//! `%LOCALAPPDATA%\io.pelli.instant\logs`), 5 MB a file, the 3 latest kept:
-//! a release build on Windows has no console to read them from. The file
-//! holds only the Maximum pack's, the models', the start's and the updates'
-//! records, redacted.
-
-mod updates;
+//! routed to [`cull_engine::commands::dispatch`] by a single invoke handler,
+//! engine events are re-emitted as Tauri events, and previews are served by
+//! the asset protocol (scope = cache dir + opened project folders).
 
 use cull_engine::commands::{dispatch, error_json, Host};
 use cull_engine::{Engine, EngineConfig, EngineError, EventSink, Result as EngineResult};
@@ -26,26 +14,12 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-/// Commands answered by the engine (names of `COMMANDS` in the contract,
-/// but the update ones).
+/// Commands answered by the engine (`COMMANDS` in `src/lib/contract.ts`).
 const COMMANDS: &[&str] = &[
     "app_info",
     "get_settings",
     "set_settings",
     "clear_cache",
-    "auth_status",
-    "auth_start",
-    "auth_poll",
-    "auth_logout",
-    "refresh_account",
-    "plus_status",
-    "plus_offer",
-    "plus_checkout",
-    "plus_poll",
-    "plus_cancel_checkout",
-    "plus_activate",
-    "plus_release",
-    "telemetry_preview",
     "model_pack",
     "download_model_pack",
     "cancel_model_pack",
@@ -64,10 +38,6 @@ const COMMANDS: &[&str] = &[
     "search",
     "stats_overview",
     "export_project",
-    "list_galleries",
-    "upload_check",
-    "upload_to_pelli",
-    "cancel_upload",
     "reveal_in_folder",
     "open_external",
 ];
@@ -173,10 +143,6 @@ impl Host for TauriHost {
         self.0.opener().open_url(url, None::<&str>).map_err(host_err)
     }
 
-    fn device_name(&self) -> String {
-        whoami::devicename().unwrap_or_else(|_| "selo".into())
-    }
-
     fn app_version(&self) -> String {
         self.0.package_info().version.to_string()
     }
@@ -185,51 +151,6 @@ impl Host for TauriHost {
         if let Err(e) = self.0.asset_protocol_scope().allow_directory(dir, true) {
             log::warn!("asset scope: {e}");
         }
-    }
-}
-
-/// Pelli token in the macOS Keychain / Windows Credential Manager.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-struct KeychainSecrets;
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-impl KeychainSecrets {
-    fn entry() -> EngineResult<keyring::Entry> {
-        keyring::Entry::new("app.selo.desktop", "selo-account").map_err(host_err)
-    }
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-impl cull_engine::account::SecretStore for KeychainSecrets {
-    fn get(&self) -> Option<String> {
-        Self::entry().ok()?.get_password().ok()
-    }
-    fn set(&self, token: &str) -> EngineResult<()> {
-        Self::entry()?.set_password(token).map_err(host_err)
-    }
-    fn delete(&self) -> EngineResult<()> {
-        match Self::entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(host_err(e)),
-        }
-    }
-}
-
-/// The keychain in release builds. A debug build is signed anew at every
-/// build, so macOS would ask for the keychain password at each launch: it
-/// keeps the token in the local library instead, like Linux.
-fn secrets() -> Option<Arc<dyn cull_engine::account::SecretStore>> {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        if cfg!(debug_assertions) {
-            None
-        } else {
-            Some(Arc::new(KeychainSecrets))
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        None
     }
 }
 
@@ -280,7 +201,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 /// name), nor the telemetry payloads, nor other crates (HTTP clients, the
 /// webview).
 const FILE_LOG_MODULES: &[&str] =
-    &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics", "pelli_cull_app_lib::updates"];
+    &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics"];
 
 /// What the log file keeps: [`FILE_LOG_MODULES`], Info and above.
 fn file_log_allowed(meta: &log::Metadata) -> bool {
@@ -314,8 +235,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         target: "pelli_cull_app_lib::diagnostics",
         "selo {} on {} {}",
         env!("CARGO_PKG_VERSION"),
-        cull_engine::pelli::os(),
-        cull_engine::telemetry::arch()
+        cull_engine::system::os(),
+        cull_engine::system::arch()
     );
     let data_dir = handle.path().app_data_dir()?;
     let cache_dir = handle.path().app_cache_dir()?.join("previews");
@@ -328,23 +249,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| asset_url(p)),
         events: Arc::new(TauriEvents(handle.clone())),
-        secrets: secrets(),
     })?;
-    engine.start_services();
     app.manage(AppState { engine, host: Arc::new(TauriHost(handle.clone())) });
-    updates::start(&handle);
     Ok(())
 }
 
-/// The commands of [`updates`].
-fn update_command(invoke: tauri::ipc::Invoke) -> bool {
-    let handler: fn(tauri::ipc::Invoke) -> bool =
-        tauri::generate_handler![updates::update_status, updates::check_for_update, updates::install_update];
-    handler(invoke)
-}
-
 pub fn run() {
-    let mut builder = tauri::Builder::default()
+    tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -353,16 +264,12 @@ pub fn run() {
         }))
         .plugin(log_plugin())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
-    if updates::is_enabled() {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    }
-    builder
+        .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .invoke_handler(|invoke| {
             let command = invoke.message.command().to_string();
             if !COMMANDS.contains(&command.as_str()) {
-                return update_command(invoke);
+                return false;
             }
             let app = invoke.message.webview().app_handle().clone();
             let args = match invoke.message.payload() {
@@ -420,7 +327,6 @@ mod tests {
         assert!(allowed("cull_ml::maximum", Level::Info));
         assert!(allowed("cull_ml", Level::Info));
         assert!(allowed("pelli_cull_app_lib::diagnostics", Level::Info));
-        assert!(allowed("pelli_cull_app_lib::updates", Level::Warn));
         assert!(!allowed("cull_engine::modelpack", Level::Debug), "Info and above");
         assert!(!allowed("cull_engine::telemetry", Level::Info), "telemetry payloads");
         assert!(!allowed("cull_engine::pipeline", Level::Warn), "photo names");

@@ -10,7 +10,6 @@ import { PreAnalysisDialog } from './components/criteria/PreAnalysisDialog'
 import { ShortcutsDialog } from './components/review/ShortcutsDialog'
 import { Workspace } from './components/review/Workspace'
 import { SettingsDialog } from './components/settings/SettingsDialog'
-import { UpdateDialog } from '@/components/update/UpdateDialog'
 import { useApplyTheme } from './hooks/use-theme'
 import { api } from './lib/api'
 import { setNotifier } from './lib/notify'
@@ -50,7 +49,7 @@ export function App() {
   const phase = useAppStore((s) => s.phase)
   const screen = useAppStore((s) => s.screen)
   // One immersive dark look (photos are judged on a dark surround).
-  useApplyTheme('dark')
+  useApplyTheme()
 
   useEffect(startOnce, [])
 
@@ -67,7 +66,6 @@ export function App() {
       <SettingsDialog />
       <ExportDialog />
       <ShortcutsDialog />
-      <UpdateDialog />
     </div>
   )
 }

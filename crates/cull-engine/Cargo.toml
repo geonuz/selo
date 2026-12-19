@@ -1,6 +1,6 @@
 [package]
 name = "cull-engine"
-description = "Pelli Instant engine: projects, analysis pipeline, decisions, export, Pelli client"
+description = "selo local AI photo selection engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -28,21 +28,12 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 sha1_smol = { version = "1", features = ["std"] }
 crossbeam-channel = "0.5"
 parking_lot = "0.12"
-percent-encoding = "2"
-ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip", "json", "platform-verifier"] }
-# Plus licence: Ed25519 signature, SHA-256 of the device id, random ids.
-# Both already come with ureq's TLS stack.
-ring = "0.17"
+ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip", "platform-verifier"] }
 base64 = "0.23"
 
 # Thread priority and memory size (macOS), free disk space (every Unix).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-# No App Nap nor idle sleep during long jobs (system::KeepAwake).
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [

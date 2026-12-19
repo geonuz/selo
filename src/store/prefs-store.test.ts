@@ -15,7 +15,7 @@ describe('preferences', () => {
     expect(migrated.thumbSize).toBe(240)
     // Their stars and colours stay; the names follow the app language, as before.
     expect(migrated.xmpMapping).toEqual({ ...v1Mapping, labelLanguage: null })
-    expect(migratePrefs({ xmpMapping: { ...v1Mapping, labelLanguage: 'de' } }).xmpMapping?.labelLanguage).toBe('de')
+    expect(migratePrefs({ xmpMapping: { ...v1Mapping, labelLanguage: 'ko' } }).xmpMapping?.labelLanguage).toBe('ko')
     expect(migratePrefs({ xmpMapping: { ...v1Mapping, labelLanguage: 'ja' } }).xmpMapping?.labelLanguage).toBeNull()
     expect(migratePrefs({ xmpMapping: { rating: { selected: 5 } } }).xmpMapping).toEqual({
       ...DEFAULT_XMP_MAPPING,
@@ -35,10 +35,10 @@ describe('preferences', () => {
     const { usePrefsStore: fresh } = await import('./prefs-store')
     expect(fresh.getState().thumbSize).toBe(240)
     expect(fresh.getState().xmpMapping).toEqual({ ...v1Mapping, labelLanguage: null })
-    fresh.getState().setLabelLanguage('nl')
+    fresh.getState().setLabelLanguage('ko')
     const stored = JSON.parse(saved.get('pelli-cull:prefs') ?? '{}')
     expect(stored.version).toBe(2)
-    expect(stored.state.xmpMapping).toEqual({ ...v1Mapping, labelLanguage: 'nl' })
+    expect(stored.state.xmpMapping).toEqual({ ...v1Mapping, labelLanguage: 'ko' })
   })
 
   it('ignores the support card keys a test build saved', async () => {
@@ -61,12 +61,12 @@ describe('preferences', () => {
 
   it('sends the label language picked in the export, else the app one', () => {
     const prefs = usePrefsStore.getState()
-    expect(xmpExportMapping(usePrefsStore.getState().xmpMapping, 'fr')).toEqual({ ...DEFAULT_XMP_MAPPING, labelLanguage: 'fr' })
+    expect(xmpExportMapping(usePrefsStore.getState().xmpMapping, 'ko')).toEqual({ ...DEFAULT_XMP_MAPPING, labelLanguage: 'ko' })
     prefs.setLabelLanguage('en')
     // Editing a decision's colour keeps the language.
     prefs.setXmpMapping('toReview', { label: 'blue' })
     const mapping = usePrefsStore.getState().xmpMapping
     expect(mapping.labelLanguage).toBe('en')
-    expect(xmpExportMapping(mapping, 'fr')).toMatchObject({ labelLanguage: 'en', label: { toReview: 'blue' } })
+    expect(xmpExportMapping(mapping, 'ko')).toMatchObject({ labelLanguage: 'en', label: { toReview: 'blue' } })
   })
 })

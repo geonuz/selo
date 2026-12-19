@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMANDS, DEFAULT_SETTINGS } from '@/lib/contract'
 import { CullError, toCullError } from './errors'
-import { createHttpApi } from './http'
 import { createInvokeApi } from './invoke-api'
 
 describe('command transport', () => {
@@ -17,36 +16,17 @@ describe('command transport', () => {
     await api.openFolder('/photos', true)
     await api.setMarks('p1', ['a', 'b'], { flag: 'pick' })
     await api.startAnalysis('p1', DEFAULT_SETTINGS)
-    await api.setSettings({ theme: 'light' })
+    await api.setSettings({ theme: 'dark' })
     await api.largePreview('p1', 'a')
     await api.appInfo()
-    await api.installUpdate()
-    await api.plusOffer('fr')
-    await api.plusCheckout('en')
-    await api.plusActivate('K7QM-4ZTP-9XRA-7K2Q')
-    await api.plusRelease()
-    await api.telemetryPreview()
     expect(calls).toEqual([
       [COMMANDS.openFolder, { path: '/photos', recursive: true }],
       [COMMANDS.setMarks, { projectId: 'p1', photoIds: ['a', 'b'], patch: { flag: 'pick' } }],
       [COMMANDS.startAnalysis, { projectId: 'p1', settings: DEFAULT_SETTINGS }],
-      [COMMANDS.setSettings, { patch: { theme: 'light' } }],
+      [COMMANDS.setSettings, { patch: { theme: 'dark' } }],
       [COMMANDS.largePreview, { projectId: 'p1', photoId: 'a' }],
       [COMMANDS.appInfo, {}],
-      [COMMANDS.installUpdate, {}],
-      ['plus_offer', { lang: 'fr' }],
-      ['plus_checkout', { lang: 'en' }],
-      ['plus_activate', { key: 'K7QM-4ZTP-9XRA-7K2Q' }],
-      ['plus_release', {}],
-      ['telemetry_preview', {}],
     ])
-  })
-
-  it('has no app to update over the dev bridge', async () => {
-    const api = createHttpApi('http://127.0.0.1:1')
-    expect(await api.updateStatus()).toEqual({ status: 'disabled' })
-    expect(await api.checkForUpdate()).toEqual({ status: 'disabled' })
-    await expect(api.installUpdate()).resolves.toBeNull()
   })
 
   it('normalises transport errors to CullError', async () => {

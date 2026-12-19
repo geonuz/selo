@@ -96,7 +96,6 @@ fn full_workflow_without_models() {
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: events.clone(),
-        secrets: None,
     })
     .unwrap();
     assert!(engine.models().is_none(), "no models: measures only");
@@ -253,7 +252,6 @@ fn new_projects_start_from_the_default_criteria() {
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: Arc::new(Recorder::default()),
-        secrets: None,
     };
     let engine = Engine::open(config()).unwrap();
     assert_eq!(engine.get_settings().cull, CullSettings::default());
@@ -302,7 +300,6 @@ fn engine_in(dir: &Path) -> Arc<Engine> {
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: Arc::new(Recorder::default()),
-        secrets: None,
     })
     .unwrap()
 }
@@ -383,7 +380,6 @@ fn camera_ratings_become_the_photographers_marks() {
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: events.clone(),
-        secrets: None,
     };
     let engine = Engine::open(config()).unwrap();
     let project = engine.open_folder(&shoot, true).unwrap();
@@ -471,7 +467,7 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     std::fs::write(shoot.join("IMG_0302.xmp"), lightroom).unwrap();
 
     let engine = engine_in(tmp.path());
-    engine.set_settings(SettingsPatch { language: Some("fr".into()), ..Default::default() }).unwrap();
+    engine.set_settings(SettingsPatch { language: Some("en".into()), ..Default::default() }).unwrap();
     let project = engine.open_folder(&shoot, true).unwrap();
     engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
     let id = |name: &str| {
@@ -501,11 +497,11 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     };
     let read = |name: &str| std::fs::read_to_string(shoot.join(name)).unwrap();
 
-    // No language in the options: the app's, French.
+    // No language in the options: the app's, English.
     export(&options);
     let picked = read("IMG_0300.xmp");
     for part in
-        ["xmp:Rating=\"3\"", "xmp:Label=\"Vert\"", "pelli:Label=\"green\"", "xmpDM:pick=\"1\"", "xmpDM:good=\"true\""]
+        ["xmp:Rating=\"3\"", "xmp:Label=\"Green\"", "pelli:Label=\"green\"", "xmpDM:pick=\"1\"", "xmpDM:good=\"true\""]
     {
         assert!(picked.contains(part), "{part}: {picked}");
     }
@@ -513,7 +509,7 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     let rejected = read("IMG_0301.xmp");
     for part in [
         "xmp:Rating=\"-1\"",
-        "xmp:Label=\"Rouge\"",
+        "xmp:Label=\"Red\"",
         "xmpDM:pick=\"-1\"",
         "xmpDM:good=\"false\"",
         "pelli:Flag=\"reject\"",

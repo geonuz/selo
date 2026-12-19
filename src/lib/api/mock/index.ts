@@ -4,7 +4,6 @@ import {
   type AppInfo,
   type AppSettings,
   type Assessment,
-  type AuthState,
   type CullApi,
   type CullEvents,
   type CullSettings,
@@ -12,11 +11,9 @@ import {
   type ExportOptions,
   type ExportReport,
   type ExportScope,
-  type GallerySummary,
   type ModelPack,
   type ModelPackState,
   type PhotoView,
-  type PlusStatus,
   type Precision,
   type ProjectData,
   type ProjectSummary,
@@ -24,13 +21,10 @@ import {
   type Scene,
   type SimilarGroup,
   type Stage,
-  type UpdateStatus,
-  type UploadRequest,
   type UserMark,
 } from '@/lib/contract'
 import { countDecisions, EMPTY_MARK, finalDecision } from '@/lib/review/decision'
 import { createRng, hashString } from '@/lib/procedural/random'
-import { composeMoment, frameFromMoment } from '@/lib/procedural/compose'
 import { normalizeCriteria } from '@/lib/criteria'
 import { isLanguage } from '@/lib/i18n'
 import { CullError } from '../errors'
@@ -38,18 +32,9 @@ import { assess, buildGroups, buildScenes, groupInfos } from './decide'
 import {
   daysAgo,
   MOCK_APP_INFO,
-  MOCK_GALLERIES,
-  MOCK_LICENSE_KEY,
   MOCK_PROJECTS,
   MOCK_SETTINGS,
-  MOCK_UPDATE_NOTES,
-  MOCK_UPDATE_VERSION,
-  mockAccount,
-  mockPlusOffer,
-  MOCK_PLANS,
-  type MockPlan,
   NEW_FOLDER,
-  TELEMETRY_EVENTS,
   SCENE_LABELS,
   shootDay,
   type MockProjectDef,
@@ -60,29 +45,12 @@ import { mockStats, type MockRun } from './stats'
 import { generateShoot, WEDDING_SCENES, type MockRecord } from './shoot'
 
 export interface MockOptions {
-  /** analysis/upload speed multiplier */
+  /** analysis speed multiplier */
   speed?: number
   /** render procedural previews (needs a DOM canvas) */
   thumbnails?: boolean
-  /** persistence of auth/settings between reloads */
+  /** persistence of settings between reloads */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
-  /**
-   * overrides (`?mockAuth=signedIn&mockPlan=pro&mockCount=5000`,
-   * `mockPlus=active|none|pending|account`: Plus from a licence, nothing, a
-   * checkout waiting for its payment, or a signed-in Pro account;
-   * `mockCheckout=paid|expired|never` and `mockPolls=2`: how a checkout ends
-   * and after how many polls; `mockOffer=usd`; `mockOffline=1`: Pelli
-   * unreachable; `mockOnboarded=0`: first launch (welcome);
-   * `mockTelemetry=0`; `mockProjects=4`: number of recent projects;
-   * `mockUpdate=available`: a newer version is published;
-   * `mockPreview=1616`: long edge of the previews embedded in RAW files
-   * without a JPEG twin, what a gallery gets for them (full size by
-   * default); `mockUploadError=storage_full`: the next upload to Pelli fails
-   * with that code). Keys typed in
-   * the mock: starting with 0 →
-   * `invalidKey`, 1 → `otherDevice`, 2 → `revoked`, any other well-formed key
-   * activates Plus.
-   */
   params?: URLSearchParams
   /** simulated latency of commands, ms */
   latency?: number
@@ -112,34 +80,18 @@ interface ProjectState {
   thumbs: Map<string, string>
   cover: string | null
   stopAnalysis: (() => void) | null
-  stopUpload: (() => void) | null
   thumbsScheduled: boolean
 }
 
 type Handler<E extends keyof CullEvents> = (payload: CullEvents[E]) => void
 
-const STORAGE_AUTH = 'pelli-cull:mock-auth'
-const STORAGE_PLAN = 'pelli-cull:mock-plan'
-const STORAGE_SETTINGS = 'pelli-cull:mock-settings'
-const STORAGE_PACK = 'pelli-cull:mock-pack'
-const STORAGE_PLUS = 'pelli-cull:mock-plus'
-
-/** Crockford base32 (no I, L, O, U), 16 characters once dashes and spaces are gone. */
-const KEY_PATTERN = /^[0-9A-HJKMNP-TV-Z]{16}$/
+const STORAGE_SETTINGS = 'selo:mock-settings'
+const STORAGE_PACK = 'selo:mock-pack'
 
 /** Size of the Maximum pack (the CPU variant of the models). */
 const PACK_BYTES = 1_032_342_010
 /** Analysis speed of the Maximum precision relative to Standard. */
 const MAXIMUM_SLOWDOWN = 6
-
-/** A random install id (uuid v4 shape), like the engine's. */
-function randomId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.floor(Math.random() * 16)
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
-  })
-}
 
 function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
   try {
@@ -153,11 +105,7 @@ function navigatorOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-/**
- * In-memory fake engine: a believable Pelli Instant for UI development,
- * screenshots and tests. Deterministic shoots, streamed analysis, account,
- * galleries, export and upload.
- */
+/** In-memory fake engine for UI development and tests. */
 export function createMockApi(options: MockOptions = {}): CullApi {
   const params = options.params ?? (typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams())
   const storage = options.storage === undefined ? safeStorage() : options.storage
@@ -165,7 +113,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
   const latency = options.latency ?? 120
   const images = new MockImages(options.thumbnails ?? (params.get('mockThumbs') === '0' ? false : undefined))
   const now = () => Date.now()
-  // `?mockOffline=1`: Pelli (and the network) unreachable.
   const offlineParam = params.get('mockOffline') === '1'
   const online = () => !offlineParam && navigatorOnline()
 
@@ -181,8 +128,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     })
   }
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-  /** A realistic delay for the app, none in tests (`latency: 0`). */
-  const net = (ms: number) => (latency === 0 ? 0 : ms)
   const respond = async <T>(value: T | (() => T), ms = latency): Promise<T> => {
     if (ms > 0) await wait(ms)
     return typeof value === 'function' ? (value as () => T)() : value
@@ -204,60 +149,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     }
   }
 
-  const isPlan = (v: string | null): v is MockPlan => v !== null && (MOCK_PLANS as string[]).includes(v)
-  const paramPlus = params.get('mockPlus')
-  const paramPlan = params.get('mockPlan') ?? (paramPlus === 'account' ? 'pro' : null)
-  if (isPlan(paramPlan)) write(STORAGE_PLAN, paramPlan)
-  const paramAuth = params.get('mockAuth') ?? (paramPlus === 'account' ? 'signedIn' : null)
-  if (paramAuth === 'signedIn' || paramAuth === 'signedOut') write(STORAGE_AUTH, paramAuth)
-
-  const storedPlan = read(STORAGE_PLAN)
-  let plan: MockPlan = isPlan(paramPlan) ? paramPlan : isPlan(storedPlan) ? storedPlan : 'pro'
-  let auth: AuthState = (paramAuth ?? read(STORAGE_AUTH)) === 'signedIn' ? { status: 'signedIn', account: mockAccount(plan) } : { status: 'signedOut' }
-  let polls = 0
-
-  // ---- Plus -----------------------------------------------------------------------
-  interface PlusState {
-    key: string | null
-    pending: boolean
-  }
-  const initialPlus = (): PlusState => {
-    if (paramPlus === 'active') return { key: MOCK_LICENSE_KEY, pending: false }
-    if (paramPlus === 'pending') return { key: null, pending: true }
-    if (paramPlus === 'none' || paramPlus === 'account') return { key: null, pending: false }
-    return { key: MOCK_LICENSE_KEY, pending: false }
-  }
-  let plus: PlusState = initialPlus()
-  if (paramPlus) write(STORAGE_PLUS, JSON.stringify(plus))
-  const checkoutEnd = params.get('mockCheckout') ?? 'paid'
-  const pollsToPay = Math.max(1, Number(params.get('mockPolls')) || 2)
-  let checkoutPolls = 0
-  const plusStatus = (): PlusStatus => {
-    const viaAccount = auth.status === 'signedIn' && auth.account.plus
-    return {
-      active: plus.key !== null || viaAccount,
-      source: plus.key !== null ? 'license' : viaAccount ? 'account' : null,
-      key: plus.key,
-      pending: plus.pending,
-    }
-  }
-  const setPlus = (next: PlusState) => {
-    const before = JSON.stringify(plusStatus())
-    plus = next
-    write(STORAGE_PLUS, JSON.stringify(plus))
-    if (JSON.stringify(plusStatus()) !== before) emit('plus', plusStatus())
-  }
-  /** Signing in or out with a Pro account changes Plus too. */
-  const setAuth = (next: AuthState) => {
-    const before = JSON.stringify(plusStatus())
-    auth = next
-    emit('auth-changed', auth)
-    if (JSON.stringify(plusStatus()) !== before) emit('plus', plusStatus())
-  }
-  const telemetryLog = (event: string, props: Record<string, unknown> = {}) => {
-    if (typeof window !== 'undefined' && (settings.telemetry || event === 'telemetry_disabled')) console.info(`[mock] telemetry ${event}`, props)
-  }
-
   let settings: AppSettings = { ...MOCK_SETTINGS }
   try {
     const saved = read(STORAGE_SETTINGS)
@@ -274,17 +165,13 @@ export function createMockApi(options: MockOptions = {}): CullApi {
   if (isLanguage(paramLang)) settings.language = paramLang
   const paramOnboarded = params.get('mockOnboarded')
   if (paramOnboarded === '0' || paramOnboarded === '1') settings.onboarded = paramOnboarded === '1'
-  const paramTelemetry = params.get('mockTelemetry')
-  if (paramTelemetry === '0' || paramTelemetry === '1') settings.telemetry = paramTelemetry === '1'
-  let installId: string | null = settings.telemetry ? randomId() : null
 
   const appInfo: AppInfo =
     params.get('mockModels') === 'missing'
       ? { ...MOCK_APP_INFO, modelsReady: false, capabilities: { faces: true, eyes: false, embeddings: false, aesthetic: false, textSearch: false, maximum: false } }
-      : { ...MOCK_APP_INFO, platform: typeof window !== 'undefined' ? 'macos' : 'web' }
+      : { ...MOCK_APP_INFO, platform: typeof window !== 'undefined' ? 'windows' : 'web' }
 
   // ---- Maximum pack -----------------------------------------------------------------
-  // `?mockPack=ready|paused|failed|checkFailed|update|absent`, `?mockDisk=low` (not enough space).
   const paramPack = params.get('mockPack')
   const freeBytes = params.get('mockDisk') === 'low' ? 420_000_000 : 182_000_000_000
   const initialPack = (): ModelPackState => {
@@ -321,7 +208,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
 
   function runPackDownload(): void {
     if (packState.status === 'downloading' || packState.status === 'preparing' || packState.status === 'ready') return
-    if (!plusStatus().active) throw new CullError('plusRequired', 'The Maximum precision is part of Pelli Instant Plus')
     const start = receivedOf(packState)
     if (freeBytes < PACK_BYTES - start + 200_000_000) throw new CullError('diskFull', 'Not enough free disk space')
     if (!online()) throw new CullError('offline', 'No network')
@@ -402,7 +288,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       thumbs: new Map(),
       cover: null,
       stopAnalysis: null,
-      stopUpload: null,
       thumbsScheduled: false,
     }
     projects.set(def.id, state)
@@ -603,8 +488,8 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     ps.scenes = []
     ps.sceneOf = new Map()
     ps.analyzedAt = null
-    // Like the engine: Maximum needs Plus and the pack, otherwise Standard.
-    const precision: Precision = settings.precision === 'maximum' && packState.status === 'ready' && plusStatus().active ? 'maximum' : 'standard'
+    // Maximum precision whenever the pack is ready.
+    const precision: Precision = settings.precision === 'maximum' && packState.status === 'ready' ? 'maximum' : 'standard'
 
     const total = records.length
     const rate = (19 * speed) / (precision === 'maximum' ? MAXIMUM_SLOWDOWN : 1)
@@ -696,130 +581,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         precision,
       }
       emit('analysis-done', result)
-      telemetryLog('analysis_completed', { photos: result.analyzed, seconds: Math.round(result.durationMs / 100) / 10, precision, ...result.counts, groups: result.groups })
     }
 
     setTimeout(scan, 60)
-  }
-
-  // ---- upload ---------------------------------------------------------------------------
-  /** Photos an upload sends. */
-  function uploadSelection(ps: ProjectState, which: UploadRequest['which']): MockRecord[] {
-    return ensureRecords(ps).filter((r) => {
-      const decision = view(ps, r).decision
-      return decision === 'selected' || (which === 'selectedAndToReview' && decision === 'toReview')
-    })
-  }
-  /** Photos each gallery already received (`galleryId → record ids`), like the engine's library. */
-  const sent = new Map<string, Set<string>>()
-
-  function runUpload(ps: ProjectState, request: UploadRequest): void {
-    const projectId = ps.def.id
-    const selection = uploadSelection(ps, request.which)
-    const gallery = request.galleryId ? MOCK_GALLERIES.find((g) => g.id === request.galleryId) : null
-    const galleryId = gallery?.id ?? `gal-${hashString(request.newGallery?.title ?? 'new').toString(36)}`
-    const slug = gallery?.slug ?? (request.newGallery?.title ?? 'galerie').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-    const already = sent.get(galleryId) ?? new Set<string>()
-    sent.set(galleryId, already)
-    const wanted = selection.filter((r) => !already.has(r.id))
-    const skipped = selection.length - wanted.length
-    let stopped = false
-    ps.stopUpload = () => {
-      stopped = true
-    }
-    const fail = (code: string, message: string) => {
-      ps.stopUpload = null
-      setTimeout(() => emit('upload-error', { projectId, code, message }), 300)
-    }
-    if (!online()) return fail('offline', 'No network')
-    // Behind Pelli's paywall (no plan, no trial): Pelli refuses the gallery.
-    if (auth.status === 'signedIn' && auth.account.entitlements?.sendToGallery === false) return fail('subscription_required', 'No active Pelli subscription')
-    const uploadError = params.get('mockUploadError')
-    if (uploadError) return fail(uploadError, uploadError)
-    let done = 0
-    let bytes = 0
-    const finish = () => {
-      ps.stopUpload = null
-      emit('upload-done', { projectId, galleryId, galleryUrl: `https://app.pelli.io/dashboard/gallery/${slug}`, uploaded: wanted.length, failed: 0, skipped })
-    }
-    const tick = () => {
-      if (stopped) return
-      const n = Math.min(wanted.length - done, Math.max(1, Math.round(4 * speed)))
-      for (let i = 0; i < n; i++) {
-        bytes += Math.round(wanted[done + i].sizeBytes * 0.22)
-        already.add(wanted[done + i].id)
-      }
-      done += n
-      emit('upload-progress', { projectId, galleryId, done, total: wanted.length, bytesSent: bytes, current: wanted[done - 1]?.fileName ?? null })
-      if (done < wanted.length) setTimeout(tick, Math.max(160, 160 / speed))
-      else finish()
-    }
-    setTimeout(wanted.length ? tick : finish, 400)
-  }
-
-  // ---- app updates ------------------------------------------------------------------------
-  // `?mockUpdate=available`: a newer version is published, found by the launch
-  // check; `offline`: published, but its first download fails (a retry works);
-  // `disabled`: a copy that never updates. Default: nothing new.
-  const paramUpdate = params.get('mockUpdate')
-  const published = paramUpdate === 'available' || paramUpdate === 'offline' ? MOCK_UPDATE_VERSION : null
-  let failDownload = paramUpdate === 'offline'
-  let updateStatus: UpdateStatus = paramUpdate === 'disabled' ? { status: 'disabled' } : { status: 'idle' }
-  let exports = 0
-  const setUpdate = (status: UpdateStatus) => {
-    updateStatus = status
-    emit('update-status', status)
-  }
-  /** Like `Engine::busy`: an analysis, an export, an upload or the Maximum pack under way. */
-  const busy = () =>
-    exports > 0 ||
-    packState.status === 'downloading' ||
-    packState.status === 'preparing' ||
-    [...projects.values()].some((ps) => ps.stopAnalysis !== null || ps.stopUpload !== null)
-
-  /** A check from the window reports its outcome; a background one only news. */
-  function checkUpdate(manual: boolean): UpdateStatus {
-    const { status } = updateStatus
-    if (status === 'disabled' || status === 'downloading' || status === 'restarting') return updateStatus
-    if (!online()) {
-      if (manual) setUpdate({ status: 'failed', code: 'offline', message: 'No network', version: null })
-    } else setUpdate(published ? { status: 'available', version: published, notes: MOCK_UPDATE_NOTES } : { status: 'upToDate' })
-    return updateStatus
-  }
-  // The launch check (8 s after launch in the app).
-  if (published) setTimeout(() => checkUpdate(false), 2500 / speed)
-
-  function runUpdate(version: string): void {
-    let progress = 0
-    setUpdate({ status: 'downloading', version, progress })
-    const restart = () => {
-      if (busy()) {
-        if (updateStatus.status !== 'restarting') setUpdate({ status: 'restarting', version, waiting: true })
-        setTimeout(restart, 250)
-        return
-      }
-      setUpdate({ status: 'restarting', version, waiting: false })
-      // The app restarts on the new version: the page reloads, the update done.
-      if (typeof location !== 'undefined') {
-        const url = new URL(location.href)
-        url.searchParams.delete('mockUpdate')
-        setTimeout(() => location.replace(url), 1200)
-      }
-    }
-    const tick = () => {
-      // ~32 MB at ~12 MB/s, faster with ?mockSpeed.
-      progress = Math.min(1, progress + 0.045 * speed * (0.6 + Math.random() * 0.8))
-      if (!online() || (failDownload && progress >= 0.4)) {
-        failDownload = false
-        setUpdate({ status: 'failed', code: 'offline', message: 'No network', version })
-        return
-      }
-      if (progress < 1) {
-        setUpdate({ status: 'downloading', version, progress })
-        setTimeout(tick, 120)
-      } else restart()
-    }
-    setTimeout(tick, 120)
   }
 
   // ---- API --------------------------------------------------------------------------------
@@ -828,14 +592,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     getSettings: () => respond(() => ({ ...settings }), 30),
     setSettings: (patch) =>
       respond(() => {
-        const before = settings
         settings = { ...settings, ...patch, ...(patch.cull ? { cull: { ...patch.cull, keepPerGroup: Math.min(5, Math.max(1, patch.cull.keepPerGroup)) } } : {}) }
-        // Like the engine: one last notice when telemetry is turned off, a new id when it comes back.
-        if (before.telemetry && !settings.telemetry) {
-          telemetryLog('telemetry_disabled')
-          installId = null
-        } else if (!before.telemetry && settings.telemetry) installId = randomId()
-        if (!before.onboarded && settings.onboarded) telemetryLog('onboarding_completed')
         write(
           STORAGE_SETTINGS,
           JSON.stringify({
@@ -845,7 +602,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
             background: settings.background,
             precision: settings.precision,
             cull: settings.cull,
-            telemetry: settings.telemetry,
             onboarded: settings.onboarded,
           }),
         )
@@ -856,106 +612,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         settings = { ...settings, cacheSizeBytes: 0 }
         return { ...settings }
       }, 700),
-
-    authStatus: () => respond(() => auth, 60),
-    authStart: () =>
-      respond(() => {
-        if (!online()) throw new CullError('offline', 'No network')
-        polls = 0
-        setAuth({ status: 'pending', authUrl: 'https://app.pelli.io/cull/connect?code=K7QM-4ZTP', expiresAt: now() + 10 * 60_000 })
-        return auth
-      }, 400),
-    authPoll: () =>
-      respond(() => {
-        if (auth.status !== 'pending') return auth
-        polls += 1
-        if (polls >= 2) {
-          write(STORAGE_AUTH, 'signedIn')
-          setAuth({ status: 'signedIn', account: mockAccount(plan) })
-        }
-        return auth
-      }),
-    authLogout: () =>
-      respond(() => {
-        write(STORAGE_AUTH, 'signedOut')
-        setAuth({ status: 'signedOut' })
-        return auth
-      }),
-    refreshAccount: () =>
-      respond(() => {
-        const stored = read(STORAGE_PLAN)
-        plan = isPlan(paramPlan) ? paramPlan : isPlan(stored) ? stored : plan
-        if (auth.status === 'signedIn') auth = { status: 'signedIn', account: mockAccount(plan) }
-        return auth
-      }, 300),
-
-    plusStatus: () => respond(plusStatus, net(40)),
-    plusOffer: (lang) => respond(() => (online() ? mockPlusOffer(lang, params.get('mockOffer') === 'usd' ? 'usd' : 'eur') : null), net(220)),
-    plusCheckout: (lang) =>
-      respond(() => {
-        if (!online()) throw new CullError('offline', 'No network')
-        checkoutPolls = 0
-        const url = `https://checkout.stripe.com/c/pay/cs_test_mock#lang=${lang}`
-        setPlus({ ...plus, pending: true })
-        if (typeof window !== 'undefined' && !params.has('mockNoPopups')) window.open(url, '_blank', 'noopener')
-        return { url }
-      }, net(600)),
-    plusPoll: () =>
-      respond(() => {
-        if (!plus.pending) return plusStatus()
-        if (!online()) throw new CullError('offline', 'No network')
-        checkoutPolls += 1
-        if (checkoutEnd === 'never' || checkoutPolls < pollsToPay) return plusStatus()
-        if (checkoutEnd === 'expired') setPlus({ ...plus, pending: false })
-        else {
-          setPlus({ key: MOCK_LICENSE_KEY, pending: false })
-          telemetryLog('plus_activated', { via: 'purchase' })
-        }
-        return plusStatus()
-      }, net(200)),
-    plusCancelCheckout: () =>
-      respond(() => {
-        setPlus({ ...plus, pending: false })
-        return plusStatus()
-      }, net(80)),
-    plusActivate: (key) =>
-      respond(() => {
-        const raw = key.toUpperCase().replace(/[\s-]/g, '')
-        if (!online()) throw new CullError('offline', 'No network')
-        if (!KEY_PATTERN.test(raw) || raw.startsWith('0')) throw new CullError('invalidKey', 'Unknown licence key')
-        if (raw.startsWith('1')) throw new CullError('otherDevice', 'This licence is active on another computer')
-        if (raw.startsWith('2')) throw new CullError('revoked', 'This licence was refunded')
-        setPlus({ key: raw.match(/.{4}/g)!.join('-'), pending: false })
-        telemetryLog('plus_activated', { via: 'key' })
-        return plusStatus()
-      }, net(700)),
-    plusRelease: () =>
-      respond(() => {
-        if (!online()) throw new CullError('offline', 'No network')
-        setPlus({ key: null, pending: false })
-        return plusStatus()
-      }, net(600)),
-    telemetryPreview: () =>
-      respond(
-        () => ({
-          installId,
-          events: TELEMETRY_EVENTS,
-          example: JSON.stringify(
-            {
-              installId: installId ?? '00000000-0000-4000-8000-000000000000',
-              event: 'analysis_completed',
-              appVersion: appInfo.version,
-              platform: 'mac',
-              arch: 'arm64',
-              locale: settings.language,
-              props: { photos: 854, raw: 854, jpeg: 0, seconds: 10.2, precision: 'standard', selected: 512, toReview: 201, rejected: 141, groups: 96 },
-            },
-            null,
-            2,
-          ),
-        }),
-        net(80),
-      ),
 
     modelPack: () => respond(pack, 40),
     downloadModelPack: () => respond(() => runPackDownload(), 80),
@@ -1090,7 +746,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     },
     search: (projectId, query) =>
       respond(() => {
-        if (!plusStatus().active) throw new CullError('plusRequired', 'AI search is part of Pelli Instant Plus')
         const ps = project(projectId)
         return searchRecords(ensureRecords(ps).filter((r) => ps.analyzed.has(r.id)), query)
       }, 320),
@@ -1104,16 +759,13 @@ export function createMockApi(options: MockOptions = {}): CullApi {
           photos: ensureRecords(ps).map((r) => view(ps, r)),
           groups: ps.groups,
         }))
-        return mockStats(shoots, runs, plusStatus().active)
+        return mockStats(shoots, runs)
       }, 160),
 
     exportProject: async (projectId, exportOptions: ExportOptions): Promise<ExportReport> => {
       const ps = project(projectId)
       const views = ensureRecords(ps).map((r) => view(ps, r))
-      exports += 1
-      await wait(Math.min(2600, 700 + views.length * 1.2) / speed).finally(() => {
-        exports -= 1
-      })
+      await wait(Math.min(2600, 700 + views.length * 1.2) / speed)
       const scope: ExportScope = exportOptions.scope ?? 'selected'
       const matchesScope = (v: PhotoView) => {
         if (v.decision === 'rejected') return false
@@ -1125,7 +777,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       }
       const selected = views.filter(matchesScope)
       const rejected = views.filter((v) => v.decision === 'rejected')
-      telemetryLog('export_completed', { photos: views.length, xmp: exportOptions.xmp.enabled, copied: exportOptions.copySelected.enabled, moved: exportOptions.moveRejected.enabled })
       const perPhoto = (v: PhotoView) =>
         (exportOptions.copySelected.includeRaw && v.hasRaw ? 1 : 0) + (exportOptions.copySelected.includeJpeg && v.hasJpeg ? 1 : 0) || 1
       return {
@@ -1139,69 +790,12 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         errors: [],
       }
     },
-    listGalleries: async (): Promise<GallerySummary[]> => {
-      await wait(300)
-      return Promise.all(
-        MOCK_GALLERIES.map(async (g) => {
-          const rng = createRng(g.seed)
-          const shot = frameFromMoment(composeMoment(rng.pick(['couple', 'ceremony', 'cocktail'] as const), rng), rng, {
-            defocus: 0,
-            subjectDefocus: 0,
-            motion: 0,
-            exposure: 0,
-            blink: 0,
-          })
-          return {
-            id: g.id,
-            title: g.title,
-            slug: g.slug,
-            status: g.status,
-            imageCount: g.imageCount,
-            coverUrl: g.imageCount ? await images.thumb(`gallery:${g.id}`, shot, true) : null,
-            createdAt: daysAgo(g.daysAgo),
-          }
-        }),
-      )
-    },
-    uploadCheck: (projectId) =>
-      respond(() => {
-        const selection = uploadSelection(project(projectId), 'selected')
-        const rawOnly = selection.filter((r) => r.hasRaw && !r.hasJpeg)
-        const preview = Number(params.get('mockPreview')) || null
-        // Without `mockPreview`, the full-size previews of the mock's Canon bodies.
-        const longEdge = rawOnly.length ? (preview ?? Math.max(...rawOnly.map((r) => Math.max(r.width, r.height)))) : null
-        return { photos: selection.length, rawOnly: rawOnly.length, previewLongEdge: longEdge }
-      }, net(90)),
-    uploadToPelli: (projectId, request) =>
-      respond(() => {
-        const ps = project(projectId)
-        if (auth.status !== 'signedIn') throw new CullError('unauthorized', 'Sign in to Pelli first')
-        runUpload(ps, request)
-      }, 200),
-    cancelUpload: (projectId) =>
-      respond(() => {
-        const ps = project(projectId)
-        ps.stopUpload?.()
-        ps.stopUpload = null
-      }, 60),
 
     revealInFolder: (path) => respond(() => console.info(`[mock] reveal ${path}`), 20),
     openExternal: (url) =>
       respond(() => {
         if (typeof window !== 'undefined' && !params.has('mockNoPopups')) window.open(url, '_blank', 'noopener')
       }, 20),
-
-    updateStatus: () => respond(() => updateStatus, 20),
-    checkForUpdate: async () => {
-      if (updateStatus.status !== 'disabled' && updateStatus.status !== 'downloading' && updateStatus.status !== 'restarting') setUpdate({ status: 'checking' })
-      await wait(900 / speed)
-      return checkUpdate(true)
-    },
-    installUpdate: () =>
-      respond(() => {
-        const version = updateStatus.status === 'available' || updateStatus.status === 'failed' ? updateStatus.version : null
-        if (version) runUpdate(version)
-      }, 40),
 
     on(event, handler) {
       let set = handlers.get(event)

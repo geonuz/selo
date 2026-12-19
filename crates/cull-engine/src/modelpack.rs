@@ -71,14 +71,8 @@ const EMIT_EVERY: Duration = Duration::from_millis(250);
 /// Attempts per file (network errors resume; a checksum mismatch starts the
 /// file over).
 const ATTEMPTS_PER_FILE: usize = 3;
-/// New URLs asked from Pelli per file when the storage says they expired.
-const MAX_REFRESHES: usize = 3;
 const READ_CHUNK: usize = 256 * 1024;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Every `code` of a `model_pack_failed` event (Pelli accepts these only).
-pub const PACK_FAILURE_CODES: &[&str] =
-    &["checkFailed", "checksum", "diskFull", "internal", "notFound", "offline", "plusRequired", "unsupported"];
 
 /// State of the pack (contract `ModelPackState`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -314,39 +308,6 @@ fn custom_base_url() -> Option<String> {
 /// File name → URL.
 type Urls = HashMap<String, String>;
 
-/// Where the pack's files come from: the URLs Pelli handed out, and how to
-/// ask for new ones once they expire.
-pub(crate) struct PackSource {
-    urls: Urls,
-    fetch: Box<dyn Fn() -> Result<Urls> + Send>,
-}
-
-impl PackSource {
-    fn new(fetch: Box<dyn Fn() -> Result<Urls> + Send>) -> Result<PackSource> {
-        Ok(PackSource { urls: fetch()?, fetch })
-    }
-
-    /// Nothing left to download.
-    fn none() -> PackSource {
-        PackSource { urls: Urls::new(), fetch: Box::new(|| Ok(Urls::new())) }
-    }
-
-    fn refresh(&mut self) -> Result<()> {
-        self.urls = (self.fetch)()?;
-        Ok(())
-    }
-}
-
-/// A failure to get URLs, as the pack state shows it.
-fn source_stop(e: EngineError) -> Stop {
-    let code = match e.code() {
-        "plusRequired" => "plusRequired",
-        _ if crate::pelli::unreachable(&e) => "offline",
-        _ => "internal",
-    };
-    failed(code, e.to_string())
-}
-
 fn agent() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
@@ -354,7 +315,7 @@ fn agent() -> ureq::Agent {
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .timeout_per_read(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
-        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::pelli::platform()))
+        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::system::platform()))
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .proxy(ureq::Proxy::try_from_env())
         .build()
@@ -549,9 +510,9 @@ impl Engine {
 
     /// Public open-source download URLs of the Maximum pack (from `SELO_MODELS_BASE_URL`
     /// or the compiled-in `models/manifest.json`).
-    pub(crate) fn model_urls(&self) -> Result<Urls> {
+    pub(crate) fn model_urls(&self) -> Urls {
         if let Some(base) = custom_base_url() {
-            return Ok(self.pack.files.iter().map(|f| (f.file.clone(), format!("{base}/{}", f.file))).collect());
+            return self.pack.files.iter().map(|f| (f.file.clone(), format!("{base}/{}", f.file))).collect();
         }
         let mut urls = Urls::new();
         for f in &self.pack.files {
@@ -559,13 +520,7 @@ impl Engine {
                 urls.insert(f.file.clone(), url.clone());
             }
         }
-        Ok(urls)
-    }
-
-    /// Where the missing files come from (public open-source model origins).
-    fn pack_source(self: &Arc<Self>) -> Result<PackSource> {
-        let engine = self.clone();
-        PackSource::new(Box::new(move || engine.model_urls()))
+        urls
     }
 
     /// Start or resume the download, in the background (progress through
@@ -590,13 +545,8 @@ impl Engine {
                 let _ = h.join();
             }
         }
-        // From here, a cancel (even during the reachability check below)
-        // stops this download.
         p.cancel.store(false, Ordering::SeqCst);
         std::fs::create_dir_all(&p.dir).map_err(|e| EngineError::io(&p.dir, e))?;
-        // Retrying after a failed check: a fresh copy of the failing model
-        // (its checksum is cached by size and date: a file damaged on disk
-        // since would not be hashed again), then a new preparation.
         if let Some(failure) = self.check_failure() {
             if let Some(f) = failure.model.as_deref().and_then(|id| p.files.iter().find(|f| f.id == id)) {
                 log::info!("Maximum pack: downloading {} again after its failed check", f.file);
@@ -613,32 +563,12 @@ impl Engine {
             }
         }
         let missing = p.files.iter().any(|f| stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size));
-        let mut source = if missing {
-            // Asking Pelli for the URLs also tells at once when it cannot be
-            // reached.
-            match self.pack_source() {
-                Ok(source) => source,
-                // No Plus, or Pelli says so (a plan that lapsed meanwhile).
-                Err(e) if e.code() == "plusRequired" => return Err(e),
-                Err(e) if crate::pelli::unreachable(&e) => {
-                    self.pack_failed("offline", e.to_string());
-                    return Err(crate::pelli::offline_if_unreachable(e));
-                }
-                Err(e) => {
-                    self.pack_failed("internal", e.to_string());
-                    return Err(e);
-                }
-            }
-        } else {
-            PackSource::none()
-        };
-        // A Pelli that predates the x64 files answers the arm64 list: say so
-        // now rather than after downloading the other files.
+        let urls = if missing { self.model_urls() } else { Urls::new() };
         let unoffered = p.files.iter().find(|f| {
-            !f.optional && stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !source.urls.contains_key(&f.file)
+            !f.optional && stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !urls.contains_key(&f.file)
         });
         if let Some(f) = unoffered {
-            let message = format!("Pelli offers no {} for this processor ({})", f.file, cull_ml::arch());
+            let message = format!("no download URL for {} on this processor ({})", f.file, cull_ml::arch());
             self.pack_failed_on("download", "unsupported", Some(&f.id), message.clone());
             return Err(EngineError::Remote { code: "unsupported".into(), message });
         }
@@ -647,7 +577,7 @@ impl Engine {
             false,
         );
         let engine = self.clone();
-        self.spawn_pack_worker(move || match engine.download_files(&mut source) {
+        self.spawn_pack_worker(move || match engine.download_files(&urls) {
             Ok(()) => engine.prepare_model_pack(),
             Err(Stop::Cancelled) => engine.pack_failed("cancelled", "download paused".into()),
             Err(Stop::Failed { code, message, model }) => {
@@ -689,7 +619,7 @@ impl Engine {
     }
 
     /// Download every missing file (worker thread).
-    fn download_files(&self, source: &mut PackSource) -> std::result::Result<(), Stop> {
+    fn download_files(&self, urls: &Urls) -> std::result::Result<(), Stop> {
         let p = &self.pack;
         let agent = agent();
         let progress = Mutex::new(Progress {
@@ -703,35 +633,21 @@ impl Engine {
             if stamp(&dest).is_some_and(|s| s.size == f.size) {
                 continue; // complete (its checksum is verified when preparing)
             }
-            let (mut attempts, mut refreshes) = (0, 0);
+            let mut attempts = 0;
             loop {
                 if p.cancel.load(Ordering::SeqCst) {
                     return Err(Stop::Cancelled);
                 }
-                let Some(url) = source.urls.get(&f.file).cloned() else {
+                let Some(url) = urls.get(&f.file) else {
                     if f.optional {
                         log::info!("Maximum pack: optional model {} has no URL; skipping", f.file);
                         break;
                     }
-                    return Err(failed("unsupported", format!("{}: no URL from Pelli", f.file)).of(f));
+                    return Err(failed("unsupported", format!("{}: no download URL", f.file)).of(f));
                 };
-                match self.fetch(&agent, f, &url, &progress) {
+                match self.fetch(&agent, f, url, &progress) {
                     Ok(()) => break,
                     Err(Stop::Cancelled) => return Err(Stop::Cancelled),
-                    // The URL expired: new ones, then resume from the part.
-                    Err(Stop::Failed { code: "expired", message, .. }) => {
-                        if refreshes == MAX_REFRESHES {
-                            if f.optional {
-                                log::info!("Maximum pack: optional model {} unavailable ({message}); skipping", f.file);
-                                let _ = std::fs::remove_file(part_path(&p.dir, f));
-                                break;
-                            }
-                            return Err(failed("notFound", message).of(f));
-                        }
-                        refreshes += 1;
-                        log::info!("Maximum pack: {message}: asking Pelli for new URLs");
-                        source.refresh().map_err(|e| source_stop(e).of(f))?;
-                    }
                     Err(Stop::Failed { code: "notFound", message, .. }) if f.optional => {
                         log::info!(
                             "Maximum pack: optional model {} not hosted yet ({message}); continuing with core Maximum models",
@@ -789,9 +705,7 @@ impl Engine {
                     progress.lock().received -= have;
                     return Err(failed("internal", format!("HTTP 416 for {} at {have}", f.file)));
                 }
-                // What S3 answers once a presigned URL expired.
-                403 => return Err(failed("expired", format!("HTTP 403 for {}", f.file))),
-                404 | 401 | 410 => return Err(failed("notFound", format!("HTTP {status} for {}", f.file))),
+                401 | 403 | 404 | 410 => return Err(failed("notFound", format!("HTTP {status} for {}", f.file))),
                 s => return Err(failed("internal", format!("HTTP {s} for {}", f.file))),
             };
             if !append && have > 0 {
@@ -1042,7 +956,6 @@ mod tests {
     struct Server {
         port: u16,
         ranges: Arc<Mutex<Vec<(String, u64)>>>,
-        expired: Arc<Mutex<Vec<String>>>,
     }
 
     fn serve(
@@ -1123,7 +1036,7 @@ mod tests {
                 });
             }
         });
-        Server { port, ranges, expired }
+        Server { port, ranges }
     }
 
     fn pack_file(name: &str, data: &[u8]) -> PackFile {
@@ -1137,11 +1050,9 @@ mod tests {
         }
     }
 
-    /// The files at `<server>/<path>/<file>`, never asked again.
-    fn fixed(server: &Server, path: &str, files: &[&str]) -> PackSource {
-        let urls: Urls =
-            files.iter().map(|f| (f.to_string(), format!("http://127.0.0.1:{}/{path}{f}", server.port))).collect();
-        PackSource { urls: urls.clone(), fetch: Box::new(move || Ok(urls.clone())) }
+    /// The files at `<server>/<path>/<file>`.
+    fn fixed(server: &Server, path: &str, files: &[&str]) -> Urls {
+        files.iter().map(|f| (f.to_string(), format!("http://127.0.0.1:{}/{path}{f}", server.port))).collect()
     }
 
     fn engine_with(files: Vec<PackFile>) -> (tempfile::TempDir, Arc<Engine>) {
@@ -1153,7 +1064,6 @@ mod tests {
             pack_dir: None,
             url_mapper: Arc::new(|p: &Path| p.display().to_string()),
             events: Arc::new(crate::NullSink),
-            secrets: None,
         })
         .unwrap();
         let e = Arc::get_mut(&mut engine).expect("no other reference yet");
@@ -1173,7 +1083,7 @@ mod tests {
         let server =
             serve(vec![("a.onnx", a.clone()), ("b.onnx", b.clone())], Some(("a.onnx", 100_000)), None, Duration::ZERO);
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), pack_file("b.onnx", &b)]);
-        engine.download_files(&mut fixed(&server, "", &["a.onnx", "b.onnx"])).expect("download");
+        engine.download_files(&fixed(&server, "", &["a.onnx", "b.onnx"])).expect("download");
         let dir = &engine.pack.dir;
         assert_eq!(std::fs::read(dir.join("a.onnx")).unwrap(), a);
         assert_eq!(std::fs::read(dir.join("b.onnx")).unwrap(), b);
@@ -1190,7 +1100,7 @@ mod tests {
         let a = data(40_000, 3);
         let server = serve(vec![("a.onnx", a.clone())], None, Some("a.onnx"), Duration::ZERO);
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a)]);
-        match engine.download_files(&mut fixed(&server, "", &["a.onnx"])) {
+        match engine.download_files(&fixed(&server, "", &["a.onnx"])) {
             Err(Stop::Failed { code: "checksum", .. }) => {}
             other => panic!("{other:?}"),
         }
@@ -1199,7 +1109,7 @@ mod tests {
         // A missing file fails at once: one request, no retry.
         let (_tmp, engine) = engine_with(vec![pack_file("zzz", &a)]);
         let before = server.ranges.lock().len();
-        match engine.download_files(&mut fixed(&server, "", &["zzz"])) {
+        match engine.download_files(&fixed(&server, "", &["zzz"])) {
             Err(Stop::Failed { code: "notFound", .. }) => {}
             other => panic!("{other:?}"),
         }
@@ -1208,41 +1118,9 @@ mod tests {
     }
 
     #[test]
-    fn an_expired_url_is_asked_again_and_the_file_resumes() {
-        let a = data(300_000, 5);
-        let server = serve(vec![("a.onnx", a.clone())], Some(("a.onnx", 100_000)), None, Duration::ZERO);
-        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a)]);
-        // Pelli's answers: `v1/` URLs, then `v2/` ones.
-        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (n, port) = (asked.clone(), server.port);
-        let mut source = PackSource::new(Box::new(move || {
-            let k = n.fetch_add(1, Ordering::SeqCst) + 1;
-            Ok([("a.onnx".to_string(), format!("http://127.0.0.1:{port}/v{k}/a.onnx"))].into_iter().collect())
-        }))
-        .unwrap();
-        // The download is cut and its URL expires meanwhile.
-        engine.download_files(&mut source).expect("download");
-        assert_eq!(std::fs::read(engine.pack.dir.join("a.onnx")).unwrap(), a);
-        assert_eq!(asked.load(Ordering::SeqCst), 2, "asked once more");
-        let ranges = server.ranges.lock().clone();
-        let paths: Vec<&str> = ranges.iter().map(|r| r.0.as_str()).collect();
-        assert_eq!(paths, ["v1/a.onnx", "v1/a.onnx", "v2/a.onnx"], "{ranges:?}");
-        assert!(ranges[2].1 >= 90_000, "resumed from the part: {ranges:?}");
-
-        // URLs that keep expiring end the download.
-        let b = data(1000, 6);
-        let (_tmp, engine) = engine_with(vec![pack_file("b.onnx", &b)]);
-        server.expired.lock().push("old".into());
-        match engine.download_files(&mut fixed(&server, "old/", &["b.onnx"])) {
-            Err(Stop::Failed { code: "notFound", .. }) => {}
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
     fn the_pack_uses_manifest_urls_without_paywall() {
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a")]);
-        let urls = engine.model_urls().unwrap();
+        let urls = engine.model_urls();
         assert_eq!(urls["a.onnx"], "https://models.example/a.onnx");
     }
 
@@ -1251,7 +1129,7 @@ mod tests {
         let mut missing = pack_file("x64-only.onnx", b"b");
         missing.url = None;
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a"), missing]);
-        assert_eq!(engine.model_urls().unwrap().len(), 1);
+        assert_eq!(engine.model_urls().len(), 1);
         let e = engine.download_model_pack().unwrap_err();
         assert_eq!(e.code(), "unsupported");
         match engine.model_pack().state {
@@ -1353,8 +1231,6 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        engine.start_services();
-        std::thread::sleep(Duration::from_millis(100));
         assert!(engine.pack.worker.lock().is_none(), "nothing downloads on its own");
         assert!(engine.pack.dir.join(OLD_DINO).is_file(), "the older pack is kept");
     }
@@ -1410,29 +1286,20 @@ mod tests {
     }
 
     #[test]
-    fn failure_details_hold_no_user_name_nor_credential() {
-        use crate::testing::TestSender;
+    fn failure_details_hold_no_user_name_nor_query() {
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", b"a")]);
-        let sender = Arc::new(TestSender::default());
-        engine.set_telemetry_sender(sender.clone());
-        // Live: shown, logged, and the telemetry event anonymous.
         engine.pack_failed_on(
             "download",
             "internal",
             Some("a.onnx"),
-            "/Users/camille/Library/x.onnx.part: denied (Bearer s3cr3t, https://s3.example/a?X-Amz-Signature=z)".into(),
+            "/Users/camille/Library/x.onnx.part: denied (https://s3.example/a?X-Amz-Signature=z)".into(),
         );
         match engine.model_pack().state {
             ModelPackState::Failed { message, .. } => {
-                assert_eq!(
-                    message,
-                    "~/Library/x.onnx.part: denied (Bearer <redacted>, https://s3.example/a?<redacted>)"
-                )
+                assert_eq!(message, "~/Library/x.onnx.part: denied (https://s3.example/a?<redacted>)")
             }
             other => panic!("{other:?}"),
         }
-        // No telemetry sent on model pack failure in selo.
-        assert!(sender.payloads().is_empty());
 
         // Restored at launch: a failure an earlier build stored raw.
         let (a, b) = (data(1000, 1), data(2000, 2));
@@ -1459,8 +1326,8 @@ mod tests {
         *engine.pack.state.lock() =
             ModelPackState::Downloading { received_bytes: 0, total_bytes: 1, bytes_per_second: None };
         let e2 = engine.clone();
-        let mut source = fixed(&server, "", &["a.onnx"]);
-        let worker = std::thread::spawn(move || e2.download_files(&mut source));
+        let urls = fixed(&server, "", &["a.onnx"]);
+        let worker = std::thread::spawn(move || e2.download_files(&urls));
         let part = engine.pack.dir.join("a.onnx.part");
         let t = Instant::now();
         while stamp(&part).is_none_or(|s| s.size < 50_000) && t.elapsed() < Duration::from_secs(10) {
@@ -1479,12 +1346,11 @@ mod tests {
         }
         // The engine reopened on the same folder offers to resume.
         engine.pack.cancel.store(false, Ordering::SeqCst);
-        engine.download_files(&mut fixed(&server, "", &["a.onnx"])).expect("resume");
+        engine.download_files(&fixed(&server, "", &["a.onnx"])).expect("resume");
         assert_eq!(std::fs::read(engine.pack.dir.join("a.onnx")).unwrap(), a);
         assert!(server.ranges.lock().last().unwrap().1 >= 50_000);
     }
 
-    /// What an app update waits for (`Engine::busy`).
     #[test]
     fn the_engine_is_busy_while_a_job_runs() {
         let (_tmp, engine) = engine_with(vec![]);
@@ -1503,12 +1369,10 @@ mod tests {
             assert!(engine.busy());
         }
         assert!(!engine.busy());
-        for jobs in [&engine.running, &engine.uploads] {
-            jobs.lock().insert("p".into(), Arc::new(AtomicBool::new(false)));
-            assert!(engine.busy());
-            drop(crate::Running(jobs, "p"));
-            assert!(!engine.busy());
-        }
+        engine.running.lock().insert("p".into(), Arc::new(AtomicBool::new(false)));
+        assert!(engine.busy());
+        engine.running.lock().remove("p");
+        assert!(!engine.busy());
     }
 
     #[test]
@@ -1521,7 +1385,7 @@ mod tests {
         let (_tmp, engine) = engine_with(vec![pack_file("core.onnx", &core), opt]);
         std::fs::create_dir_all(&engine.pack.dir).unwrap();
         engine
-            .download_files(&mut fixed(&server, "", &["core.onnx", "aux.onnx"]))
+            .download_files(&fixed(&server, "", &["core.onnx", "aux.onnx"]))
             .expect("optional 404 should not fail core Maximum pack download");
         assert!(engine.pack.complete());
         assert_eq!(std::fs::read(engine.pack.dir.join("core.onnx")).unwrap(), core);

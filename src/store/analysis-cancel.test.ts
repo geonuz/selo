@@ -23,8 +23,6 @@ describe('cancelAnalysis navigation', () => {
       progress: null,
       lastSummary: null,
       error: null,
-      supportOffered: false,
-      supportOpen: false,
     })
   })
 

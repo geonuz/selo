@@ -9,7 +9,6 @@ import { LiquidOrb } from '@/components/ui/LiquidOrb'
 import { InstantLogo } from '@/components/ui/Logo'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
 import { WindowBar } from '@/components/ui/WindowBar'
-import { UpdateNotice } from '@/components/update/UpdateNotice'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/cn'
 import type { DecisionCounts, FinalDecision, Progress, Reason } from '@/lib/contract'
@@ -745,7 +744,6 @@ export function AnalysisScreen() {
       <WindowBar>
         <InstantLogo size="sm" className="text-white" />
         {project && <span className="ml-3 truncate text-[13px] text-white/45">{project.name}</span>}
-        <UpdateNotice className="ml-auto" />
       </WindowBar>
       <main className="relative z-10 flex min-h-0 flex-1 flex-col items-center overflow-y-auto overflow-x-hidden px-8 py-6">
         <div className="my-auto flex w-full justify-center">

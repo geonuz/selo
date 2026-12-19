@@ -141,24 +141,16 @@ fn work_to_do(
         .collect()
 }
 
-/// Photos of `todo` this run analysed (measures saved since `since_ms`):
-/// `(photos, raw, jpeg)`, a RAW + JPEG pair counting as a RAW.
+/// Count of photos in `todo` analysed during this run (measures saved since `since_ms`).
 fn analysed_in_run(
     todo: &[(PhotoAsset, Need)],
     analyses: &HashMap<String, AnalysisRow>,
     since_ms: i64,
-) -> (u32, u32, u32) {
-    let (mut raw, mut jpeg) = (0, 0);
-    for (a, _) in todo.iter().filter(|(_, need)| *need == Need::Full) {
-        if analyses.get(&a.id).is_some_and(|r| r.metrics.is_some() && r.analyzed_at >= since_ms) {
-            if a.primary.kind == FileKind::Raw {
-                raw += 1;
-            } else {
-                jpeg += 1;
-            }
-        }
-    }
-    (raw + jpeg, raw, jpeg)
+) -> u32 {
+    todo.iter()
+        .filter(|(_, need)| *need == Need::Full)
+        .filter(|(a, _)| analyses.get(&a.id).is_some_and(|r| r.metrics.is_some() && r.analyzed_at >= since_ms))
+        .count() as u32
 }
 
 struct Decoded {
@@ -333,9 +325,6 @@ pub(crate) struct AnalysisJob<'a> {
     pub(crate) engine: &'a Arc<Engine>,
     pub(crate) project: ProjectRow,
     pub(crate) cancel: Arc<AtomicBool>,
-    /// Started by the app: Maximum precision needs Plus, and the end is
-    /// reported to the telemetry. Not the CLI nor tests.
-    pub(crate) app: bool,
 }
 
 impl AnalysisJob<'_> {
@@ -419,7 +408,7 @@ impl AnalysisJob<'_> {
         drop(maximum);
         engine.release_maximum_models();
         if let Ok(summary) = &result {
-            let (photos, raw, jpeg) = analysed_in_run(&todo, &state.lock().analyses, started_ms);
+            let photos = analysed_in_run(&todo, &state.lock().analyses, started_ms);
             // The measured speed of the statistics, kept in the library.
             if photos > 0 {
                 let saved =
@@ -427,22 +416,6 @@ impl AnalysisJob<'_> {
                 if let Err(e) = saved {
                     log::warn!("analysis run not saved: {e}");
                 }
-            }
-            if photos > 0 && self.app {
-                engine.track(
-                    "analysis_completed",
-                    serde_json::json!({
-                        "photos": photos,
-                        "raw": raw,
-                        "jpeg": jpeg,
-                        "seconds": (summary.duration_ms as f64 / 100.0).round() / 10.0,
-                        "precision": summary.precision,
-                        "selected": summary.counts.selected,
-                        "toReview": summary.counts.to_review,
-                        "rejected": summary.counts.rejected,
-                        "groups": summary.groups,
-                    }),
-                );
             }
         }
         result
@@ -887,8 +860,8 @@ mod tests {
         for id in ["changed", "old"] {
             after.get_mut(id).unwrap().analyzed_at = 5;
         }
-        assert_eq!(analysed_in_run(&todo, &after, 5), (2, 0, 2));
-        assert_eq!(analysed_in_run(&todo, &analyses, 5), (0, 0, 0));
+        assert_eq!(analysed_in_run(&todo, &after, 5), 2);
+        assert_eq!(analysed_in_run(&todo, &analyses, 5), 0);
     }
 
     /// Maximum precision and AI search are open to all users in selo.
@@ -904,19 +877,17 @@ mod tests {
         engine
             .set_settings(crate::settings::SettingsPatch { precision: Some(Precision::Maximum), ..Default::default() })
             .unwrap();
-        let job = |app| AnalysisJob {
+        let job = || AnalysisJob {
             engine: &engine,
             project: engine.project_row(&project.id).unwrap(),
             cancel: Arc::new(AtomicBool::new(false)),
-            app,
         };
-        assert!(job(true).wants_maximum(), "unlocked in app");
-        assert!(job(false).wants_maximum(), "unlocked in CLI");
+        assert!(job().wants_maximum(), "unlocked");
         assert_eq!(engine.search(&project.id, "신부 부케").unwrap_err().code(), "modelsMissing", "no paywall gate");
         engine
             .set_settings(crate::settings::SettingsPatch { precision: Some(Precision::Standard), ..Default::default() })
             .unwrap();
-        assert!(!job(true).wants_maximum() && !job(false).wants_maximum());
+        assert!(!job().wants_maximum());
     }
 
     #[test]
@@ -936,7 +907,6 @@ mod tests {
             pack_dir: None,
             url_mapper: Arc::new(|p: &Path| p.display().to_string()),
             events: Arc::new(crate::NullSink),
-            secrets: None,
         })
         .unwrap();
         engine.set_worker_threads(Some(2));

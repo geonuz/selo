@@ -26,21 +26,6 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     setSettings: (patch) => call(COMMANDS.setSettings, { patch }),
     clearCache: () => call(COMMANDS.clearCache),
 
-    authStatus: () => call(COMMANDS.authStatus),
-    authStart: () => call(COMMANDS.authStart),
-    authPoll: () => call(COMMANDS.authPoll),
-    authLogout: () => call(COMMANDS.authLogout),
-    refreshAccount: () => call(COMMANDS.refreshAccount),
-
-    plusStatus: () => call(COMMANDS.plusStatus),
-    plusOffer: (lang) => call(COMMANDS.plusOffer, { lang }),
-    plusCheckout: (lang) => call(COMMANDS.plusCheckout, { lang }),
-    plusPoll: () => call(COMMANDS.plusPoll),
-    plusCancelCheckout: () => call(COMMANDS.plusCancelCheckout),
-    plusActivate: (key) => call(COMMANDS.plusActivate, { key }),
-    plusRelease: () => call(COMMANDS.plusRelease),
-    telemetryPreview: () => call(COMMANDS.telemetryPreview),
-
     modelPack: () => call(COMMANDS.modelPack),
     downloadModelPack: () => call(COMMANDS.downloadModelPack),
     cancelModelPack: () => call(COMMANDS.cancelModelPack),
@@ -64,17 +49,9 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     statsOverview: () => call(COMMANDS.statsOverview),
 
     exportProject: (projectId, options) => call(COMMANDS.exportProject, { projectId, options }),
-    listGalleries: () => call(COMMANDS.listGalleries),
-    uploadCheck: (projectId) => call(COMMANDS.uploadCheck, { projectId }),
-    uploadToPelli: (projectId, request) => call(COMMANDS.uploadToPelli, { projectId, request }),
-    cancelUpload: (projectId) => call(COMMANDS.cancelUpload, { projectId }),
 
     revealInFolder: (path) => call(COMMANDS.revealInFolder, { path }),
     openExternal: (url) => call(COMMANDS.openExternal, { url }),
-
-    updateStatus: () => call(COMMANDS.updateStatus),
-    checkForUpdate: () => call(COMMANDS.checkForUpdate),
-    installUpdate: () => call(COMMANDS.installUpdate),
 
     on,
   }

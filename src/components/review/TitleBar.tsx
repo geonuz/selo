@@ -4,7 +4,6 @@ import { ChevronLeft, Ellipsis, FolderSearch, Keyboard, Microscope, RefreshCw, S
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { WindowBar } from '@/components/ui/WindowBar'
-import { UpdateNotice } from '@/components/update/UpdateNotice'
 import { requestCloseCompare } from '@/hooks/use-workspace-keyboard'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
@@ -192,7 +191,6 @@ export function TitleBar() {
       </div>
 
       <div className="relative ml-auto flex items-center gap-1">
-        <UpdateNotice compact />
         <SensitivityPopover />
         <Dropdown placement="bottom-end">
           <DropdownTrigger>

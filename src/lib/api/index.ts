@@ -24,12 +24,14 @@ export async function initApi(): Promise<CullApi> {
   if (transport === 'tauri') {
     const { createTauriApi } = await import('./tauri')
     current = createTauriApi()
-  } else if (transport === 'http') {
+  } else if (import.meta.env.DEV && transport === 'http') {
     const { createHttpApi } = await import('./http')
     current = createHttpApi(String(import.meta.env.VITE_BRIDGE_URL))
-  } else {
+  } else if (import.meta.env.DEV) {
     const { createMockApi } = await import('./mock')
     current = createMockApi()
+  } else {
+    throw new Error('Desktop runtime not available')
   }
   return current
 }

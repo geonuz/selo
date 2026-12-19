@@ -7,7 +7,7 @@ export interface Licence {
   author: string
   licence: string
   url: string
-  kind: 'model' | 'software' | 'font' | 'photos' | 'voice'
+  kind: 'model' | 'software' | 'font' | 'photos'
 }
 
 export const LICENCES: Licence[] = [
@@ -43,13 +43,6 @@ export const LICENCES: Licence[] = [
     name: 'Welcome tour photos',
     author: 'Pexels: Andressa Chagas, Arina Krasnikova, Uday Ahir, Book Hut, Chris Shafer, Devyn Breslin, Dmitry Rodionov, Elizabeth Zernetska, Jessika Arraes, Lorenzo Castellino, Maddy Freddie, mehmetakifarts',
     licence: 'Pexels licence',
-    url: 'https://github.com/Synapsr/Pelli-Instant/blob/main/src/assets/onboarding/CREDITS.md',
-  },
-  {
-    kind: 'voice',
-    name: 'Welcome tour voice-over',
-    author: 'ElevenLabs (Eleven v4): Hope, Victoria, Cristina, Carla Blum, Tiziana, Carla, Ruth, Marta, Malin',
-    licence: 'ElevenLabs terms (commercial use)',
     url: 'https://github.com/Synapsr/Pelli-Instant/blob/main/src/assets/onboarding/CREDITS.md',
   },
 ]

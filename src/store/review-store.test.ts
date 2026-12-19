@@ -112,7 +112,7 @@ describe('review store', () => {
   it('expands a stacked group inline', async () => {
     await setup()
     const s = useReviewStore.getState()
-    const group = s.groupList.find((g) => g.photoIds.length >= 3) as NonNullable<(typeof s.groupList)[number]>
+    const group = Object.values(s.groups).find((g) => g.photoIds.length >= 3)!
     const before = s.visibleIds.length
     s.toggleGroup(group.id)
     const after = useReviewStore.getState().visibleIds
@@ -127,7 +127,7 @@ describe('review store', () => {
     await setup()
     useReviewStore.getState().setTab('all')
     const s = useReviewStore.getState()
-    const group = s.groupList.find((g) => g.photoIds.length >= 3 && s.photos[g.photoIds[0]].decision === 'selected' && g.photoIds.some((id) => s.photos[id].decision !== 'selected'))
+    const group = Object.values(s.groups).find((g) => g.photoIds.length >= 3 && s.photos[g.photoIds[0]].decision === 'selected' && g.photoIds.some((id) => s.photos[id].decision !== 'selected'))
     expect(group).toBeDefined()
     const frames = burstFrames(group!, s, s.filters, null)
     const cover = s.visibleIds.find((id) => group!.photoIds.includes(id)) as string
@@ -157,7 +157,7 @@ describe('review store', () => {
   it('goes on from the stack’s slot after walking it or clicking a frame of the strip', async () => {
     await setup()
     const s = useReviewStore.getState()
-    const group = s.groupList.find((g) => g.photoIds.length >= 3) as NonNullable<(typeof s.groupList)[number]>
+    const group = Object.values(s.groups).find((g) => g.photoIds.length >= 3)!
     const slotIndex = s.visibleIds.findIndex((id) => group.photoIds.includes(id))
     const hidden = group.photoIds.find((id) => !s.visibleIds.includes(id)) as string
     // The inspector's strip focuses a hidden frame: ← / → leave from the stack's slot.
@@ -178,10 +178,10 @@ describe('review store', () => {
     await setup()
     const s = useReviewStore.getState()
     // A burst whose first frame in capture order is hidden behind another cover.
-    const group = s.groupList.find((g) => {
+    const group = Object.values(s.groups).find((g) => {
       const frames = burstFrames(g, s, s.filters, null)
       return frames.length >= 3 && !s.visibleIds.includes(frames[0])
-    }) as NonNullable<(typeof s.groupList)[number]>
+    })!
     const frames = burstFrames(group, s, s.filters, null)
     const slotIndex = s.visibleIds.findIndex((id) => group.photoIds.includes(id))
     const next = s.visibleIds[slotIndex + 1]
@@ -207,7 +207,7 @@ describe('review store', () => {
     const toasts: ToastInput[] = []
     setNotifier((toast) => toasts.push(toast))
     const s = useReviewStore.getState()
-    const group = s.groupList.find((g) => g.photoIds.length >= 3 && s.photos[g.photoIds[0]].decision === 'selected' && g.photoIds.some((id) => s.photos[id].decision !== 'selected'))
+    const group = Object.values(s.groups).find((g) => g.photoIds.length >= 3 && s.photos[g.photoIds[0]].decision === 'selected' && g.photoIds.some((id) => s.photos[id].decision !== 'selected'))
     expect(group).toBeDefined()
     const ids = group!.photoIds
     const winner = ids.find((id) => s.photos[id].decision !== 'selected') as string

@@ -223,48 +223,46 @@ impl Totals {
     }
 
     /// `runs`: [`crate::store::Store::run_totals`].
-    fn overview(mut self, plus: bool, runs: Vec<(Precision, u64, u64)>) -> StatsOverview {
+    fn overview(mut self, runs: Vec<(Precision, u64, u64)>) -> StatsOverview {
         let photos = self.shoots.iter().map(|s| s.photos).sum();
         let shoots = self.shoots.len() as u32;
         let since = self.shoots.iter().map(|s| s.shot_at).min();
-        let detail = plus.then(|| {
-            self.shoots.sort_by(|a, b| b.shot_at.cmp(&a.shot_at).then_with(|| a.name.cmp(&b.name)));
-            let mut cameras: Vec<CameraStats> = self
-                .cameras
+        self.shoots.sort_by(|a, b| b.shot_at.cmp(&a.shot_at).then_with(|| a.name.cmp(&b.name)));
+        let mut cameras: Vec<CameraStats> = self
+            .cameras
+            .into_iter()
+            .map(|(name, (photos, selected))| CameraStats { name, photos, selected })
+            .collect();
+        cameras.sort_by(|a, b| b.photos.cmp(&a.photos).then_with(|| a.name.cmp(&b.name)));
+        cameras.truncate(TOP_CAMERAS);
+        let mut rejections: BTreeMap<String, u32> = self
+            .rejected_by_ai
+            .into_iter()
+            .map(|(reason, n)| (reason.map(reason_key).unwrap_or_else(|| "other".into()), n))
+            .collect();
+        if self.rejected_by_you > 0 {
+            rejections.insert("byYou".into(), self.rejected_by_you);
+        }
+        let detail = Some(StatsDetail {
+            counts: self.counts,
+            rejections,
+            changes: self.changes,
+            groups: self.groups,
+            months: self
+                .months
                 .into_iter()
-                .map(|(name, (photos, selected))| CameraStats { name, photos, selected })
-                .collect();
-            cameras.sort_by(|a, b| b.photos.cmp(&a.photos).then_with(|| a.name.cmp(&b.name)));
-            cameras.truncate(TOP_CAMERAS);
-            let mut rejections: BTreeMap<String, u32> = self
-                .rejected_by_ai
+                .map(|((y, m), (photos, selected))| MonthStats {
+                    month: format!("{y:04}-{m:02}"),
+                    photos,
+                    selected,
+                })
+                .collect(),
+            cameras,
+            speed: runs
                 .into_iter()
-                .map(|(reason, n)| (reason.map(reason_key).unwrap_or_else(|| "other".into()), n))
-                .collect();
-            if self.rejected_by_you > 0 {
-                rejections.insert("byYou".into(), self.rejected_by_you);
-            }
-            StatsDetail {
-                counts: self.counts,
-                rejections,
-                changes: self.changes,
-                groups: self.groups,
-                months: self
-                    .months
-                    .into_iter()
-                    .map(|((y, m), (photos, selected))| MonthStats {
-                        month: format!("{y:04}-{m:02}"),
-                        photos,
-                        selected,
-                    })
-                    .collect(),
-                cameras,
-                speed: runs
-                    .into_iter()
-                    .map(|(precision, photos, duration_ms)| SpeedStats { precision, photos, duration_ms })
-                    .collect(),
-                shoots: self.shoots,
-            }
+                .map(|(precision, photos, duration_ms)| SpeedStats { precision, photos, duration_ms })
+                .collect(),
+            shoots: self.shoots,
         });
         StatsOverview { photos, shoots, since, detail }
     }
@@ -298,7 +296,7 @@ impl Engine {
             totals.add(project, &state.lock());
         }
         let runs = self.store.lock().run_totals()?;
-        Ok(totals.overview(true, runs))
+        Ok(totals.overview(runs))
     }
 }
 
@@ -483,7 +481,7 @@ mod tests {
         totals.add(&project("undated", JULY + 100 * DAY), &undated);
         totals.add(&project("empty", JULY), &never_analysed);
         let runs = vec![(Precision::Standard, 120, 10_000), (Precision::Maximum, 30, 9_000)];
-        let overview = totals.overview(true, runs);
+        let overview = totals.overview(runs);
 
         assert_eq!((overview.photos, overview.shoots, overview.since), (11, 3, Some(JULY)));
         let detail = overview.detail.unwrap();
@@ -525,14 +523,6 @@ mod tests {
                 ("wedding", JULY, 8, counts(3, 1, 4)),
             ]
         );
-    }
-
-    #[test]
-    fn the_details_are_part_of_plus() {
-        let mut totals = Totals::default();
-        totals.add(&project("wedding", JULY), &state(&[p(Verdict::Keep, Flag::None)]));
-        let overview = totals.overview(false, vec![]);
-        assert_eq!(overview, StatsOverview { photos: 1, shoots: 1, since: Some(JULY), detail: None });
     }
 
     #[test]

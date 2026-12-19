@@ -1,4 +1,4 @@
-import { COMMANDS, type CullApi, type CullEvents } from '@/lib/contract'
+import type { CullApi, CullEvents } from '@/lib/contract'
 import { CullError } from './errors'
 import { createInvokeApi, type Subscribe } from './invoke-api'
 
@@ -11,9 +11,6 @@ export function createHttpApi(baseUrl: string): CullApi {
   const base = baseUrl.replace(/\/+$/, '')
 
   async function invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
-    // The bridge serves the engine alone: there is no app to update.
-    if (command === COMMANDS.updateStatus || command === COMMANDS.checkForUpdate) return { status: 'disabled' }
-    if (command === COMMANDS.installUpdate) return null
     const response = await fetch(`${base}/invoke/${command}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

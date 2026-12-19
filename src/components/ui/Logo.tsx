@@ -64,10 +64,3 @@ export function SeloLogo({ className, size = 'md' }: { className?: string; size?
 /** Aliases kept for internal component imports. */
 export const InstantMark = SeloMark
 export const InstantLogo = SeloLogo
-export function PelliLogo({ className, title = 'selo' }: { className?: string; title?: string }) {
-  return (
-    <span className={cn('inline-flex items-center font-semibold tracking-[-0.03em] text-current', className)} aria-label={title}>
-      selo
-    </span>
-  )
-}
