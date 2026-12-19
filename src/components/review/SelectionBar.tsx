@@ -1,9 +1,8 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
-import { Bookmark, Clock, Columns2, Play, RefreshCw, SlidersHorizontal, Sparkles, Target, Users } from 'lucide-react'
+import { Bookmark, Columns2, Pencil, Play, RefreshCw, SlidersHorizontal, Sparkles, Target, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { resolveReviewerNames } from '@/lib/chapters'
 import { cn } from '@/lib/cn'
-import type { EventType } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -14,14 +13,12 @@ import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 
 const QUOTA_PRESETS = [30, 50, 60, 80, 100] as const
-const RESERVE_PRESETS = [0, 5, 10] as const
-const EVENT_TYPES: EventType[] = ['general', 'wedding', 'doljanchi']
 
 /**
  * Slim bar below the title bar:
- * - Left: 3-stage selection funnel (`전체` -> `1차 찜` -> `최종 확정`) + quick toggles (챕터 균형, 2인 공동 셀렉, 연사 월드컵)
- * - Right: target photo quota gauge with inline popover editor (including reviewer names)
- * - Optional sub-bar when 2-person Joint Mode is active
+ * - Left: Collaborative Review (`함께 선별`) + Focus Curate (`집중 선별`) + Resume analysis
+ * - Right: Target photo quota gauge with clean inline popover editor
+ * - Optional sub-bar when Collaborative Review is active (with inline reviewer name editor)
  */
 export function SelectionBar() {
   const t = useT()
@@ -38,43 +35,37 @@ export function SelectionBar() {
   const consensusCounts = useReviewStore((s) => s.consensusCounts)
   const selectedCount = stageCounts.selected
   const totalCount = useReviewStore((s) => s.dateOrder.length)
-  const analyzedCount = useReviewStore((s) => Object.values(s.photos).filter((p) => p.status === 'analyzed').length)
-  const scenesCount = useReviewStore((s) => s.scenes.length)
+  const analyzedCount = tabCounts.selected + tabCounts.alternative + tabCounts.toReview + tabCounts.rejected
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
   const recompute = useReviewStore((s) => s.recompute)
   const recomputing = useReviewStore((s) => s.recomputing)
 
-  const chaptersOpen = useWorkspaceStore((s) => s.chaptersOpen)
-  const toggleChapters = useWorkspaceStore((s) => s.toggleChapters)
   const openCompare = useWorkspaceStore((s) => s.openCompare)
 
-  const [open, setOpen] = useState(false)
+  const [goalOpen, setGoalOpen] = useState(false)
   const [draftTarget, setDraftTarget] = useState<string>(project?.targetCount ? String(project.targetCount) : '')
-  const [draftReserve, setDraftReserve] = useState<number>(project?.reserveCount ?? 0)
-  const [draftEvent, setDraftEvent] = useState<EventType>(project?.eventType ?? 'general')
+
+  const [namesOpen, setNamesOpen] = useState(false)
   const [draftReviewerA, setDraftReviewerA] = useState<string>(project?.reviewerA ?? '')
   const [draftReviewerB, setDraftReviewerB] = useState<string>(project?.reviewerB ?? '')
 
   useEffect(() => {
-    if (!open || !project) return
+    if (!goalOpen || !project) return
     setDraftTarget(project.targetCount ? String(project.targetCount) : '')
-    setDraftReserve(project.reserveCount)
-    setDraftEvent(project.eventType)
+  }, [goalOpen, project])
+
+  useEffect(() => {
+    if (!namesOpen || !project) return
     setDraftReviewerA(project.reviewerA ?? '')
     setDraftReviewerB(project.reviewerB ?? '')
-  }, [open, project])
+  }, [namesOpen, project])
 
   if (!project) return null
 
   const reviewers = resolveReviewerNames(project, t)
-  const draftReviewers = resolveReviewerNames({ eventType: draftEvent, reviewerA: '', reviewerB: '' }, t)
-
-  // Unified 4-tier model: quota always tracks the Final Selection (`selected`) bucket.
   const trackedCount = selectedCount
   const trackedLabel = t('review.tabs.selected')
-
-  const quota = project.targetCount ? computeQuotaStatus(trackedCount, project.targetCount, project.reserveCount) : null
-
+  const quota = project.targetCount ? computeQuotaStatus(trackedCount, project.targetCount, 0) : null
   const promotableMutualCount = consensusCounts.promotableMutual
 
   const canPromoteWorldCup = tabCounts.alternative >= 2
@@ -99,28 +90,21 @@ export function SelectionBar() {
   const saveGoal = () => {
     const parsed = Number.parseInt(draftTarget.trim(), 10)
     const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-    void updateProjectMeta({
-      targetCount,
-      reserveCount: draftReserve,
-      eventType: draftEvent,
-      reviewerA: draftReviewerA,
-      reviewerB: draftReviewerB,
-    })
-    setOpen(false)
+    void updateProjectMeta({ targetCount, reserveCount: 0 })
+    setGoalOpen(false)
   }
 
   const saveAndRefillAi = async () => {
     const parsed = Number.parseInt(draftTarget.trim(), 10)
     const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-    await updateProjectMeta({
-      targetCount,
-      reserveCount: draftReserve,
-      eventType: draftEvent,
-      reviewerA: draftReviewerA,
-      reviewerB: draftReviewerB,
-    })
+    await updateProjectMeta({ targetCount, reserveCount: 0 })
     await recompute(project.settings)
-    setOpen(false)
+    setGoalOpen(false)
+  }
+
+  const saveReviewers = (a = draftReviewerA, b = draftReviewerB) => {
+    void updateProjectMeta({ reviewerA: a.trim(), reviewerB: b.trim() })
+    setNamesOpen(false)
   }
 
   const handlePromoteMutual = async () => {
@@ -146,54 +130,31 @@ export function SelectionBar() {
       ? 'text-default-400'
       : quota.state === 'exact'
         ? 'text-emerald-400'
-        : quota.state === 'reserve'
-          ? 'text-amber-300'
-          : quota.state === 'over'
-            ? 'text-rose-400'
-            : 'text-[#f0ca8e]'
+        : quota.state === 'over'
+          ? 'text-rose-400'
+          : 'text-[#f0ca8e]'
 
   const barTone =
     !quota
       ? 'bg-white/20'
       : quota.state === 'exact'
         ? 'bg-emerald-400'
-        : quota.state === 'reserve'
-          ? 'bg-amber-400'
-          : quota.state === 'over'
-            ? 'bg-rose-500'
-            : 'bg-[#dfa24e]'
+        : quota.state === 'over'
+          ? 'bg-rose-500'
+          : 'bg-[#dfa24e]'
 
   const quotaMessage = quota
     ? quota.state === 'exact'
       ? t('selo.goal.exact')
       : quota.state === 'over'
         ? t('selo.goal.over', { count: formatNumber(quota.delta) })
-        : quota.state === 'reserve'
-          ? t('selo.goal.reserve', { count: formatNumber(quota.delta) })
-          : t('selo.goal.under', { count: formatNumber(Math.abs(quota.delta)) })
+        : t('selo.goal.under', { count: formatNumber(Math.abs(quota.delta)) })
     : null
 
   return (
     <div className="shrink-0 border-b border-white/[0.06] bg-[#141414]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {scenesCount >= 2 && (
-            <button
-              type="button"
-              aria-pressed={chaptersOpen}
-              onClick={toggleChapters}
-              className={cn(
-                'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ring-1 transition-all duration-150',
-                chaptersOpen
-                  ? 'bg-sky-500/18 text-sky-200 ring-sky-400/35'
-                  : 'bg-white/[0.03] text-default-400 ring-white/[0.06] hover:bg-white/[0.07] hover:text-foreground',
-              )}
-            >
-              <Clock className="size-3.5" aria-hidden />
-              <span>{t('selo.chapters.toggle')}</span>
-            </button>
-          )}
-
           <button
             type="button"
             aria-pressed={jointMode}
@@ -262,6 +223,7 @@ export function SelectionBar() {
                 void useAppStore.getState().analyze(
                   {
                     ...project,
+                    photoCount: totalCount,
                     analyzedCount,
                     counts: {
                       selected: tabCounts.selected,
@@ -282,7 +244,7 @@ export function SelectionBar() {
           )}
         </div>
 
-        <Popover isOpen={open} onOpenChange={setOpen} placement="bottom-end" offset={8}>
+        <Popover isOpen={goalOpen} onOpenChange={setGoalOpen} placement="bottom-end" offset={8}>
           <PopoverTrigger>
             <button
               type="button"
@@ -308,7 +270,7 @@ export function SelectionBar() {
               )}
             </button>
           </PopoverTrigger>
-          <PopoverContent className="glass-strong w-[320px] rounded-2xl p-4 text-foreground">
+          <PopoverContent className="glass-strong w-[300px] rounded-2xl p-4 text-foreground">
             <div className="w-full space-y-3.5">
               <div className="flex items-center justify-between">
                 <p className="text-[13px] font-semibold text-foreground">{t('selo.goal.title')}</p>
@@ -317,33 +279,14 @@ export function SelectionBar() {
                     type="button"
                     onClick={() => {
                       setDraftTarget('')
-                      void updateProjectMeta({ targetCount: null, reserveCount: 0, eventType: draftEvent })
-                      setOpen(false)
+                      void updateProjectMeta({ targetCount: null, reserveCount: 0 })
+                      setGoalOpen(false)
                     }}
                     className="text-[11px] text-default-400 hover:text-foreground"
                   >
                     {t('selo.goal.clear')}
                   </button>
                 )}
-              </div>
-
-              <div>
-                <p className="mb-1.5 text-[11px] font-medium text-default-400">{t('selo.goal.eventType')}</p>
-                <div className="grid grid-cols-3 gap-1">
-                  {EVENT_TYPES.map((ev) => (
-                    <button
-                      key={ev}
-                      type="button"
-                      onClick={() => setDraftEvent(ev)}
-                      className={cn(
-                        'focus-ring rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors',
-                        draftEvent === ev ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
-                      )}
-                    >
-                      {t(`selo.goal.events.${ev}`)}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div>
@@ -379,47 +322,6 @@ export function SelectionBar() {
                 </div>
               </div>
 
-              <div>
-                <p className="mb-1.5 text-[11px] font-medium text-default-400">{t('selo.goal.reserveLabel')}</p>
-                <div className="flex gap-1.5">
-                  {RESERVE_PRESETS.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setDraftReserve(n)}
-                      className={cn(
-                        'rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular transition-colors',
-                        draftReserve === n ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/40' : 'bg-white/[0.05] text-default-400 hover:bg-white/[0.1]',
-                      )}
-                    >
-                      +{n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="mb-1.5 text-[11px] font-medium text-default-400">{t('selo.joint.reviewersTitle')}</p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="text"
-                    value={draftReviewerA}
-                    onChange={(e) => setDraftReviewerA(e.target.value)}
-                    placeholder={draftReviewers.a}
-                    aria-label={t('selo.joint.reviewerA')}
-                    className="focus-ring h-8 rounded-lg bg-white/[0.06] px-2.5 text-xs text-foreground placeholder:text-default-400"
-                  />
-                  <input
-                    type="text"
-                    value={draftReviewerB}
-                    onChange={(e) => setDraftReviewerB(e.target.value)}
-                    placeholder={draftReviewers.b}
-                    aria-label={t('selo.joint.reviewerB')}
-                    className="focus-ring h-8 rounded-lg bg-white/[0.06] px-2.5 text-xs text-foreground placeholder:text-default-400"
-                  />
-                </div>
-              </div>
-
               {analyzedCount > 0 && Number.parseInt(draftTarget.trim(), 10) > 0 && (
                 <div className="border-t border-white/[0.07] pt-3">
                   <button
@@ -436,7 +338,7 @@ export function SelectionBar() {
               )}
 
               <div className="flex justify-end gap-1.5 pt-1">
-                <Button size="sm" variant="light" radius="full" onPress={() => setOpen(false)}>
+                <Button size="sm" variant="light" radius="full" onPress={() => setGoalOpen(false)}>
                   {t('common.cancel')}
                 </Button>
                 <Button size="sm" radius="full" className="btn-brand font-semibold" onPress={saveGoal}>
@@ -448,7 +350,7 @@ export function SelectionBar() {
         </Popover>
       </div>
 
-      {/* 2-person Collaborative Review sub-bar */}
+      {/* 2-person Collaborative Review sub-bar with inline reviewer name editor */}
       {jointMode && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] bg-white/[0.02] px-4 py-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -480,10 +382,89 @@ export function SelectionBar() {
               </button>
             </div>
 
+            <Popover isOpen={namesOpen} onOpenChange={setNamesOpen} placement="bottom-start" offset={6}>
+              <PopoverTrigger>
+                <button
+                  type="button"
+                  aria-label={t('selo.joint.reviewersTitle')}
+                  title={t('selo.joint.reviewersTitle')}
+                  className="focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-white/[0.04] px-2 text-[11px] text-default-400 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.09] hover:text-foreground"
+                >
+                  <Pencil className="size-2.5" aria-hidden />
+                  <span className="hidden sm:inline">{t('selo.joint.reviewersTitle')}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="glass-strong w-[270px] rounded-2xl p-3.5 text-foreground">
+                <div className="w-full space-y-2.5">
+                  <p className="text-xs font-semibold text-foreground">{t('selo.joint.reviewersTitle')}</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={draftReviewerA}
+                      onChange={(e) => setDraftReviewerA(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveReviewers()
+                      }}
+                      placeholder={t('selo.joint.defaults.generalA')}
+                      aria-label={t('selo.joint.reviewerA')}
+                      className="focus-ring h-8 rounded-lg bg-white/[0.06] px-2.5 text-xs text-foreground placeholder:text-default-400"
+                    />
+                    <input
+                      type="text"
+                      value={draftReviewerB}
+                      onChange={(e) => setDraftReviewerB(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveReviewers()
+                      }}
+                      placeholder={t('selo.joint.defaults.generalB')}
+                      aria-label={t('selo.joint.reviewerB')}
+                      className="focus-ring h-8 rounded-lg bg-white/[0.06] px-2.5 text-xs text-foreground placeholder:text-default-400"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const a = t('selo.joint.defaults.weddingA')
+                        const b = t('selo.joint.defaults.weddingB')
+                        setDraftReviewerA(a)
+                        setDraftReviewerB(b)
+                        saveReviewers(a, b)
+                      }}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-default-300 transition-colors hover:bg-white/[0.12] hover:text-foreground"
+                    >
+                      {t('selo.joint.defaults.weddingA')} · {t('selo.joint.defaults.weddingB')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const a = t('selo.joint.defaults.doljanchiA')
+                        const b = t('selo.joint.defaults.doljanchiB')
+                        setDraftReviewerA(a)
+                        setDraftReviewerB(b)
+                        saveReviewers(a, b)
+                      }}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-default-300 transition-colors hover:bg-white/[0.12] hover:text-foreground"
+                    >
+                      {t('selo.joint.defaults.doljanchiA')} · {t('selo.joint.defaults.doljanchiB')}
+                    </button>
+                  </div>
+                  <div className="flex justify-end gap-1.5 pt-0.5">
+                    <Button size="sm" variant="light" radius="full" onPress={() => setNamesOpen(false)}>
+                      {t('common.cancel')}
+                    </Button>
+                    <Button size="sm" radius="full" className="btn-brand font-semibold" onPress={() => saveReviewers()}>
+                      {t('selo.goal.save')}
+                    </Button>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
             <span className="hidden text-[11px] text-default-400 xl:inline">
               <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">Y</kbd> {t('verdict.selected')} ·{' '}
-              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">V</kbd> {t('marks.reject')} ·{' '}
-              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">W</kbd> A↔B
+              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">N</kbd> {t('marks.reject')} ·{' '}
+              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">Tab</kbd> A↔B
             </span>
 
             <span className="mx-0.5 hidden h-4 w-px bg-white/10 md:inline-block" aria-hidden />

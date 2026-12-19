@@ -189,9 +189,9 @@ export function framePosition(group: SimilarGroup | undefined, id: string, sort:
   return group ? groupOrder(group, effectiveSort(sort, hits), data).indexOf(id) : -1
 }
 
-/** True when the group shows as one closed stack (stacking on, not unfolded, not the "Doublons" rows). */
+/** True when the group shows as one closed stack (only in "all" tab when stacking is on and not unfolded). */
 export function isStackClosed(groupId: number, filters: ViewFilters): boolean {
-  return filters.tab !== 'duplicates' && filters.stackGroups && !filters.expanded[groupId]
+  return filters.tab === 'all' && filters.stackGroups && !filters.expanded[groupId]
 }
 
 /**
@@ -231,10 +231,11 @@ export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits): stri
 }
 
 /**
- * Ids shown in the grid. Groups are stacked behind their cover (`stackCover`)
- * in the tab, placed where the group first appears, unless expanded. An
- * expanded group shows the whole burst (`burstFrames`), whatever each frame's
- * decision, in the grid's order.
+ * Ids shown in the grid.
+ * - In the "all" tab, groups are stacked behind their cover (`stackCover`) unless expanded.
+ * - In specific decision tabs (`selected`, `alternative`, `toReview`, `rejected`),
+ *   every matching photo is displayed individually so tab counts match grid cards 1:1
+ *   while each card retains its similar-group badge to open side-by-side compare.
  */
 export function computeVisible(data: ReviewData, filters: ViewFilters, hits: SearchHits): string[] {
   const sorted = sortIds(data, effectiveSort(filters.sort, hits), hits)
@@ -244,13 +245,14 @@ export function computeVisible(data: ReviewData, filters: ViewFilters, hits: Sea
   }
   if (filters.tab === 'duplicates') return computeGroupRows(data, filters, hits).flatMap((row) => row.ids)
 
+  const shouldStack = filters.tab === 'all' && filters.stackGroups
   const out: string[] = []
   const emitted = new Set<number>()
   for (const id of sorted) {
     if (!passes(id)) continue
     const gid = groupIdOf(data.photos[id])
     const group = gid === null ? undefined : data.groups[gid]
-    if (!filters.stackGroups || !group) {
+    if (!shouldStack || !group) {
       out.push(id)
       continue
     }

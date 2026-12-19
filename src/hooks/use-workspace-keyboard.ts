@@ -43,6 +43,30 @@ export function pickCompareWinner(index: number): void {
   ws.cycleDraftDecision(photoId, current)
 }
 
+/** Counts how many photos in the compare draft differ from their saved decision. */
+export function countCompareChanges(): number {
+  const ws = useWorkspaceStore.getState()
+  const photos = useReviewStore.getState().photos
+  let changed = 0
+  for (const [id, next] of Object.entries(ws.draftDecisions ?? {})) {
+    if (photos[id] && photos[id].decision !== next) changed += 1
+  }
+  return changed
+}
+
+/**
+ * Safely exits the compare overlay: if unapplied draft edits exist, opens the
+ * confirmation modal instead of silently discarding the user's work.
+ */
+export function requestCloseCompare(): void {
+  const ws = useWorkspaceStore.getState()
+  if (ws.mode === 'compare' && countCompareChanges() > 0) {
+    ws.setCompareExitPrompt(true)
+    return
+  }
+  ws.closeOverlay()
+}
+
 /**
  * Applies all modified per-photo 4-tier decisions in one undoable batch, then closes compare.
  */
@@ -85,6 +109,30 @@ export async function applyCompareDraft(): Promise<void> {
   })
 }
 
+const ZOOM_STEPS = [1, 1.5, 2.25, 3, 4] as const
+
+/** Steps zoom in or out smoothly via keyboard `+` / `-` in Loupe and Compare. */
+export function stepZoom(dir: 1 | -1, fallbackPhotoId: string | null): void {
+  const ws = useWorkspaceStore.getState()
+  if (ws.mode === 'grid') return
+  const z = ws.zoom
+  if (dir > 0) {
+    if (!z.active) {
+      ws.setZoom({ active: true, level: 1, ...zoomTarget(fallbackPhotoId) })
+      return
+    }
+    const cur = z.level ?? 1
+    const next = ZOOM_STEPS.find((s) => s > cur + 0.05) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]
+    ws.setZoom({ active: true, level: next })
+  } else {
+    if (!z.active) return
+    const cur = z.level ?? 1
+    const prev = [...ZOOM_STEPS].reverse().find((s) => s < cur - 0.05)
+    if (prev === undefined) ws.setZoom({ active: false })
+    else ws.setZoom({ active: true, level: prev })
+  }
+}
+
 function run(action: ShortcutAction): void {
   const review = useReviewStore.getState()
   const ws = useWorkspaceStore.getState()
@@ -101,11 +149,9 @@ function run(action: ShortcutAction): void {
     case 'flag':
       if (action.flag === 'pick') void review.toggleDecision('selected')
       else if (action.flag === 'alternative') void review.toggleDecision('alternative')
+      else if (action.flag === 'review') void review.toggleDecision('toReview')
       else if (action.flag === 'reject') void review.toggleDecision('rejected')
       else void review.mark({ flag: action.flag })
-      break
-    case 'stage':
-      void review.toggleDecision(action.stage === 'final' ? 'selected' : 'alternative')
       break
     case 'vote':
       if (review.jointMode) void review.vote(action.vote)
@@ -130,9 +176,11 @@ function run(action: ShortcutAction): void {
       if (review.focusId) ws.toggleLoupe()
       break
     case 'escape':
-      // Face audit modal or full screen first; Esc again leaves the loupe.
-      if (ws.faceAuditOpen) ws.setFaceAuditOpen(false)
+      // Face audit modal, compare exit prompt, or full screen first; Esc again leaves overlay.
+      if (ws.compareExitPrompt) ws.setCompareExitPrompt(false)
+      else if (ws.faceAuditOpen) ws.setFaceAuditOpen(false)
       else if (ws.fullscreen) ws.exitFullscreen()
+      else if (ws.mode === 'compare') requestCloseCompare()
       else if (ws.mode !== 'grid') ws.closeOverlay()
       else if (review.selectionCount) review.clearSelection()
       else if (review.search.hits) review.clearSearch()
@@ -159,21 +207,31 @@ function run(action: ShortcutAction): void {
     case 'export':
       app.openDialog('export')
       break
-    case 'zoom':
+    case 'zoom': {
       if (ws.mode === 'grid') {
         if (!review.focusId) break
         ws.openLoupe()
       }
-      ws.setZoom(useWorkspaceStore.getState().zoom.active ? { active: false } : { active: true, ...zoomTarget(review.focusId) })
+      const targetId =
+        ws.mode === 'compare'
+          ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
+          : review.focusId
+      ws.setZoom(useWorkspaceStore.getState().zoom.active ? { active: false } : { active: true, level: 1, ...zoomTarget(targetId) })
       break
+    }
+    case 'zoomStep': {
+      const targetId =
+        ws.mode === 'compare'
+          ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
+          : review.focusId
+      stepZoom(action.dir, targetId)
+      break
+    }
     case 'undo':
       void review.undo()
       break
     case 'help':
       app.openDialog('shortcuts')
-      break
-    case 'winner':
-      pickCompareWinner(action.index)
       break
     case 'page':
       ws.setComparePage(ws.comparePage + action.delta)
@@ -204,6 +262,8 @@ export function useWorkspaceKeyboard(): void {
       if (document.querySelector('[data-slot="base"][role="dialog"], [role="menu"]')) return
       const action = resolveShortcut(e, useWorkspaceStore.getState().mode)
       if (!action) return
+      // Leave Tab alone for native focus navigation unless Joint Mode is active.
+      if (action.type === 'switchReviewer' && !useReviewStore.getState().jointMode) return
       e.preventDefault()
       run(action)
     }

@@ -1,9 +1,9 @@
 import { Button, Tooltip } from '@heroui/react'
-import { useReducedMotion } from 'framer-motion'
 import { Award, CircleCheck, Columns2, Info, Loader, ScanFace, Sparkles, StickyNote, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DecisionDot, DECISION_ICON, DECISION_TEXT } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
+import { isImageDecoded } from '@/hooks/use-large-preview'
 import type { FaceView, PhotoView, ScoreBreakdown } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { formatAperture, formatBytes, formatCaptureDate, formatFocal, formatNumber, formatPercent } from '@/lib/format'
@@ -66,7 +66,7 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 const BREAKDOWN: (keyof ScoreBreakdown)[] = ['focus', 'exposure', 'eyes', 'smile', 'aesthetic', 'uniqueness']
 
 /** Right panel of the loupe: decision and reasons, score, close-ups, EXIF, file. */
-export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void }) {
+export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void }) {
   const t = useT()
   const group = useReviewStore((s) => {
     const gid = photo.assessment?.groupId
@@ -100,7 +100,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
                   {t(`verdict.${photo.decision}`)}
                 </p>
                 <p className="mt-0.5 text-xs text-default-500">
-                  {userFlag ? t('verdict.yourChoice') : a ? t(`verdict.${a.verdict}`) : ''}
+                  {userFlag ? t('verdict.yourChoice') : t('verdict.aiChoice')}
                   {userFlag &&
                     a &&
                     a.verdict !==
@@ -111,7 +111,23 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
                           : photo.decision === 'rejected'
                             ? 'reject'
                             : 'maybe') && (
-                    <span className="text-default-400"> · {t('verdict.overridden')}</span>
+                    <span className="text-default-400">
+                      {' '}
+                      ·{' '}
+                      {t('verdict.aiWas', {
+                        decision: t(
+                          `verdict.${
+                            a.verdict === 'keep'
+                              ? 'selected'
+                              : a.verdict === 'alternate'
+                                ? 'alternative'
+                                : a.verdict === 'reject'
+                                  ? 'rejected'
+                                  : 'toReview'
+                          }`,
+                        ),
+                      })}
+                    </span>
                   )}
                 </p>
               </div>
@@ -205,7 +221,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
       </Section>
 
       <Section title={t('inspector.closeUps')} aside={photo.faces.length > 0 && <span className="tabular text-xs text-default-400">{photo.faces.length}</span>}>
-        <CloseUps faces={photo.faces} src={previewUrl ?? photo.thumbUrl} aspect={aspect} onFocusFace={onFocusFace} onHover={onHoverFace} />
+        <CloseUps faces={photo.faces} src={(previewUrl && isImageDecoded(previewUrl) ? previewUrl : null) ?? photo.thumbUrl} aspect={aspect} onFocusFace={onFocusFace} onHover={onHoverFace} />
         {photo.faces.length >= 2 && (
           <Button
             size="sm"
@@ -282,7 +298,7 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
       </Section>
     </aside>
   )
-}
+})
 
 /**
  * Per-photo retouching note with quick preset chips.
@@ -351,26 +367,35 @@ function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
   )
 }
 
+const GROUP_STRIP_WINDOW = 21
+
 /**
- * Every frame of the burst, the current one kept in view. Each frame shows
- * its decision, so two selected frames of one burst are seen at a glance (S
- * keeps one and rejects the other); the best carries its badge.
+ * Sliding window of the burst around the current frame (avoids mounting 80+
+ * image nodes in the inspector on every arrow-key step).
  */
 function GroupStrip({ ids, best, current }: { ids: string[]; best: string; current: string }) {
   const t = useT()
   const photos = useReviewStore((s) => s.photos)
   const ref = useRef<HTMLDivElement>(null)
-  const reduce = useReducedMotion()
+  const curIdx = Math.max(0, ids.indexOf(current))
+  const half = Math.floor(GROUP_STRIP_WINDOW / 2)
+  const start = Math.max(0, Math.min(ids.length - GROUP_STRIP_WINDOW, curIdx - half))
+  const end = Math.min(ids.length, start + GROUP_STRIP_WINDOW)
+  const windowed = ids.slice(start, end)
+
   useEffect(() => {
     const strip = ref.current
     const frame = strip?.querySelector<HTMLElement>(`[data-frame="${CSS.escape(current)}"]`)
     if (!strip || !frame) return
     const left = frame.offsetLeft - (strip.clientWidth - frame.offsetWidth) / 2
-    strip.scrollTo({ left: Math.max(0, left), behavior: reduce ? 'auto' : 'smooth' })
-  }, [current, ids, reduce])
+    strip.scrollLeft = Math.max(0, left)
+  }, [current, start])
+
   return (
-    <div ref={ref} className="relative flex gap-1.5 overflow-x-auto px-0.5 pb-1.5 pt-0.5">
-      {ids.map((id, i) => {
+    <div ref={ref} className="relative flex items-center gap-1.5 overflow-x-auto px-0.5 pb-1.5 pt-0.5">
+      {start > 0 && <span className="tabular shrink-0 px-1 text-[10px] text-default-400">+{formatNumber(start)}</span>}
+      {windowed.map((id, offset) => {
+        const i = start + offset
         const p = photos[id]
         if (!p) return null
         return (
@@ -386,7 +411,7 @@ function GroupStrip({ ids, best, current }: { ids: string[]; best: string; curre
               id === current ? 'ring-2 ring-[#b87725] dark:ring-[#f0ca8e]' : 'opacity-70 hover:opacity-100',
             )}
           >
-            {p.thumbUrl && <img src={p.thumbUrl} alt="" className={cn('h-full w-full object-cover', p.decision === 'rejected' && 'opacity-50')} draggable={false} />}
+            {p.thumbUrl && <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" className={cn('h-full w-full object-cover', p.decision === 'rejected' && 'opacity-50')} draggable={false} />}
             <span className="absolute left-1 top-1 rounded bg-black/55 px-1 text-[9px] font-semibold text-white tabular">{i + 1}</span>
             {id === best && (
               <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b]">
@@ -399,6 +424,7 @@ function GroupStrip({ ids, best, current }: { ids: string[]; best: string; curre
           </button>
         )
       })}
+      {end < ids.length && <span className="tabular shrink-0 px-1 text-[10px] text-default-400">+{formatNumber(ids.length - end)}</span>}
     </div>
   )
 }

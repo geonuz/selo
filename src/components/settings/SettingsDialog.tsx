@@ -230,10 +230,14 @@ function AboutPanel() {
           </Button>
         </div>
       </div>
-      <dl className="mt-6 grid grid-cols-3 gap-4 rounded-2xl border border-default-200/70 p-4 dark:border-white/[0.07]">
+      <dl className="mt-6 grid grid-cols-2 gap-4 rounded-2xl border border-default-200/70 p-4 sm:grid-cols-4 dark:border-white/[0.07]">
         <div>
           <dt className="text-[11px] text-default-400">{t('settings.about.version')}</dt>
           <dd className="tabular text-[13px] font-medium text-foreground">{info.version}</dd>
+        </div>
+        <div>
+          <dt className="text-[11px] text-default-400">{t('settings.about.creator')}</dt>
+          <dd className="text-[13px] font-medium text-foreground">geonuz</dd>
         </div>
         <div>
           <dt className="text-[11px] text-default-400">{t('settings.about.platform')}</dt>

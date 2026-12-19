@@ -1,20 +1,58 @@
-import { Skeleton } from '@heroui/react'
-import { lazy, Suspense } from 'react'
+import { Button, Skeleton } from '@heroui/react'
+import { Component, lazy, Suspense, type ReactNode } from 'react'
 import { useWindowFullscreen } from '@/hooks/use-window-fullscreen'
 import { useWorkspaceKeyboard } from '@/hooks/use-workspace-keyboard'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
-import { ChapterBar } from './ChapterBar'
 import { EmptyGrid } from './EmptyGrid'
 import { MarkFlash } from './MarkFlash'
 import { PhotoGrid } from './PhotoGrid'
 import { ReasonChips } from './ReasonChips'
 import { SelectionBar } from './SelectionBar'
 import { TitleBar } from './TitleBar'
+import { WorkspaceSidebar } from './WorkspaceSidebar'
 
 const Loupe = lazy(() => import('@/components/loupe/Loupe').then((m) => ({ default: m.Loupe })))
 const CompareView = lazy(() => import('@/components/compare/CompareView').then((m) => ({ default: m.CompareView })))
+
+class OverlayErrorBoundary extends Component<
+  { resetKey: string; onRecover: () => void; children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  override state = { hasError: false, message: '' }
+
+  static getDerivedStateFromError(error: unknown) {
+    return { hasError: true, message: error instanceof Error ? error.message : String(error) }
+  }
+
+  override componentDidUpdate(prev: { resetKey: string }) {
+    if (prev.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' })
+    }
+  }
+
+  override render() {
+    if (!this.state.hasError) return this.props.children
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[#121212] p-8 text-center">
+        <p className="text-sm font-medium text-foreground">화면을 표시하는 중 문제가 발생했습니다.</p>
+        {this.state.message && <p className="max-w-md font-mono text-xs text-default-400">{this.state.message}</p>}
+        <Button
+          size="sm"
+          radius="full"
+          className="btn-brand mt-1 font-semibold"
+          onPress={() => {
+            this.setState({ hasError: false, message: '' })
+            this.props.onRecover()
+          }}
+        >
+          사진 목록으로 돌아가기
+        </Button>
+      </div>
+    )
+  }
+}
 
 function GridSkeleton() {
   return (
@@ -44,26 +82,32 @@ export function Workspace() {
   useWindowFullscreen()
   const mode = useWorkspaceStore((s) => s.mode)
   const fullscreen = useWorkspaceStore((s) => s.fullscreen)
-  const chaptersOpen = useWorkspaceStore((s) => s.chaptersOpen)
+  const closeOverlay = useWorkspaceStore((s) => s.closeOverlay)
 
   return (
     <div className="flex h-full flex-col bg-[#121212] animate-fade-in">
       {!fullscreen && <TitleBar />}
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {mode === 'grid' ? (
-          <>
-            <SelectionBar />
-            {chaptersOpen && <ChapterBar />}
-            <ReasonChips />
-            <div className="relative min-h-0 flex-1">
-              <GridArea />
-              <MarkFlash />
-            </div>
-          </>
-        ) : (
-          <Suspense fallback={<div className="flex-1 bg-[var(--loupe-bg)]" />}>{mode === 'loupe' ? <Loupe /> : <CompareView />}</Suspense>
-        )}
-      </main>
+      <div className="flex min-h-0 flex-1">
+        {!fullscreen && <WorkspaceSidebar />}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {mode === 'grid' ? (
+            <>
+              <SelectionBar />
+              <ReasonChips />
+              <div className="relative min-h-0 flex-1">
+                <GridArea />
+                <MarkFlash />
+              </div>
+            </>
+          ) : (
+            <OverlayErrorBoundary resetKey={mode} onRecover={closeOverlay}>
+              <Suspense fallback={<div className="flex-1 bg-[var(--loupe-bg)]" />}>
+                {mode === 'loupe' ? <Loupe /> : <CompareView />}
+              </Suspense>
+            </OverlayErrorBoundary>
+          )}
+        </main>
+      </div>
     </div>
   )
 }

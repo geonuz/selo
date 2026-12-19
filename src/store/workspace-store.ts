@@ -10,10 +10,15 @@ export interface ZoomState {
   /** point of the image kept at the centre of the view, 0..1 */
   x: number
   y: number
+  /**
+   * Zoom multiplier relative to the default click-zoom (100%) scale.
+   * 1 = default click zoom (100%), <1 = intermediate between fit and 100%, up to 4 = 400%.
+   */
+  level?: number
 }
 
 export const COMPARE_PAGE_SIZE = 4
-export const COMPARE_TOP_LIMIT = 12
+export const MAX_ZOOM_LEVEL = 4
 
 /** Keyboard 1–4 rotation order requested by user: 제외 -> 보류 -> 후보 -> 선택. */
 export const COMPARE_ROTATION: readonly FinalDecision[] = ['rejected', 'toReview', 'alternative', 'selected']
@@ -29,10 +34,8 @@ interface WorkspaceState {
   compareFrom: 'grid' | 'loupe'
   /** burst = similar-shots compare; promote = Alternative -> Selected curate; trim = over-quota Selected refine */
   compareMode: CompareMode
-  /** full source pool before optional top-N cap or re-compare narrowing */
+  /** full source pool before optional re-compare narrowing */
   compareFullIds: string[]
-  /** when true on large bursts (>12), focus on the top 12 AI-ranked frames first */
-  compareTopOnly: boolean
   /** active round pool shown in the compare grid */
   compareIds: string[]
   comparePage: number
@@ -41,6 +44,8 @@ interface WorkspaceState {
   draftDecisions: Record<string, FinalDecision>
   /** currently inspected category bucket in the bottom dock (used by the Re-compare button) */
   activeDraftBucket: FinalDecision
+  /** shows confirmation dialog when leaving compare with unapplied draft edits */
+  compareExitPrompt: boolean
   /** Timeline chapter bar visibility. */
   chaptersOpen: boolean
   /** Opens the Group Photo Face Audit modal inside Loupe. */
@@ -53,10 +58,10 @@ interface WorkspaceState {
   closeOverlay: () => void
   toggleLoupe: () => void
   openCompare: (ids: string[], mode?: CompareMode) => void
-  toggleCompareTopOnly: () => void
   setDraftDecision: (photoId: string, decision: FinalDecision) => void
   cycleDraftDecision: (photoId: string, currentDecision: FinalDecision) => void
   setActiveDraftBucket: (bucket: FinalDecision) => void
+  setCompareExitPrompt: (open: boolean) => void
   recompareBucket: (bucketIds: string[]) => void
   resetCompareDraft: () => void
   setComparePage: (page: number) => void
@@ -72,17 +77,17 @@ interface WorkspaceState {
   reset: () => void
 }
 
-const NO_ZOOM: ZoomState = { active: false, x: 0.5, y: 0.5 }
+const NO_ZOOM: ZoomState = { active: false, x: 0.5, y: 0.5, level: 1 }
 
 const EMPTY_COMPARE = {
   compareMode: 'burst' as CompareMode,
   compareFullIds: [] as string[],
-  compareTopOnly: false,
   compareIds: [] as string[],
   comparePage: 0,
   compareRound: 1,
   draftDecisions: {} as Record<string, FinalDecision>,
   activeDraftBucket: 'selected' as FinalDecision,
+  compareExitPrompt: false,
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -116,34 +121,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openCompare: (ids, compareMode = 'burst') => {
     if (ids.length < 2) return
     const { mode, compareFrom } = get()
-    const topOnly = compareMode === 'burst' && ids.length > COMPARE_TOP_LIMIT
-    const activeIds = topOnly ? ids.slice(0, COMPARE_TOP_LIMIT) : [...ids]
     set({
       mode: 'compare',
       compareFrom: mode === 'compare' ? compareFrom : mode,
       compareMode,
       compareFullIds: [...ids],
-      compareTopOnly: topOnly,
-      compareIds: activeIds,
+      compareIds: [...ids],
       comparePage: 0,
       compareRound: 1,
       draftDecisions: {},
       activeDraftBucket: 'selected',
       zoom: NO_ZOOM,
       fullscreen: false,
-    })
-  },
-
-  toggleCompareTopOnly: () => {
-    const s = get()
-    if (s.compareFullIds.length <= COMPARE_TOP_LIMIT) return
-    const nextTop = !s.compareTopOnly
-    set({
-      compareTopOnly: nextTop,
-      compareIds: nextTop ? s.compareFullIds.slice(0, COMPARE_TOP_LIMIT) : [...s.compareFullIds],
-      comparePage: 0,
-      compareRound: 1,
-      zoom: NO_ZOOM,
     })
   },
 
@@ -164,6 +153,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setActiveDraftBucket: (bucket) => set({ activeDraftBucket: bucket }),
 
+  setCompareExitPrompt: (compareExitPrompt) => set({ compareExitPrompt }),
+
   recompareBucket: (bucketIds) => {
     if (bucketIds.length < 2) return
     set((s) => ({
@@ -176,9 +167,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   resetCompareDraft: () => {
     const s = get()
-    const activeIds = s.compareTopOnly ? s.compareFullIds.slice(0, COMPARE_TOP_LIMIT) : [...s.compareFullIds]
     set({
-      compareIds: activeIds,
+      compareIds: [...s.compareFullIds],
       comparePage: 0,
       compareRound: 1,
       draftDecisions: {},
@@ -194,7 +184,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   toggleChapters: () => set({ chaptersOpen: !get().chaptersOpen }),
   setFaceAuditOpen: (faceAuditOpen) => set({ faceAuditOpen }),
-  setZoom: (zoom) => set({ zoom: { ...get().zoom, ...zoom } }),
+  setZoom: (zoom) => {
+    const prev = get().zoom
+    const next = { ...prev, ...zoom }
+    if (!next.active) {
+      set({ zoom: NO_ZOOM })
+    } else {
+      set({ zoom: { ...next, level: next.level ?? (prev.active ? (prev.level ?? 1) : 1) } })
+    }
+  },
   resetZoom: () => set({ zoom: NO_ZOOM }),
 
   toggleFullscreen: () => {
@@ -220,3 +218,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       fullscreen: false,
     }),
 }))
+
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload())
+}

@@ -58,8 +58,8 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
         <span
           aria-hidden
           className={cn(
-            'absolute left-1 top-1 inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[9px] font-semibold shadow-sm backdrop-blur-md',
-            mutualPick ? 'bg-emerald-500/95 text-[#052110]' : 'bg-black/75 text-white',
+            'absolute left-1 top-1 inline-flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[9px] font-semibold shadow-sm',
+            mutualPick ? 'bg-emerald-500/95 text-[#052110]' : 'bg-black/80 text-white',
           )}
         >
           {photo.mark.voteA !== 'none' && (

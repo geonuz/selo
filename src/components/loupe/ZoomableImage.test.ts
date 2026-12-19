@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeTransform } from './ZoomableImage'
+import { computeTransform, computeWheelZoom } from './ZoomableImage'
 
 const FIT = { active: false, x: 0.5, y: 0.5 }
 const ACTUAL = (y: number) => ({ active: true, x: 0.5, y })
@@ -28,5 +28,26 @@ describe('loupe transform', () => {
     const view = computeTransform(1512, 982, 2048, 2048 / 1.5, FIT, 0, 0)
     expect(Math.min(view.tx, view.ty)).toBeCloseTo(0)
     expect(view.width).toBeCloseTo(1473, 0)
+  })
+
+  it('scales beyond 100% when level > 1 and zooms smoothly via mouse wheel', () => {
+    const base = computeTransform(1000, 700, 2048, 2048 / 1.5, { active: true, x: 0.5, y: 0.5, level: 1 }, 14)
+    const double = computeTransform(1000, 700, 2048, 2048 / 1.5, { active: true, x: 0.5, y: 0.5, level: 2 }, 14)
+    expect(double.scale).toBeCloseTo(base.scale * 2)
+
+    // Scroll up from 100% zooms in further.
+    const zoomedIn = computeWheelZoom(1000, 700, 2048, 2048 / 1.5, { active: true, x: 0.5, y: 0.5, level: 1 }, -100, 500, 350, 14)
+    expect(zoomedIn?.active).toBe(true)
+    expect(zoomedIn?.level).toBeGreaterThan(1)
+
+    // Scroll down from Fit stays Fit (no-op).
+    const noop = computeWheelZoom(1000, 700, 2048, 2048 / 1.5, FIT, 100, 500, 350, 14)
+    expect(noop).toBeNull()
+
+    // Scroll up from Fit enters zoom smoothly; scrolling back down returns to Fit.
+    const fromFit = computeWheelZoom(1000, 700, 2048, 2048 / 1.5, FIT, -100, 500, 350, 14)
+    expect(fromFit?.active).toBe(true)
+    const backToFit = computeWheelZoom(1000, 700, 2048, 2048 / 1.5, fromFit!, 180, 500, 350, 14)
+    expect(backToFit?.active).toBe(false)
   })
 })

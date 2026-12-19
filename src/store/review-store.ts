@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CullSettings, DecisionCounts, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote } from '@/lib/contract'
+import type { CullSettings, DecisionCounts, FinalDecision, PhotoView, ProjectData, ProjectMetaPatch, ProjectSummary, Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote } from '@/lib/contract'
 import { api, toCullError } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -137,7 +137,7 @@ export interface ReviewState extends Derived {
   setStackGroups: (stack: boolean) => void
   toggleGroup: (groupId: number) => void
   clearFilters: () => void
-  toggleDecision: (target: 'selected' | 'alternative' | 'rejected', options?: MarkOptions) => Promise<void>
+  toggleDecision: (target: FinalDecision, options?: MarkOptions) => Promise<void>
   toggleStage: (stage: Exclude<SelectionStage, 'none'>, options?: MarkOptions) => Promise<void>
   vote: (value: Vote, options?: MarkOptions) => Promise<void>
   promoteMutualPicksToFinal: () => Promise<number>
@@ -420,7 +420,14 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       }
       const allInTarget = ids.every((id) => s.photos[id]?.decision === target)
       if (!allInTarget) {
-        const flag = target === 'selected' ? 'pick' : target === 'alternative' ? 'alternative' : 'reject'
+        const flag =
+          target === 'selected'
+            ? 'pick'
+            : target === 'alternative'
+              ? 'alternative'
+              : target === 'toReview'
+                ? 'review'
+                : 'reject'
         await get().mark({ flag }, { ...options, ids, advance: options.advance ?? false })
         return
       }
@@ -715,3 +722,8 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     counts: () => countDecisions(Object.values(get().photos).filter((p) => p.status === 'analyzed')),
   }
 })
+
+// Prevent Vite HMR from creating split Zustand store instances across lazy chunks (Loupe/CompareView).
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload())
+}

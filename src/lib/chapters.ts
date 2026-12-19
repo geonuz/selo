@@ -31,9 +31,9 @@ export function getChapterPresets(eventType: EventType, lang: string): readonly 
 /**
  * Resolves a chapter's visible label in priority order:
  * 1. User's custom label (`customLabels[id]`)
- * 2. Untimed fallback when `startMs === null`
- * 3. Event-type preset (`wedding` / `doljanchi`) in the active app language
- * 4. Engine/mock-provided `scene.label` (for `general` shoots)
+ * 2. CLIP auto-summarized topic from the engine (`scene.label`)
+ * 3. Untimed fallback when `startMs === null`
+ * 4. Event-type preset (`wedding` / `doljanchi`) in the active app language
  * 5. Numbered fallback (`Chapter N`)
  */
 export function resolveSceneLabel(
@@ -47,14 +47,14 @@ export function resolveSceneLabel(
 ): { label: string; isCustom: boolean } {
   const custom = customLabels[String(scene.id)]?.trim()
   if (custom) return { label: custom, isCustom: true }
+  if (scene.label?.trim()) return { label: scene.label.trim(), isCustom: false }
   if (scene.startMs === null) {
-    return { label: scene.label?.trim() || untimedLabel, isCustom: false }
+    return { label: untimedLabel, isCustom: false }
   }
   if (eventType === 'wedding' || eventType === 'doljanchi') {
     const preset = getChapterPresets(eventType, lang)[timedIndex]
     if (preset) return { label: preset, isCustom: false }
   }
-  if (scene.label?.trim()) return { label: scene.label.trim(), isCustom: false }
   return { label: fallback(scene.id), isCustom: false }
 }
 
@@ -91,6 +91,7 @@ export function computeChapterStats(
       id: scene.id,
       label,
       isCustom,
+      hasAutoLabel: Boolean(scene.label?.trim()),
       startMs: scene.startMs,
       endMs: scene.endMs,
       total: scene.photoIds.length,
@@ -99,10 +100,10 @@ export function computeChapterStats(
   })
 
   const totalPicked = raw.reduce((sum, c) => sum + c.picked, 0)
-  return raw.map((c) => ({
+  return raw.map(({ hasAutoLabel, ...c }) => ({
     ...c,
     share: totalPicked > 0 ? c.picked / totalPicked : 0,
-    needsAttention: totalPicked >= 3 && c.picked === 0 && c.total > 0 && c.startMs !== null,
+    needsAttention: totalPicked >= 3 && c.picked === 0 && c.total > 0 && (c.startMs !== null || hasAutoLabel),
   }))
 }
 

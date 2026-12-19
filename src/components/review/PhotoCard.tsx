@@ -53,9 +53,9 @@ export const PhotoCard = memo(function PhotoCard({
     const gid = s.photos[shownId]?.assessment?.groupId
     return gid === null || gid === undefined ? undefined : s.groups[gid]
   })
-  const expanded = useReviewStore((s) => (group ? s.filters.expanded[group.id] === true && s.filters.stackGroups : false))
+  const expanded = useReviewStore((s) => (group ? s.filters.expanded[group.id] === true && s.filters.tab === 'all' && s.filters.stackGroups : false))
   const inDuplicates = useReviewStore((s) => s.filters.tab === 'duplicates')
-  const stacked = useReviewStore((s) => s.filters.stackGroups) && !inDuplicates
+  const stacked = useReviewStore((s) => s.filters.tab === 'all' && s.filters.stackGroups)
   const walking = useReviewStore((s) => focused && group !== undefined && s.walkGroupId === group.id)
   const jointMode = useReviewStore((s) => s.jointMode)
   const project = useReviewStore((s) => s.project)

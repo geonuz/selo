@@ -8,12 +8,11 @@ export type ShortcutAction =
   /** previous (-1) / next (1) frame of the focused photo's burst, the stack staying closed */
   | { type: 'groupMove'; delta: -1 | 1 }
   | { type: 'flag'; flag: Flag }
-  | { type: 'stage'; stage: 'shortlist' | 'final' }
   | { type: 'vote'; vote: 'pick' | 'veto' }
   | { type: 'switchReviewer' }
   /** keep this photo, reject the other selected photos of its burst */
   | { type: 'choose' }
-  /** photo only, the window in full screen (F, like Lightroom) */
+  /** photo only, the window in full screen (F) */
   | { type: 'fullscreen' }
   | { type: 'rating'; rating: number }
   | { type: 'label'; label: ColorLabel }
@@ -25,9 +24,9 @@ export type ShortcutAction =
   | { type: 'search' }
   | { type: 'export' }
   | { type: 'zoom' }
+  | { type: 'zoomStep'; dir: 1 | -1 }
   | { type: 'undo' }
   | { type: 'help' }
-  | { type: 'winner'; index: number }
   | { type: 'page'; delta: number }
 
 export interface KeyInput {
@@ -49,16 +48,20 @@ function digitOf(e: KeyInput): number | null {
   return /^\d$/.test(e.key) ? Number(e.key) : null
 }
 
+function zoomStepDir(e: KeyInput): 1 | -1 | null {
+  if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1
+  if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1
+  return null
+}
+
 /**
- * Maps a key press to a workspace action. Letters use `key` (layout-aware,
- * so P is P on AZERTY), digits use `code`. Returns null for keys the
- * workspace does not handle.
- *
- * Marking: in the loupe, ↑ keeps and ↓ rejects, so a whole shoot is sorted
- * with one hand on the arrows (← → move). P / X / U, the Lightroom keys,
- * work everywhere for those who have them in their fingers. S chooses a frame
- * of a burst over the others (Aftershoot's swap); F shows the photo alone, in
- * full screen (Lightroom's key).
+ * Unified, consistent workspace keyboard scheme (Option A):
+ * - Arrows: strictly navigation (`← →`, plus `↑ ↓` in Grid; `Alt+←/→` walks a burst).
+ * - Left-hand home row (`Q / W / E / R`): 4-tier classification everywhere
+ *   (`Q` 제외 · `W` 보류 · `E` 후보 · `R` 선택, `U` 직접 지정 해제).
+ * - Zoom: `Z` (100% ↔ 맞춤 토글), `+` / `-` (단계별 확대/축소, Loupe & Compare).
+ * - Joint mode: `Tab` (검토자 전환), `Y` (유지), `N` (제외).
+ * - Compare mode: `1`–`4` handled by CompareView's tap-to-rotate / hold-for-cross-menu controller.
  */
 export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutAction | null {
   const mod = e.metaKey || e.ctrlKey
@@ -81,34 +84,45 @@ export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutActio
   if (key === '?') return { type: 'help' }
 
   if (context === 'compare') {
-    const digit = digitOf(e)
-    if (digit !== null && digit >= 1 && digit <= 4) return { type: 'winner', index: digit - 1 }
     if (key === 'ArrowLeft' || key === 'ArrowRight') return { type: 'page', delta: key === 'ArrowLeft' ? -1 : 1 }
     if (key === 'z') return { type: 'zoom' }
+    const step = zoomStepDir(e)
+    if (step !== null) return { type: 'zoomStep', dir: step }
     if (key === 'c') return { type: 'escape' }
     return null
   }
 
   const dir = ARROWS[key]
   if (dir) {
-    if (context === 'loupe' && dir === 'up') return { type: 'flag', flag: 'pick' }
-    if (context === 'loupe' && dir === 'down') return { type: 'flag', flag: 'reject' }
+    // Arrows are purely navigation: in Loupe only left/right move between photos.
+    if (context === 'loupe' && (dir === 'up' || dir === 'down')) return null
     return { type: 'move', dir }
   }
+
   if (key === ' ' || key === 'Enter') return { type: 'loupe' }
-  if (key === 'p') return { type: 'flag', flag: 'pick' }
-  if (key === 'x') return { type: 'flag', flag: 'reject' }
+  if (key === 'Tab' && !e.shiftKey) return { type: 'switchReviewer' }
+
+  // Unified 4-tier classification (Q 제외 · W 보류 · E 후보 · R 선택 · U 해제).
+  if (key === 'q') return { type: 'flag', flag: 'reject' }
+  if (key === 'w') return { type: 'flag', flag: 'review' }
+  if (key === 'e') return { type: 'flag', flag: 'alternative' }
+  if (key === 'r') return { type: 'flag', flag: 'pick' }
   if (key === 'u') return { type: 'flag', flag: 'none' }
-  if (key === 'h') return { type: 'stage', stage: 'shortlist' }
-  if (key === 'k') return { type: 'stage', stage: 'final' }
+
+  // Collaborative review votes (active only when Joint Mode is enabled).
   if (key === 'y') return { type: 'vote', vote: 'pick' }
-  if (key === 'v') return { type: 'vote', vote: 'veto' }
-  if (key === 'w') return { type: 'switchReviewer' }
+  if (key === 'n') return { type: 'vote', vote: 'veto' }
+
+  // Views & zoom.
   if (key === 's') return { type: 'choose' }
   if (key === 'f') return { type: 'fullscreen' }
   if (key === 'c') return { type: 'compare' }
   if (key === 'g') return { type: 'group' }
   if (key === 'z') return { type: 'zoom' }
+  if (context === 'loupe') {
+    const step = zoomStepDir(e)
+    if (step !== null) return { type: 'zoomStep', dir: step }
+  }
 
   const digit = digitOf(e)
   if (digit !== null) {

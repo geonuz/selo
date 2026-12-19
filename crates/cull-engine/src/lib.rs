@@ -44,6 +44,7 @@ pub mod system;
 pub mod telemetry;
 #[cfg(test)]
 mod testing;
+pub mod topics;
 pub mod upload;
 mod uploader;
 pub mod view;
@@ -236,6 +237,7 @@ pub const ANALYSIS_EDGE: u32 = 1440;
 /// Attaches user-defined custom chapter labels to time-split scenes.
 /// Event-type default presets are resolved in the UI so switching event type
 /// or app language updates unlabeled chapters immediately.
+#[cfg(test)]
 pub(crate) fn apply_scene_labels(
     scenes: &[Scene],
     custom: &std::collections::BTreeMap<u32, String>,
@@ -716,7 +718,15 @@ impl Engine {
         let state = self.state(project_id)?;
         let st = state.lock();
         let photos = st.assets.iter().map(|a| self.photo_view(&st, a)).collect();
-        let scenes = apply_scene_labels(&st.scenes, &row.scene_labels);
+        let scenes = st
+            .scenes
+            .iter()
+            .map(|s| {
+                let mut out = s.clone();
+                out.label = row.scene_labels.get(&s.id).filter(|v| !v.trim().is_empty()).cloned();
+                out
+            })
+            .collect();
         Ok(ProjectData { project: summary, photos, groups: st.groups.clone(), scenes })
     }
 

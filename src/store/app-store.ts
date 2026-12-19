@@ -241,9 +241,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeProject: async (projectId) => {
-    set({ projects: get().projects.filter((p) => p.id !== projectId) })
+    const remaining = get().projects.filter((p) => p.id !== projectId)
+    const wasActive = get().screen === 'workspace' && useReviewStore.getState().projectId === projectId
+    set({ projects: remaining })
     try {
       await api().removeProject(projectId)
+      if (wasActive) {
+        if (remaining.length > 0) await get().openProject(remaining[0])
+        else get().goHome()
+      }
     } finally {
       void get().refreshProjects()
     }
@@ -326,3 +332,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().setAuth(await api().authLogout())
   },
 }))
+
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload())
+}

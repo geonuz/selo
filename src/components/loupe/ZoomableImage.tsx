@@ -1,8 +1,9 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useElementSize } from '@/hooks/use-element-size'
+import { ensureImageDecoded, isImageDecoded } from '@/hooks/use-large-preview'
 import type { FaceView, NormRect } from '@/lib/contract'
 import { cn } from '@/lib/cn'
-import type { ZoomState } from '@/store/workspace-store'
+import { MAX_ZOOM_LEVEL, type ZoomState } from '@/store/workspace-store'
 
 const PREVIEW_EDGE = 2048
 const PADDING = 24
@@ -16,16 +17,17 @@ export interface ViewTransform {
 }
 
 /**
- * Fit / 100 % transform keeping the zoom centre in view (clamped to the image).
+ * Fit / Zoom transform keeping the zoom centre in view (clamped to the image).
  * `band`: height kept free at the bottom for a floating bar. The photo fits
- * above it, and at 100 % its bottom edge can always be panned above it.
+ * above it, and when zoomed its bottom edge can always be panned above it.
  */
 export function computeTransform(cw: number, ch: number, iw: number, ih: number, zoom: ZoomState, padding = PADDING, band = 0): ViewTransform {
   const vh = Math.max(1, ch - band)
   const fit = Math.min((cw - padding * 2) / iw, (vh - padding * 2) / ih)
   // "100 %": one preview pixel per CSS pixel (at least 2.5× the fitted size).
   const actual = Math.max(1, fit * 2.5)
-  const scale = zoom.active ? actual : Math.max(0.01, fit)
+  const level = zoom.level ?? 1
+  const scale = zoom.active ? Math.max(fit, actual * level) : Math.max(0.01, fit)
   const width = iw * scale
   const height = ih * scale
   const place = (container: number, size: number, center: number) => {
@@ -36,6 +38,53 @@ export function computeTransform(cw: number, ch: number, iw: number, ih: number,
   return { scale, width, height, tx: place(cw, width, zoom.x), ty: place(vh, height, zoom.y) }
 }
 
+/**
+ * Pointer-anchored mouse wheel / trackpad pinch zoom step.
+ * Scrolling up zooms in smoothly up to `MAX_ZOOM_LEVEL` (400% of default click zoom);
+ * scrolling down snaps cleanly back to Fit once close to the fitted size.
+ */
+export function computeWheelZoom(
+  cw: number,
+  ch: number,
+  iw: number,
+  ih: number,
+  zoom: ZoomState,
+  deltaY: number,
+  pointerX: number,
+  pointerY: number,
+  padding = PADDING,
+  band = 0,
+): ZoomState | null {
+  if (!cw || !ch || Math.abs(deltaY) < 0.01) return null
+  const vh = Math.max(1, ch - band)
+  const fit = Math.min((cw - padding * 2) / iw, (vh - padding * 2) / ih)
+  const actual = Math.max(1, fit * 2.5)
+  const fitLevel = fit / actual
+  const view = computeTransform(cw, ch, iw, ih, zoom, padding, band)
+  const currentLevel = zoom.active ? Math.max(fitLevel, zoom.level ?? 1) : fitLevel
+
+  const clampedDelta = Math.max(-180, Math.min(180, deltaY))
+  const multiplier = Math.exp(-clampedDelta * 0.0022)
+  const nextLevel = Math.min(MAX_ZOOM_LEVEL, currentLevel * multiplier)
+
+  if (deltaY > 0 && nextLevel <= fitLevel * 1.04) {
+    return zoom.active ? { active: false, x: 0.5, y: 0.5, level: 1 } : null
+  }
+  if (deltaY < 0 && zoom.active && Math.abs(nextLevel - currentLevel) < 1e-4) {
+    return null
+  }
+
+  const u = Math.min(1, Math.max(0, (pointerX - view.tx) / view.width))
+  const v = Math.min(1, Math.max(0, (pointerY - view.ty) / view.height))
+  const nextScale = Math.max(fit, actual * nextLevel)
+  const nextWidth = iw * nextScale
+  const nextHeight = ih * nextScale
+  const nextX = Math.min(1, Math.max(0, u - (pointerX - cw / 2) / nextWidth))
+  const nextY = Math.min(1, Math.max(0, v - (pointerY - vh / 2) / nextHeight))
+
+  return { active: true, x: nextX, y: nextY, level: nextLevel }
+}
+
 /** Preview box of a photo in CSS px (long edge = preview size), from its aspect. */
 export function previewBox(width: number | null, height: number | null): { iw: number; ih: number } {
   const aspect = width && height ? width / height : 3 / 2
@@ -43,8 +92,9 @@ export function previewBox(width: number | null, height: number | null): { iw: n
 }
 
 /**
- * Large preview with click-to-zoom (100 %) and drag-to-pan. The zoom state is
- * owned by the caller, so compare panes can share it (synced zoom/pan).
+ * Large preview with click-to-zoom (100 %), mouse-wheel continuous zoom (up to 400 %)
+ * and drag-to-pan. Keeps `fallbackSrc` visible until the high-res image is fully
+ * decoded so navigating pages never flashes a black frame.
  */
 export function ZoomableImage({
   src,
@@ -77,10 +127,64 @@ export function ZoomableImage({
   const ref = useRef<HTMLDivElement>(null)
   const { width: cw, height: ch } = useElementSize(ref)
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
+  const wheelTimer = useRef<number | undefined>(undefined)
   const [dragging, setDragging] = useState(false)
+  const [wheeling, setWheeling] = useState(false)
+  const [decodedSrc, setDecodedSrc] = useState<string | null>(() => (src && isImageDecoded(src) ? src : null))
+
+  // Keep latest values for the non-passive wheel listener without re-binding on every pan/zoom frame.
+  const latest = useRef({ cw, ch, iw: PREVIEW_EDGE, ih: PREVIEW_EDGE, zoom, onZoom, padding, band })
   const { iw, ih } = previewBox(photoWidth, photoHeight)
+  latest.current = { cw, ch, iw, ih, zoom, onZoom, padding, band }
+
+  useEffect(() => {
+    if (!src) {
+      setDecodedSrc(null)
+      return
+    }
+    if (isImageDecoded(src)) {
+      setDecodedSrc(src)
+      return
+    }
+    let alive = true
+    void ensureImageDecoded(src)
+      .then((ready) => {
+        if (alive) setDecodedSrc(ready)
+      })
+      .catch(() => {
+        if (alive) setDecodedSrc(src)
+      })
+    return () => {
+      alive = false
+    }
+  }, [src])
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const s = latest.current
+      const rect = el.getBoundingClientRect()
+      const px = e.clientX - rect.left
+      const py = e.clientY - rect.top
+      const next = computeWheelZoom(s.cw, s.ch, s.iw, s.ih, s.zoom, e.deltaY, px, py, s.padding, s.band)
+      if (!next) return
+      setWheeling(true)
+      window.clearTimeout(wheelTimer.current)
+      wheelTimer.current = window.setTimeout(() => setWheeling(false), 140)
+      s.onZoom(next)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      window.clearTimeout(wheelTimer.current)
+    }
+  }, [])
+
   const view = cw && ch ? computeTransform(cw, ch, iw, ih, zoom, padding, band) : null
-  const shown = src ?? fallbackSrc
+  const highResReady = Boolean(src && (isImageDecoded(src) || decodedSrc === src))
+  const shown = highResReady ? src : (fallbackSrc ?? src)
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -103,14 +207,14 @@ export function ZoomableImage({
     setDragging(false)
     if (!d || d.moved || !view) return
     if (zoom.active) {
-      onZoom({ active: false })
+      onZoom({ active: false, level: 1 })
       return
     }
     const rect = e.currentTarget.getBoundingClientRect()
     const u = (e.clientX - rect.left - view.tx) / view.width
     const v = (e.clientY - rect.top - view.ty) / view.height
     if (u < 0 || u > 1 || v < 0 || v > 1) return
-    onZoom({ active: true, x: u, y: v })
+    onZoom({ active: true, x: u, y: v, level: 1 })
   }
 
   const box = (r: NormRect) =>
@@ -141,14 +245,15 @@ export function ZoomableImage({
         <img
           src={shown}
           alt=""
+          decoding="async"
           draggable={false}
-          className={cn('absolute left-0 top-0 max-w-none origin-top-left select-none', dim && 'opacity-60', !src && 'blur-[1.5px]')}
+          className={cn('absolute left-0 top-0 max-w-none origin-top-left select-none', dim && 'opacity-60')}
           style={{
             width: iw,
             height: ih,
             transform: `translate3d(${view.tx}px, ${view.ty}px, 0) scale(${view.scale})`,
-            transition: dragging ? 'none' : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms',
-            boxShadow: '0 12px 40px rgba(0,0,0,0.25)',
+            transition: dragging || wheeling ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+            willChange: dragging || wheeling ? 'transform' : undefined,
           }}
         />
       )}

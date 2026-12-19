@@ -62,9 +62,12 @@ function useIdleChrome(fullscreen: boolean) {
 export function Loupe() {
   const t = useT()
   const projectId = useReviewStore((s) => s.projectId)
-  const focusId = useReviewStore((s) => s.focusId)
-  const focusSlot = useReviewStore((s) => s.focusSlot)
-  const photo = useReviewStore((s) => (s.focusId ? s.photos[s.focusId] : undefined))
+  const focusId = useReviewStore((s) => s.focusId ?? s.visibleIds[0] ?? null)
+  const focusSlot = useReviewStore((s) => s.focusSlot ?? s.visibleIds[0] ?? null)
+  const photo = useReviewStore((s) => {
+    const id = s.focusId ?? s.visibleIds[0]
+    return id ? s.photos[id] : undefined
+  })
   const ids = useReviewStore((s) => s.visibleIds)
   const group = useReviewStore((s) => {
     const gid = s.focusId ? s.photos[s.focusId]?.assessment?.groupId : null
@@ -89,7 +92,7 @@ export function Loupe() {
   const [hoverFace, setHoverFace] = useState<number | null>(null)
   const chrome = useIdleChrome(fullscreen)
   const index = focusSlot ? ids.indexOf(focusSlot) : -1
-  const url = useLargePreview(projectId, focusId, [nextFrame, ids[index + 1], ids[index - 1], ids[index + 2]])
+  const url = useLargePreview(projectId, focusId, [nextFrame, ids[index + 1], ids[index - 1], ids[index + 2]], 60)
 
   if (!photo) {
     return (
@@ -108,13 +111,13 @@ export function Loupe() {
   const groupSize = group?.photoIds.length ?? 0
   const best = isBest(group, photo.id)
   const fullscreenLabel = fullscreen ? t('loupe.exitFullscreen') : t('loupe.fullscreen')
+  const zoomLabel = zoom.active ? `${Math.round((zoom.level ?? 1) * 100)}%` : t('loupe.fit')
 
   return (
     <div className="flex min-h-0 flex-1 animate-fade-in">
       <div className="flex min-w-0 flex-1 flex-col">
         <div onMouseMove={chrome.wake} className={cn('group/loupe relative min-h-0 flex-1 bg-[var(--loupe-bg)]', !chrome.shown && '[&_*]:!cursor-none')}>
           <ZoomableImage
-            key={photo.id}
             src={url}
             fallbackSrc={photo.thumbUrl}
             photoWidth={photo.width}
@@ -155,7 +158,7 @@ export function Loupe() {
           )}
           {chrome.shown && (
             <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2">
-              {zoom.active && <span className="rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white/90 backdrop-blur-md">{t('loupe.actual')}</span>}
+              {zoom.active && <span className="tabular rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white/90">{zoomLabel}</span>}
               {/* Place in its burst: ⌥← ⌥→ go through every frame, the stack staying closed. */}
               {groupSize > 1 && groupIndex >= 0 && (
                 <span
@@ -184,27 +187,27 @@ export function Loupe() {
               chrome.shown ? 'opacity-100' : 'pointer-events-none opacity-0',
             )}
           >
-            <div className="glass-strong flex items-center gap-1 overflow-x-auto rounded-full p-1.5 pl-2 animate-rise-in">
+            <div className="flex items-center gap-1 overflow-x-auto rounded-full bg-[#161616]/95 p-1.5 pl-2 ring-1 ring-white/[0.12] shadow-2xl">
               <Tooltip content={`${t('loupe.backToGrid')} (Esc)`} delay={400} closeDelay={0}>
-                <button type="button" aria-label={t('loupe.backToGrid')} onClick={close} className="focus-ring relative flex size-9 items-center justify-center after:absolute after:-inset-0.5 rounded-full text-white/70 hover:bg-white/10 hover:text-white">
+                <button type="button" aria-label={t('loupe.backToGrid')} onClick={close} className="focus-ring relative flex size-9 shrink-0 items-center justify-center after:absolute after:-inset-0.5 rounded-full text-white/70 hover:bg-white/10 hover:text-white">
                   <LayoutGrid className="size-4" />
                 </button>
               </Tooltip>
-              <div className="min-w-0 max-w-[220px] px-2">
+              <div className="min-w-0 max-w-[180px] shrink-0 px-2">
                 <p className="truncate text-[13px] font-semibold leading-tight text-white">{photo.fileName}</p>
                 <p className="tabular text-[11px] leading-tight text-white/45">{t('loupe.position', { index: formatNumber(index + 1), total: formatNumber(ids.length) })}</p>
               </div>
-              <span className="mx-1 h-6 w-px bg-white/10" aria-hidden />
+              <span className="mx-1 h-6 w-px shrink-0 bg-white/10" aria-hidden />
               <MarkControls photo={photo} />
-              <span className="mx-1 h-6 w-px bg-white/10" aria-hidden />
+              <span className="mx-1 h-6 w-px shrink-0 bg-white/10" aria-hidden />
               <button
                 type="button"
                 aria-pressed={zoom.active}
                 title={`${t('loupe.actual')} (Z)`}
-                onClick={() => setZoom(zoom.active ? { active: false } : { active: true, ...zoomTarget(photo.id) })}
-                className={cn('focus-ring relative h-9 rounded-full px-3 after:absolute after:-inset-0.5 text-[13px] font-medium transition-colors', zoom.active ? 'bg-white text-[#141414]' : 'text-white/70 hover:bg-white/10 hover:text-white')}
+                onClick={() => setZoom(zoom.active ? { active: false } : { active: true, level: 1, ...zoomTarget(photo.id) })}
+                className={cn('focus-ring relative h-9 shrink-0 whitespace-nowrap rounded-full px-3 after:absolute after:-inset-0.5 text-[13px] font-medium transition-colors', zoom.active ? 'bg-white text-[#141414]' : 'text-white/70 hover:bg-white/10 hover:text-white')}
               >
-                {zoom.active ? t('loupe.actual') : t('loupe.fit')}
+                {zoomLabel}
               </button>
               <Tooltip content={`${fullscreenLabel} (F)`} delay={400} closeDelay={0}>
                 <button
@@ -213,7 +216,7 @@ export function Loupe() {
                   aria-pressed={fullscreen}
                   aria-keyshortcuts="F"
                   onClick={toggleFullscreen}
-                  className="focus-ring relative flex size-9 items-center justify-center after:absolute after:-inset-0.5 rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+                  className="focus-ring relative flex size-9 shrink-0 items-center justify-center after:absolute after:-inset-0.5 rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white"
                 >
                   {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
                 </button>
@@ -225,7 +228,7 @@ export function Loupe() {
                     aria-label={t('inspector.title')}
                     aria-pressed={inspectorOpen}
                     onClick={toggleInspector}
-                    className={cn('focus-ring relative flex size-9 items-center justify-center after:absolute after:-inset-0.5 rounded-full transition-colors', inspectorOpen ? 'bg-white/15 text-white' : 'text-white/60 hover:bg-white/10 hover:text-white')}
+                    className={cn('focus-ring relative flex size-9 shrink-0 items-center justify-center after:absolute after:-inset-0.5 rounded-full transition-colors', inspectorOpen ? 'bg-white/15 text-white' : 'text-white/60 hover:bg-white/10 hover:text-white')}
                   >
                     <PanelRight className="size-4" />
                   </button>

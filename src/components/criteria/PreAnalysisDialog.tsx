@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
-import type { CullSettings, EventType, ProjectSummary } from '@/lib/contract'
+import type { CullSettings, ProjectSummary } from '@/lib/contract'
 import { normalizeCriteria, sameCriteria } from '@/lib/criteria'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
@@ -14,7 +14,6 @@ import { CriteriaList } from './CriteriaList'
 
 const EASE = [0.22, 1, 0.36, 1] as const
 const TARGET_PRESETS = [30, 50, 60, 80, 100] as const
-const EVENT_TYPES: EventType[] = ['general', 'wedding', 'doljanchi']
 
 /**
  * Before the first analysis of a shoot: what the AI will check, at a glance.
@@ -47,7 +46,6 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const defaults = useAppStore((s) => s.settings?.cull)
   const confirm = useAppStore((s) => s.confirmAnalysis)
   const [criteria, setCriteria] = useState(() => normalizeCriteria(project.settings))
-  const [eventType, setEventType] = useState<EventType>(project.eventType ?? 'general')
   const [targetInput, setTargetInput] = useState<string>(project.targetCount ? String(project.targetCount) : '')
   const [details, setDetails] = useState(false)
   const [remember, setRemember] = useState(false)
@@ -56,7 +54,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const start = () => {
     const parsed = Number.parseInt(targetInput.trim(), 10)
     const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
-    void confirm(criteria, remember && differs, { targetCount, eventType })
+    void confirm(criteria, remember && differs, { targetCount })
   }
 
   // Enter sorts right away, unless a control has the focus (it gets the key).
@@ -85,27 +83,10 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
 
       <ModalBody className="gap-0 px-7 py-4 short:py-3">
         <div className="glass mb-3 rounded-2xl p-4 short:mb-2 short:py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-              <Target className="size-4 text-[#f0ca8e]" aria-hidden />
-              {t('selo.goal.title')}
-            </p>
-            <div className="flex flex-wrap gap-1">
-              {EVENT_TYPES.map((ev) => (
-                <button
-                  key={ev}
-                  type="button"
-                  onClick={() => setEventType(ev)}
-                  className={cn(
-                    'focus-ring rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    eventType === ev ? 'bg-[#dfa24e]/22 text-[#f5d7a3] ring-1 ring-[#dfa24e]/50' : 'bg-white/[0.04] text-default-400 hover:bg-white/[0.08] hover:text-foreground',
-                  )}
-                >
-                  {t(`selo.goal.events.${ev}`)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+            <Target className="size-4 text-[#f0ca8e]" aria-hidden />
+            {t('selo.goal.title')}
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="text-xs text-default-500">{t('selo.goal.targetLabel')}</span>
             <input

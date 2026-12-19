@@ -125,7 +125,7 @@ describe('review store', () => {
 
   it('goes through every frame of a closed burst, whatever their decision, without unstacking it', async () => {
     await setup()
-    useReviewStore.getState().setTab('selected')
+    useReviewStore.getState().setTab('all')
     const s = useReviewStore.getState()
     const group = s.groupList.find((g) => g.photoIds.length >= 3 && s.photos[g.photoIds[0]].decision === 'selected' && g.photoIds.some((id) => s.photos[id].decision !== 'selected'))
     expect(group).toBeDefined()

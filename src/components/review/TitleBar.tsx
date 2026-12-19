@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { WindowBar } from '@/components/ui/WindowBar'
 import { UpdateNotice } from '@/components/update/UpdateNotice'
+import { requestCloseCompare } from '@/hooks/use-workspace-keyboard'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
@@ -142,7 +143,8 @@ export function TitleBar() {
 
   const backLabel = inOverlay ? t('loupe.backToGrid') : t('review.backToProjects')
   const onBack = () => {
-    if (inOverlay) closeOverlay()
+    if (mode === 'compare') requestCloseCompare()
+    else if (inOverlay) closeOverlay()
     else goHome()
   }
 

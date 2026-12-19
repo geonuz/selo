@@ -51,20 +51,19 @@ describe('visible photos', () => {
     expect(computeVisible(fixture(), filters({ stackGroups: false }), null)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
   })
 
-  it('filters by decision tab and keeps pending photos out of decided tabs', () => {
+  it('filters by decision tab, unstacks decision tabs 1:1, and keeps pending photos out of decided tabs', () => {
     expect(computeVisible(fixture(), filters({ tab: 'selected' }), null)).toEqual(['p1', 'p3'])
-    // Rejected members of a stacked group collapse behind the best rejected one.
-    expect(computeVisible(fixture(), filters({ tab: 'rejected' }), null)).toEqual(['p2', 'p6'])
+    // Decision tabs show every matching photo individually so card count matches tab count 1:1.
+    expect(computeVisible(fixture(), filters({ tab: 'rejected' }), null)).toEqual(['p2', 'p4', 'p6'])
     expect(computeVisible(fixture(), filters({ tab: 'toReview' }), null)).toEqual(['p5'])
   })
 
-  it('shows the whole burst when a group is expanded, whatever the decision tab', () => {
-    // Every frame within the scope, in capture order, at the place of the group.
-    expect(computeVisible(fixture(), filters({ tab: 'selected', expanded: { 1: true } }), null)).toEqual(['p1', 'p2', 'p3', 'p4'])
-    expect(computeVisible(fixture(), filters({ tab: 'rejected', expanded: { 1: true } }), null)).toEqual(['p2', 'p3', 'p4', 'p6'])
-    // The scope still applies: p4 is in another moment.
-    expect(computeVisible(fixture(), filters({ tab: 'selected', sceneId: 1, expanded: { 1: true } }), null)).toEqual(['p1', 'p2', 'p3'])
-    // A group with no frame in the tab stays out of it.
+  it('shows the whole burst when a group is expanded in the all tab, while decision tabs stay exact', () => {
+    // In "all", expanding a group unfolds every member within scope in capture order.
+    expect(computeVisible(fixture(), filters({ tab: 'all', sceneId: 1, expanded: { 1: true } }), null)).toEqual(['p1', 'p2', 'p3'])
+    // Decision tabs always show exact members of that decision (1:1 with tab counts).
+    expect(computeVisible(fixture(), filters({ tab: 'selected', expanded: { 1: true } }), null)).toEqual(['p1', 'p3'])
+    expect(computeVisible(fixture(), filters({ tab: 'rejected', expanded: { 1: true } }), null)).toEqual(['p2', 'p4', 'p6'])
     expect(computeVisible(fixture(), filters({ tab: 'toReview', expanded: { 1: true } }), null)).toEqual(['p5'])
   })
 
@@ -105,7 +104,7 @@ describe('visible photos', () => {
     // The photographer kept p3: it covers the stack, wherever its rank.
     const kept = data([frames[0], frames[1], applyMarkPatch(frames[2], { flag: 'pick' })], burst3)
     expect(computeVisible(kept, filters(), null)).toEqual(['p3'])
-    // Only photos of the tab can cover it: the best rejected one in "rejected".
+    // Decision tabs show all matching photos individually (p1 is rejected in this fixture).
     expect(computeVisible(kept, filters({ tab: 'rejected' }), null)).toEqual(['p1'])
     // Nothing selected: the best.
     const none = data([photo('p1', { verdict: 'reject', score: 90, groupId: 1 }), photo('p2', { verdict: 'maybe', score: 70, groupId: 1 })], [{ id: 1, kind: 'burst', photoIds: ['p1', 'p2'] }])

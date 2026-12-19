@@ -56,19 +56,17 @@ export function DecisionDot({
   }
   const Icon = DECISION_ICON[decision]
   const iconSize = Math.max(12, size <= 8 ? size + 5 : size)
-  const filled = decision === 'alternative' && user
   return (
     <Icon
       aria-hidden
       className={cn(
         'shrink-0',
         DECISION_TEXT[decision],
-        filled && 'fill-current',
         user ? 'opacity-100 drop-shadow-[0_0_4px_rgba(0,0,0,0.45)]' : 'opacity-80',
         className,
       )}
       style={{ width: iconSize, height: iconSize }}
-      strokeWidth={user ? 2.3 : 1.9}
+      strokeWidth={user ? 2.2 : 1.9}
     />
   )
 }

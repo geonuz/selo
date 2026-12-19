@@ -1,4 +1,4 @@
-import { Bookmark, Check, CheckCircle2, Crown, MinusCircle, Users } from 'lucide-react'
+import { Bookmark, Check, CheckCircle2, CircleDashed, Crown, MinusCircle, Users } from 'lucide-react'
 import { resolveReviewerNames } from '@/lib/chapters'
 import type { PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
@@ -6,9 +6,9 @@ import { useT } from '@/lib/i18n'
 import { useReviewStore } from '@/store/review-store'
 
 /**
- * Editorial curation controls for the focused photo:
- * Select (↑ / P / K), Candidate (H), Exclude (↓ / X),
- * plus collaborative review vote controls (Y / V / W) when active.
+ * Unified 4-tier editorial curation controls for the focused photo:
+ * Exclude (Q), Hold/Review (W), Candidate (E), Select (R),
+ * plus collaborative review vote controls (Tab / Y / N) when active.
  */
 export function MarkControls({ photo }: { photo: PhotoView }) {
   const t = useT()
@@ -27,6 +27,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
   const ids = [photo.id]
   const isSelected = photo.decision === 'selected'
   const isAlternative = photo.decision === 'alternative'
+  const isToReview = photo.decision === 'toReview'
   const isRejected = photo.decision === 'rejected'
 
   const reviewers = resolveReviewerNames(project, t)
@@ -34,15 +35,15 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
   const currentVote = activeReviewer === 'a' ? photo.mark.voteA : photo.mark.voteB
 
   const pill =
-    'focus-ring relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-3 pr-3.5 text-[13px] font-medium transition-[background-color,color,box-shadow,scale] duration-200 ease-out after:absolute after:-inset-y-0.5 after:inset-x-0 active:scale-[0.97]'
+    'focus-ring relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-[background-color,color,box-shadow,scale] duration-150 ease-out after:absolute after:-inset-y-0.5 after:inset-x-0 active:scale-[0.97]'
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1">
       {jointMode && (
         <>
           <button
             type="button"
-            aria-keyshortcuts="W"
+            aria-keyshortcuts="Tab"
             onClick={() => setActiveReviewer(activeReviewer === 'a' ? 'b' : 'a')}
             className={cn(
               pill,
@@ -53,7 +54,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
           >
             <Users className="size-3.5" aria-hidden />
             {activeName}
-            <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">W</kbd>
+            <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">Tab</kbd>
           </button>
           <button
             type="button"
@@ -63,7 +64,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
             className={cn(
               pill,
               currentVote === 'pick'
-                ? 'bg-emerald-500/90 font-semibold text-[#072112] shadow-[0_4px_14px_rgba(16,185,129,0.28)]'
+                ? 'bg-emerald-500/90 font-semibold text-[#072112]'
                 : 'text-white/75 hover:bg-white/10 hover:text-white',
             )}
           >
@@ -74,7 +75,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
           <button
             type="button"
             aria-pressed={currentVote === 'veto'}
-            aria-keyshortcuts="V"
+            aria-keyshortcuts="N"
             onClick={() => void vote('veto', { ids, advance: false })}
             className={cn(
               pill,
@@ -85,33 +86,54 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
           >
             <MinusCircle className="size-4" strokeWidth={2.1} />
             {t('selo.joint.vetoBtn', { name: activeName })}
-            <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">V</kbd>
+            <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">N</kbd>
           </button>
           <span className="mx-0.5 h-5 w-px bg-white/15" aria-hidden />
         </>
       )}
 
-      <button
-        type="button"
-        aria-pressed={isSelected}
-        aria-keyshortcuts="ArrowUp P K"
-        onClick={() => void toggleDecision('selected', { ids, advance: false })}
-        className={cn(
-          pill,
-          isSelected
-            ? 'bg-[#dfa24e] font-semibold text-[#16110b] shadow-[0_4px_16px_rgba(223,162,78,0.35)]'
-            : 'text-white/75 hover:bg-white/10 hover:text-white',
-        )}
-      >
-        <CheckCircle2 className="size-4" strokeWidth={2.2} />
-        {t('verdict.selected')}
-        <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">↑</kbd>
-      </button>
+      {!jointMode && (
+        <button
+          type="button"
+          aria-pressed={isRejected}
+          aria-keyshortcuts="Q"
+          onClick={() => void toggleDecision('rejected', { ids, advance: false })}
+          className={cn(
+            pill,
+            isRejected
+              ? 'bg-rose-500/20 font-semibold text-rose-300 ring-1 ring-rose-500/45'
+              : 'text-white/75 hover:bg-white/10 hover:text-white',
+          )}
+        >
+          <MinusCircle className="size-4" strokeWidth={2.1} />
+          {t('verdict.rejected')}
+          <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">Q</kbd>
+        </button>
+      )}
+
+      {!jointMode && (
+        <button
+          type="button"
+          aria-pressed={isToReview}
+          aria-keyshortcuts="W"
+          onClick={() => void toggleDecision('toReview', { ids, advance: false })}
+          className={cn(
+            pill,
+            isToReview
+              ? 'bg-amber-400/20 font-semibold text-amber-200 ring-1 ring-amber-400/45'
+              : 'text-white/75 hover:bg-white/10 hover:text-white',
+          )}
+        >
+          <CircleDashed className="size-4" strokeWidth={2.1} />
+          {t('verdict.toReview')}
+          <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">W</kbd>
+        </button>
+      )}
 
       <button
         type="button"
         aria-pressed={isAlternative}
-        aria-keyshortcuts="H"
+        aria-keyshortcuts="E"
         onClick={() => void toggleDecision('alternative', { ids, advance: false })}
         className={cn(
           pill,
@@ -120,29 +142,27 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
             : 'text-white/75 hover:bg-white/10 hover:text-white',
         )}
       >
-        <Bookmark className={cn('size-4', isAlternative && 'fill-current')} strokeWidth={2.1} />
+        <Bookmark className="size-4" strokeWidth={2.1} />
         {t('verdict.alternative')}
-        <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">H</kbd>
+        <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">E</kbd>
       </button>
 
-      {!jointMode && (
-        <button
-          type="button"
-          aria-pressed={isRejected}
-          aria-keyshortcuts="ArrowDown X"
-          onClick={() => void toggleDecision('rejected', { ids, advance: false })}
-          className={cn(
-            pill,
-            isRejected
-              ? 'bg-white/[0.12] font-semibold text-rose-300 ring-1 ring-rose-400/40'
-              : 'text-white/75 hover:bg-white/10 hover:text-white',
-          )}
-        >
-          <MinusCircle className="size-4" strokeWidth={2.1} />
-          {t('marks.reject')}
-          <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">↓</kbd>
-        </button>
-      )}
+      <button
+        type="button"
+        aria-pressed={isSelected}
+        aria-keyshortcuts="R"
+        onClick={() => void toggleDecision('selected', { ids, advance: false })}
+        className={cn(
+          pill,
+          isSelected
+            ? 'bg-[#dfa24e] font-semibold text-[#16110b]'
+            : 'text-white/75 hover:bg-white/10 hover:text-white',
+        )}
+      >
+        <CheckCircle2 className="size-4" strokeWidth={2.2} />
+        {t('verdict.selected')}
+        <kbd aria-hidden className="font-sans text-[11px] font-medium opacity-55">R</kbd>
+      </button>
 
       {rival && (
         <button
@@ -150,7 +170,7 @@ export function MarkControls({ photo }: { photo: PhotoView }) {
           aria-keyshortcuts="S"
           title={`${t('marks.chooseHint')} (S)`}
           onClick={() => void choose({ id: photo.id, advance: false })}
-          className={cn(pill, 'animate-fade-in bg-[#dfa24e]/18 text-[#f5d7a3] hover:bg-[#dfa24e]/30 hover:text-white')}
+          className={cn(pill, 'bg-[#dfa24e]/18 text-[#f5d7a3] hover:bg-[#dfa24e]/30 hover:text-white')}
         >
           <Crown className="size-4" strokeWidth={2.1} />
           {t('marks.choose')}

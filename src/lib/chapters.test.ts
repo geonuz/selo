@@ -30,9 +30,13 @@ describe('chapters and balance helpers', () => {
     expect(stats[2]).toMatchObject({ label: '입장 · 본식', isCustom: false, picked: 1, total: 1, share: 0.25, needsAttention: false })
     expect(stats[3]).toMatchObject({ label: '날짜 미상', isCustom: false, picked: 0, total: 1, needsAttention: false })
 
-    // Switching event type updates unlabeled chapters immediately, even if scene.label was previously set.
-    const withOldLabel: Scene[] = [{ ...scenes[0], label: '신부대기실' }]
-    const dolStats = computeChapterStats(withOldLabel, photos, {}, 'doljanchi', 'final', (n) => `챕터 ${n}`, '날짜 미상', 'ko')
+    // CLIP auto-summarized topic (`scene.label`) takes priority over static presets when present,
+    // while switching event type still updates chapters without an auto label.
+    const withAutoTopic: Scene[] = [{ ...scenes[0], startMs: null, endMs: null, label: '한옥 대문 · 야외' }]
+    const autoStats = computeChapterStats(withAutoTopic, photos, {}, 'doljanchi', 'final', (n) => `챕터 ${n}`, '날짜 미상', 'ko')
+    expect(autoStats[0].label).toBe('한옥 대문 · 야외')
+
+    const dolStats = computeChapterStats([scenes[0]], photos, {}, 'doljanchi', 'final', (n) => `챕터 ${n}`, '날짜 미상', 'ko')
     expect(dolStats[0].label).toBe('스냅 · 준비')
   })
 

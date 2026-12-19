@@ -19,12 +19,18 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
  */
 export function toggledFlagForDecision(
   photo: PhotoView,
-  target: 'selected' | 'alternative' | 'rejected',
+  target: FinalDecision,
 ): 'none' | 'pick' | 'alternative' | 'review' | 'reject' {
   const ai = photo.assessment?.verdict
   const active = photo.decision === target
   if (!active) {
-    return target === 'selected' ? 'pick' : target === 'alternative' ? 'alternative' : 'reject'
+    return target === 'selected'
+      ? 'pick'
+      : target === 'alternative'
+        ? 'alternative'
+        : target === 'toReview'
+          ? 'review'
+          : 'reject'
   }
   // Already in `target`: toggle out.
   if (target === 'selected') {
@@ -32,6 +38,9 @@ export function toggledFlagForDecision(
   }
   if (target === 'alternative') {
     return ai === 'alternate' ? 'review' : 'none'
+  }
+  if (target === 'toReview') {
+    return ai === 'maybe' || !ai ? 'alternative' : 'none'
   }
   return ai === 'reject' ? 'review' : 'none'
 }
