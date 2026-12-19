@@ -66,4 +66,46 @@ describe('cancelAnalysis navigation', () => {
     expect(useAppStore.getState().screen).toBe('workspace')
     expect(useReviewStore.getState().projectId).toBe(partial.id)
   })
+
+  it('keeps authoritative counts steady and queues pile-to-pile moves from analysis-progress', async () => {
+    await useAnalysisStore.getState().start('proj-1', DEFAULT_SETTINGS)
+    useAnalysisStore.getState().onProgress({
+      projectId: 'proj-1',
+      stage: 'analyzing',
+      done: 40,
+      total: 100,
+      current: null,
+      photosPerSecond: 10,
+      etaMs: 6000,
+      counts: { selected: 30, alternative: 8, toReview: 1, rejected: 1 },
+      moves: [{ id: 'p1', thumbUrl: 'thumb://p1', from: 'selected', to: 'alternative' }],
+    })
+    // Subsequent photo batch should not inflate authoritative counts.
+    useAnalysisStore.getState().onPhotos('proj-1', [
+      {
+        id: 'p2',
+        relPath: 'p2.jpg',
+        fileName: 'p2.jpg',
+        kind: 'jpeg',
+        hasRaw: false,
+        hasJpeg: true,
+        sizeBytes: 100,
+        capturedAt: null,
+        width: 100,
+        height: 100,
+        exif: { camera: null, lens: null, iso: null, shutter: null, aperture: null, focalLength: null },
+        thumbUrl: 'thumb://p2',
+        status: 'analyzed',
+        error: null,
+        assessment: null,
+        faces: [],
+        mark: { flag: 'none', rating: 0, label: 'none', stage: 'none', retouchNote: '', voteA: 'none', voteB: 'none' },
+        decision: 'selected',
+        sceneId: null,
+      },
+    ])
+    expect(useAnalysisStore.getState().counts).toEqual({ selected: 30, alternative: 8, toReview: 1, rejected: 1 })
+    expect(useAnalysisStore.getState().moves).toHaveLength(1)
+    expect(useAnalysisStore.getState().moves[0]).toMatchObject({ id: 'p1', from: 'selected', to: 'alternative' })
+  })
 })

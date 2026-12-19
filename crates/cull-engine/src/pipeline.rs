@@ -38,9 +38,10 @@ use crate::view::{reason_key, AnalysisSummary, DecisionCounts};
 use crate::{now_ms, Engine, EngineError, ProjectState, Result, ANALYSIS_EDGE, THUMB_EDGE};
 use cull_analysis::{EmbeddingSpace, PhotoFacts};
 use cull_types::{
-    final_decision, ExifInfo, FaceObservation, FileKind, MlObservations, NormRect, PhotoAsset, Precision, Progress,
-    SourceFile, Stage, SubjectObservation, TechnicalMetrics,
+    final_decision, ExifInfo, FaceObservation, FileKind, FinalDecision, MlObservations, NormRect, PhotoAsset,
+    Precision, Progress, SourceFile, Stage, SubjectObservation, TechnicalMetrics,
 };
+use serde::Serialize;
 use image::RgbImage;
 use parking_lot::Mutex;
 use std::cell::OnceCell;
@@ -55,6 +56,28 @@ use std::time::{Duration, Instant};
 pub const EYE_OPEN_THRESHOLD: f32 = 0.5;
 /// Models identifier of analyses made without the AI models.
 const METRICS_ONLY: &str = "metrics-only";
+
+/// A photo whose 4-tier decision changed during live reclassification,
+/// emitted so the analysis screen can animate the card gliding between piles.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DecisionMove {
+    id: String,
+    thumb_url: String,
+    from: FinalDecision,
+    to: FinalDecision,
+}
+
+fn move_priority(from: FinalDecision, to: FinalDecision) -> u8 {
+    use FinalDecision::*;
+    match (from, to) {
+        (Selected, Alternative) | (Alternative, Selected) => 0,
+        (_, Selected) => 1,
+        (Selected, _) => 2,
+        (_, Alternative) => 3,
+        _ => 4,
+    }
+}
 
 /// Owned copy of the facts the decision step needs.
 pub(crate) struct OwnedFacts {
@@ -360,6 +383,7 @@ impl AnalysisJob<'_> {
         current: Option<String>,
         started: Instant,
         counts: Option<DecisionCounts>,
+        moves: Option<&[DecisionMove]>,
     ) {
         let elapsed = started.elapsed().as_secs_f32().max(0.001);
         let rate = done as f32 / elapsed;
@@ -369,6 +393,11 @@ impl AnalysisJob<'_> {
         v["projectId"] = self.project.id.clone().into();
         if let Some(c) = counts {
             v["counts"] = serde_json::to_value(c).unwrap_or_default();
+        }
+        if let Some(m) = moves {
+            if !m.is_empty() {
+                v["moves"] = serde_json::to_value(m).unwrap_or_default();
+            }
         }
         self.engine.events().emit("analysis-progress", v);
     }
@@ -387,7 +416,7 @@ impl AnalysisJob<'_> {
         let state = engine.state(&pid)?;
 
         // Fresh scan so new files are picked up.
-        self.emit_progress(Stage::Scanning, 0, 0, None, started, None);
+        self.emit_progress(Stage::Scanning, 0, 0, None, started, None, None);
         let opts = cull_decode::ScanOptions { recursive: self.project.recursive, ..Default::default() };
         let assets = cull_decode::scan_folder(&self.project.root_path, &opts)?;
         engine.store.lock().sync_photos(&pid, &assets)?;
@@ -403,7 +432,7 @@ impl AnalysisJob<'_> {
         let wants_maximum = models.is_some() && self.wants_maximum();
         if wants_maximum && engine.maximum_ready() {
             // Some seconds before the first photo: say so.
-            self.emit_progress(Stage::Loading, 0, 0, None, started, None);
+            self.emit_progress(Stage::Loading, 0, 0, None, started, None, None);
         }
         let maximum = if wants_maximum { engine.maximum_models() } else { None };
         let precision = if maximum.is_some() { Precision::Maximum } else { Precision::Standard };
@@ -528,7 +557,18 @@ impl AnalysisJob<'_> {
             let mut batch: Vec<AnalysisRow> = Vec::new();
             let mut pending_views: Vec<String> = Vec::new();
             let mut last_flush = Instant::now();
-            let mut last_decide = Instant::now();
+            let mut last_decide = Instant::now() - Duration::from_secs(2);
+            let mut prev_decisions: HashMap<String, FinalDecision> = {
+                let st = state.lock();
+                st.assets
+                    .iter()
+                    .filter_map(|a| {
+                        let assessment = st.assessments.get(&a.id)?;
+                        let mark = st.marks.get(&a.id).cloned().unwrap_or_default();
+                        Some((a.id.clone(), final_decision(Some(assessment.verdict), &mark)))
+                    })
+                    .collect()
+            };
             let mut failure: Option<EngineError> = None;
             loop {
                 let msg = rx.recv_timeout(Duration::from_millis(200));
@@ -548,15 +588,20 @@ impl AnalysisJob<'_> {
                     batch.push(row);
                 }
                 let flush_due = batch.len() >= 64 || last_flush.elapsed() > Duration::from_millis(400);
-                if (flush_due || disconnected) && !batch.is_empty() {
-                    let from_camera = |id: &str| !with_sidecar.contains(id);
-                    let seeded = match engine.store.lock().save_analyses(pid, &batch, from_camera, now_ms()) {
-                        Ok(seeded) => seeded,
-                        Err(e) => {
-                            log::error!("analysis results not saved: {e}");
-                            self.cancel.store(true, Ordering::Relaxed);
-                            failure = Some(e);
-                            continue;
+                let has_work = !batch.is_empty() || (disconnected && !pending_views.is_empty());
+                if (flush_due || disconnected) && has_work {
+                    let seeded = if batch.is_empty() {
+                        Vec::new()
+                    } else {
+                        let from_camera = |id: &str| !with_sidecar.contains(id);
+                        match engine.store.lock().save_analyses(pid, &batch, from_camera, now_ms()) {
+                            Ok(seeded) => seeded,
+                            Err(e) => {
+                                log::error!("analysis results not saved: {e}");
+                                self.cancel.store(true, Ordering::Relaxed);
+                                failure = Some(e);
+                                continue;
+                            }
                         }
                     };
                     let mut st = state.lock();
@@ -568,19 +613,57 @@ impl AnalysisJob<'_> {
                     for (id, mark) in seeded {
                         st.marks.entry(id).or_insert(mark);
                     }
-                    if last_decide.elapsed() > Duration::from_millis(1000) || disconnected {
+                    let decided_now = last_decide.elapsed() > Duration::from_millis(850) || disconnected;
+                    let mut live_counts = None;
+                    let mut moves: Vec<DecisionMove> = Vec::new();
+                    if decided_now {
                         st.decide(&self.project.settings, self.project.target_count);
                         last_decide = Instant::now();
-                    }
-                    let live_counts = st.counts();
-                    let ids: HashSet<String> = pending_views.drain(..).collect();
-                    for a in st.assets.iter().filter(|a| ids.contains(&a.id)) {
-                        let view = engine.photo_view(&st, a);
-                        engine.events().emit("analysis-photo", serde_json::json!({ "projectId": pid, "photo": view }));
+                        live_counts = Some(st.counts());
+                        // Detect reclassifications among already-decided photos so the UI
+                        // can animate representative cards gliding between piles.
+                        let mut changed: Vec<(u8, DecisionMove)> = Vec::new();
+                        for a in &st.assets {
+                            let Some(assessment) = st.assessments.get(&a.id) else { continue };
+                            let mark = st.marks.get(&a.id).cloned().unwrap_or_default();
+                            let next = final_decision(Some(assessment.verdict), &mark);
+                            if let Some(&prev) = prev_decisions.get(&a.id) {
+                                if prev != next {
+                                    if let Some(thumb) = st.analyses.get(&a.id).and_then(|r| r.thumb_path.as_ref()) {
+                                        changed.push((
+                                            move_priority(prev, next),
+                                            DecisionMove {
+                                                id: a.id.clone(),
+                                                thumb_url: engine.url_for(thumb),
+                                                from: prev,
+                                                to: next,
+                                            },
+                                        ));
+                                    }
+                                }
+                            }
+                            prev_decisions.insert(a.id.clone(), next);
+                        }
+                        changed.sort_by_key(|(prio, _)| *prio);
+                        moves = changed.into_iter().take(3).map(|(_, m)| m).collect();
+
+                        let ids: HashSet<String> = pending_views.drain(..).collect();
+                        for a in st.assets.iter().filter(|a| ids.contains(&a.id)) {
+                            let view = engine.photo_view(&st, a);
+                            engine.events().emit("analysis-photo", serde_json::json!({ "projectId": pid, "photo": view }));
+                        }
                     }
                     drop(st);
                     last_flush = Instant::now();
-                    self.emit_progress(Stage::Analyzing, done, total, None, started, Some(live_counts));
+                    self.emit_progress(
+                        Stage::Analyzing,
+                        done,
+                        total,
+                        None,
+                        started,
+                        live_counts,
+                        (!moves.is_empty()).then_some(moves.as_slice()),
+                    );
                 }
                 if disconnected {
                     break;
@@ -590,7 +673,7 @@ impl AnalysisJob<'_> {
         })?;
 
         let cancelled = self.cancel.load(Ordering::Relaxed);
-        self.emit_progress(Stage::Grouping, total, total, None, started, None);
+        self.emit_progress(Stage::Grouping, total, total, None, started, None, None);
         let mut project = self.project.clone();
         let summary = {
             let mut st = state.lock();
@@ -643,7 +726,7 @@ impl AnalysisJob<'_> {
             project.precision = Some(precision);
         }
         engine.store.lock().upsert_project(&project)?;
-        self.emit_progress(Stage::Done, total, total, None, started, Some(summary.counts));
+        self.emit_progress(Stage::Done, total, total, None, started, Some(summary.counts), None);
         engine.events().emit("analysis-done", serde_json::to_value(&summary)?);
         Ok(summary)
     }

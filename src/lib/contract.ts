@@ -812,8 +812,15 @@ export interface CullApi {
   on<E extends keyof CullEvents>(event: E, handler: (payload: CullEvents[E]) => void): () => void
 }
 
+export interface DecisionMove {
+  id: string
+  thumbUrl: string
+  from: FinalDecision
+  to: FinalDecision
+}
+
 export interface CullEvents {
-  'analysis-progress': Progress & { projectId: string; counts?: DecisionCounts }
+  'analysis-progress': Progress & { projectId: string; counts?: DecisionCounts; moves?: DecisionMove[] }
   /** a photo finished (streamed so the grid fills in live) */
   'analysis-photo': { projectId: string; photo: PhotoView }
   'analysis-done': AnalysisSummary

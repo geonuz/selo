@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AnalysisSummary, CullSettings, DecisionCounts, FinalDecision, PhotoView, Progress, ProjectSummary } from '@/lib/contract'
+import type { AnalysisSummary, CullSettings, DecisionCounts, DecisionMove, FinalDecision, PhotoView, Progress, ProjectSummary } from '@/lib/contract'
 import { api, toCullError } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
@@ -12,13 +12,20 @@ export interface RecentPhoto {
   decision: FinalDecision
 }
 
+export interface QueuedMove extends DecisionMove {
+  seq: number
+}
+
 const RECENT_MAX = 7
+const MOVES_MAX = 8
 
 export interface AnalysisState {
   projectId: string | null
   /** project being analysed (name and size for the analysis screen) */
   project: ProjectSummary | null
   recent: RecentPhoto[]
+  /** recent pile-to-pile reclassifications to animate gliding between categories */
+  moves: QueuedMove[]
   /** decisions of the photos analysed by this run only (a rerun starts from zero) */
   counts: DecisionCounts
   running: boolean
@@ -41,7 +48,7 @@ export interface AnalysisState {
   start: (projectId: string, settings: CullSettings) => Promise<void>
   onPhotos: (projectId: string, photos: PhotoView[]) => void
   cancel: () => Promise<void>
-  onProgress: (progress: Progress & { projectId: string; counts?: DecisionCounts }) => void
+  onProgress: (progress: Progress & { projectId: string; counts?: DecisionCounts; moves?: DecisionMove[] }) => void
   onDone: (summary: AnalysisSummary) => void
   onError: (event: { projectId: string; code: string; message: string }) => void
   dismissError: () => void
@@ -52,11 +59,15 @@ export interface AnalysisState {
 const ZERO: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
 /** Decision of each photo of the current run, so a photo sent twice counts once. */
 let decided = new Map<string, FinalDecision>()
+/** True once the engine sends authoritative post-decide counts in `analysis-progress`. */
+let hasAuthoritativeCounts = false
+let moveSeq = 0
 
 export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   projectId: null,
   project: null,
   recent: [],
+  moves: [],
   counts: ZERO,
   running: false,
   cancelled: false,
@@ -70,14 +81,15 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 
   prepare: (project) => {
     decided = new Map()
-    set({ project, projectId: project.id, recent: [], counts: ZERO, lastSummary: null, error: null, cancelled: false, supportOffered: false, supportOpen: false })
+    hasAuthoritativeCounts = false
+    set({ project, projectId: project.id, recent: [], moves: [], counts: ZERO, lastSummary: null, error: null, cancelled: false, supportOffered: false, supportOpen: false })
   },
 
   onPhotos: (projectId, photos) => {
     const s = get()
     if (!s.running || projectId !== s.projectId) return
     const analysed = photos.filter((p) => p.status === 'analyzed')
-    if (analysed.length) {
+    if (analysed.length && !hasAuthoritativeCounts) {
       const counts = { ...s.counts }
       for (const p of analysed) {
         const before = decided.get(p.id)
@@ -96,9 +108,11 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 
   start: async (projectId, settings) => {
     decided = new Map()
+    hasAuthoritativeCounts = false
     set({
       projectId,
       counts: ZERO,
+      moves: [],
       lastSummary: null,
       running: true,
       cancelled: false,
@@ -131,21 +145,23 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   onProgress: (progress) => {
     const s = get()
     if (!s.running || progress.projectId !== s.projectId) return
-    const { projectId: _ignored, counts, ...rest } = progress
+    const { projectId: _ignored, counts, moves, ...rest } = progress
     void _ignored
+    const patch: Partial<AnalysisState> = { progress: rest }
     if (counts) {
-      set({
-        progress: rest,
-        counts: {
-          selected: counts.selected ?? 0,
-          alternative: counts.alternative ?? 0,
-          toReview: counts.toReview ?? 0,
-          rejected: counts.rejected ?? 0,
-        },
-      })
-    } else {
-      set({ progress: rest })
+      hasAuthoritativeCounts = true
+      patch.counts = {
+        selected: counts.selected ?? 0,
+        alternative: counts.alternative ?? 0,
+        toReview: counts.toReview ?? 0,
+        rejected: counts.rejected ?? 0,
+      }
     }
+    if (moves?.length) {
+      const nextMoves = [...s.moves, ...moves.map((m) => ({ ...m, seq: ++moveSeq }))].slice(-MOVES_MAX)
+      patch.moves = nextMoves
+    }
+    set(patch)
   },
 
   onDone: (summary) => {

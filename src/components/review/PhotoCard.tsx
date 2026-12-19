@@ -1,4 +1,4 @@
-import { Award, BadgeCheck, Check, Flag, Heart, Layers, ScanFace, StickyNote } from 'lucide-react'
+import { Award, BadgeCheck, Check, Clock, Flag, Heart, Layers, ScanFace, StickyNote } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
 import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
 import { LabelSwatch, StarsBadge } from '@/components/ui/Marks'
@@ -10,6 +10,7 @@ import { formatNumber } from '@/lib/format'
 import { useT, type Translate } from '@/lib/i18n'
 import { assessRetouchability } from '@/lib/retouch'
 import { framePosition, isBest } from '@/lib/review/view'
+import { useAnalysisStore } from '@/store/analysis-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 
@@ -58,6 +59,7 @@ export const PhotoCard = memo(function PhotoCard({
   const walking = useReviewStore((s) => focused && group !== undefined && s.walkGroupId === group.id)
   const jointMode = useReviewStore((s) => s.jointMode)
   const project = useReviewStore((s) => s.project)
+  const analyzingThis = useAnalysisStore((s) => s.running && s.projectId === project?.id)
   // Place in the burst, in the grid's order (not its rank: the best is `photoIds[0]`).
   const position = useReviewStore((s) => framePosition(group, shownId, s.filters.sort, s.search.hits, s))
 
@@ -117,7 +119,7 @@ export const PhotoCard = memo(function PhotoCard({
       <div
         className={cn(
           'photo-well relative overflow-hidden rounded-xl transition-[box-shadow,background-color] duration-200 ease-out',
-          pending && !photo.thumbUrl && 'photo-shimmer',
+          pending && !photo.thumbUrl && analyzingThis && 'photo-shimmer',
           focused
             ? 'ring-2 ring-[#b87725] ring-offset-2 ring-offset-background dark:ring-[#f0ca8e]'
             : selected
@@ -126,10 +128,18 @@ export const PhotoCard = memo(function PhotoCard({
         )}
         style={{ height: imageHeight }}
       >
-        {photo.thumbUrl && (
+        {photo.thumbUrl ? (
           <div className={cn('h-full w-full transition-opacity duration-300', rejected && 'opacity-40', pending && 'opacity-70')}>
             <img src={photo.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain p-1.5 animate-fade-in" />
           </div>
+        ) : (
+          pending &&
+          !analyzingThis && (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-white/30">
+              <Clock className="size-5 opacity-70" aria-hidden />
+              <span className="px-2 text-center text-[11px] font-medium">{t('review.card.pending')}</span>
+            </div>
+          )
         )}
         {selected && (
           <span className="absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-[#dfa24e] text-[#16110b] shadow-md shadow-black/30">

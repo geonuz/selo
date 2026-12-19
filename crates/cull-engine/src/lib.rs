@@ -352,14 +352,16 @@ impl ProjectState {
     pub(crate) fn counts(&self) -> DecisionCounts {
         let mut c = DecisionCounts::default();
         for a in &self.assets {
-            // Only count analysed photos so partially-analysed projects don't
-            // inflate `toReview` with pending files.
+            // Only count photos that have both measurements and an AI assessment
+            // so pending / freshly-flushed pre-decide photos don't briefly spike `toReview`.
+            let Some(assessment) = self.assessments.get(&a.id) else {
+                continue;
+            };
             if !self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some()) {
                 continue;
             }
-            let ai = self.assessments.get(&a.id).map(|x| x.verdict);
             let default_mark = UserMark::default();
-            c.add(final_decision(ai, self.marks.get(&a.id).unwrap_or(&default_mark)));
+            c.add(final_decision(Some(assessment.verdict), self.marks.get(&a.id).unwrap_or(&default_mark)));
         }
         c
     }

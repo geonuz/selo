@@ -15,7 +15,7 @@ import { cn } from '@/lib/cn'
 import type { DecisionCounts, FinalDecision, Progress, Reason } from '@/lib/contract'
 import { formatDuration, formatNumber, formatPercent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { type RecentPhoto, useAnalysisStore } from '@/store/analysis-store'
+import { type QueuedMove, type RecentPhoto, useAnalysisStore } from '@/store/analysis-store'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 
@@ -188,27 +188,34 @@ interface Point {
 }
 
 interface Flight {
+  key: string
   photo: RecentPhoto
   from: Point
   to: Point
+  kind: 'new' | 'move'
 }
 
 type Piles = Record<FinalDecision, RecentPhoto[]>
 
 const centre = (r: DOMRect, box: DOMRect): Point => ({ x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top })
 
+const MAX_ACTIVE_FLIGHTS = 5
+
 /**
  * Photos leaving the orb for their pile as the analysis hands its verdicts
- * out. Photos come in faster than they can fly on a quick machine: one
- * takes off every FLIGHT_EVERY_MS, the backlog lands directly.
+ * out, plus representative cards gliding smoothly from one pile to another
+ * whenever live reclassification promotes or shifts a photo.
  */
 function useFlights(done: boolean) {
   const recent = useAnalysisStore((s) => s.recent)
+  const moves = useAnalysisStore((s) => s.moves)
   const reduce = useReducedMotion()
   const [piles, setPiles] = useState<Piles>({ selected: [], alternative: [], toReview: [], rejected: [] })
   const [flights, setFlights] = useState<Flight[]>([])
   const seen = useRef(new Set<string>())
+  const seenMove = useRef(0)
   const queue = useRef<RecentPhoto[]>([])
+  const moveQueue = useRef<QueuedMove[]>([])
   const stage = useRef<HTMLDivElement>(null)
   const source = useRef<HTMLDivElement>(null)
   const targets = useRef<Record<FinalDecision, HTMLDivElement | null>>({ selected: null, alternative: null, toReview: null, rejected: null })
@@ -217,9 +224,16 @@ function useFlights(done: boolean) {
     setPiles((s) => ({ ...s, [p.decision]: [...s[p.decision].filter((x) => x.id !== p.id), p].slice(-PILE_DEPTH) }))
   }, [])
 
+  const removeFrom = useCallback((id: string, decision: FinalDecision) => {
+    setPiles((s) => {
+      if (!s[decision].some((x) => x.id === id)) return s
+      return { ...s, [decision]: s[decision].filter((x) => x.id !== id) }
+    })
+  }, [])
+
   const landed = useCallback(
     (flight: Flight) => {
-      setFlights((f) => f.filter((x) => x !== flight))
+      setFlights((f) => f.filter((x) => x.key !== flight.key))
       land(flight.photo)
     },
     [land],
@@ -234,30 +248,89 @@ function useFlights(done: boolean) {
   }, [recent])
 
   useEffect(() => {
+    for (const m of moves) {
+      if (m.seq <= seenMove.current) continue
+      seenMove.current = m.seq
+      moveQueue.current.push(m)
+    }
+    if (moveQueue.current.length > 4) moveQueue.current = moveQueue.current.slice(-4)
+  }, [moves])
+
+  useEffect(() => {
     if (done) {
       queue.current.splice(0).forEach(land)
+      for (const m of moveQueue.current.splice(0)) {
+        removeFrom(m.id, m.from)
+        land({ id: m.id, thumbUrl: m.thumbUrl, decision: m.to })
+      }
       return
     }
     const timer = window.setInterval(() => {
+      const box = stage.current?.getBoundingClientRect()
+      // Prioritize a pile-to-pile move when queued so reclassifications are immediately clear.
+      const nextMove = moveQueue.current.shift()
+      if (nextMove) {
+        const photo: RecentPhoto = { id: nextMove.id, thumbUrl: nextMove.thumbUrl, decision: nextMove.to }
+        const fromRect = targets.current[nextMove.from]?.getBoundingClientRect()
+        const toRect = targets.current[nextMove.to]?.getBoundingClientRect()
+        removeFrom(nextMove.id, nextMove.from)
+        if (reduce || !box || !fromRect || !toRect) {
+          land(photo)
+        } else {
+          setFlights((f) => {
+            if (f.length >= MAX_ACTIVE_FLIGHTS) {
+              land(photo)
+              return f
+            }
+            return [...f, { key: `move-${nextMove.seq}`, photo, from: centre(fromRect, box), to: centre(toRect, box), kind: 'move' }]
+          })
+        }
+        return
+      }
       const q = queue.current
       while (q.length > FLIGHT_QUEUE) land(q.shift()!)
       const next = q.shift()
       if (!next) return
-      const box = stage.current?.getBoundingClientRect()
       const from = source.current?.getBoundingClientRect()
       const to = targets.current[next.decision]?.getBoundingClientRect()
       if (reduce || !box || !from || !to) return land(next)
-      setFlights((f) => [...f, { photo: next, from: centre(from, box), to: centre(to, box) }])
+      setFlights((f) => {
+        if (f.length >= MAX_ACTIVE_FLIGHTS) {
+          land(next)
+          return f
+        }
+        return [...f, { key: `new-${next.id}`, photo: next, from: centre(from, box), to: centre(to, box), kind: 'new' }]
+      })
     }, FLIGHT_EVERY_MS)
     return () => window.clearInterval(timer)
-  }, [done, land, reduce])
+  }, [done, land, reduce, removeFrom])
 
   return { piles, flights, landed, stage, source, targets }
 }
 
-/** A photo on its way from the orb to its pile: born small and blurred in the orb, it grows and settles. */
+/** A photo flying either from the orb to its pile, or arcing cleanly from one pile to another on reclassification. */
 function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight) => void }) {
-  const { from, to, photo } = flight
+  const { from, to, photo, kind } = flight
+  if (kind === 'move') {
+    const mid = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 54 }
+    return (
+      <motion.div
+        className={cn('absolute left-0 top-0 rounded-[14px] bg-white/5 ring-2 ring-white/40', PHOTO_FRAME)}
+        style={{ width: CARD_W, height: CARD_H, marginLeft: -CARD_W / 2, marginTop: -CARD_H / 2 }}
+        initial={{ x: from.x, y: from.y, scale: 0.96, opacity: 0.95 }}
+        animate={{
+          x: [from.x, mid.x, to.x],
+          y: [from.y, mid.y, to.y],
+          scale: [0.96, 1.06, 1],
+          opacity: [0.95, 1, 1],
+        }}
+        transition={{ duration: 0.65, times: [0, 0.48, 1], ease: ['easeOut', EASE] }}
+        onAnimationComplete={() => onLanded(flight)}
+      >
+        <img src={photo.thumbUrl} alt="" draggable={false} className="size-full object-cover" />
+      </motion.div>
+    )
+  }
   const mid = { x: from.x + (to.x - from.x) * 0.45, y: from.y + (to.y - from.y) * 0.3 }
   return (
     <motion.div
@@ -586,7 +659,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
 
       <div aria-hidden className="pointer-events-none absolute inset-0 z-20">
         {flights.map((f) => (
-          <Flyer key={f.photo.id} flight={f} onLanded={landed} />
+          <Flyer key={f.key} flight={f} onLanded={landed} />
         ))}
       </div>
     </motion.div>
