@@ -1,11 +1,4 @@
-//! macOS: the prebuilt ONNX Runtime static library calls
-//! `__isPlatformVersionAtLeast` (the helper behind Objective-C `@available`)
-//! from its CoreML code. That function lives in clang's runtime
-//! (`libclang_rt.osx.a`), which rustc leaves out of the link
-//! (`-nodefaultlibs`): without it every binary depending on this crate fails
-//! with "Undefined symbols … ___isPlatformVersionAtLeast" (seen with
-//! Xcode 27). Link it explicitly, unbundled, so the final linker only pulls
-//! the members it needs.
+//! ONNX Runtime's CoreML code needs `__isPlatformVersionAtLeast`, which rustc leaves out of the link.
 
 use std::path::PathBuf;
 use std::process::Command;

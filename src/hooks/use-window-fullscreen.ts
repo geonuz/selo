@@ -1,12 +1,11 @@
 import { useEffect } from 'react'
 import { currentTransport } from '@/lib/api'
 import { useWorkspaceStore } from '@/store/workspace-store'
+import { ignoreFailure } from '@/lib/ignore-failure'
 
-/** The window (desktop app) or the page (browser, the mock and the bridge) in full screen. */
 interface FullscreenTarget {
   isFullscreen: () => Promise<boolean>
   setFullscreen: (on: boolean) => Promise<void>
-  /** called when the window may have entered or left full screen */
   onChange: (run: () => void) => Promise<() => void>
 }
 
@@ -17,7 +16,6 @@ async function fullscreenTarget(): Promise<FullscreenTarget> {
     return {
       isFullscreen: () => win.isFullscreen(),
       setFullscreen: (on) => win.setFullscreen(on),
-      // macOS's green button and its menu resize the window.
       onChange: (run) => win.onResized(() => run()),
     }
   }
@@ -34,28 +32,19 @@ async function fullscreenTarget(): Promise<FullscreenTarget> {
   }
 }
 
-/**
- * Puts the window in full screen while the workspace's full-screen mode is on
- * (F), and turns the mode off when the window leaves full screen by itself
- * (macOS's green button, Esc in a browser). A window that was already in full
- * screen before F stays so afterwards.
- */
 export function useWindowFullscreen(): void {
   const on = useWorkspaceStore((s) => s.fullscreen)
 
   useEffect(() => {
     if (!on) return
     let cancelled = false
-    // Set once this mode put the window in full screen: only then does leaving it undo that.
     let entered = false
-    let unlisten = () => {}
+    let unlisten: (() => void) | null = null
     const ready = (async () => {
       try {
         const target = await fullscreenTarget()
         const wasFullscreen = await target.isFullscreen()
         if (cancelled) return target
-        // Only trust "not in full screen" once the window was seen in it: it
-        // resizes while it gets there.
         let seen = wasFullscreen
         unlisten = await target.onChange(() => {
           void target.isFullscreen().then((now) => {
@@ -69,15 +58,14 @@ export function useWindowFullscreen(): void {
         }
         return target
       } catch {
-        // No full screen here (a browser refusing it): the photo alone in the window.
         return null
       }
     })()
     return () => {
       cancelled = true
       void ready.then((target) => {
-        unlisten()
-        if (target && entered) void target.setFullscreen(false).catch(() => {})
+        unlisten?.()
+        if (target && entered) void target.setFullscreen(false).catch(ignoreFailure)
       })
     }
   }, [on])

@@ -1,10 +1,5 @@
-//! Integration tests of cull-ml.
-//!
-//! Tests that need the downloaded models (`node scripts/fetch-models.mjs`)
-//! skip with a message when they are absent; tests on real photos also need
-//! `samples/faces/` (gitignored, see README) and skip
-//! otherwise. Override the folders with `PELLI_CULL_MODELS` and
-//! `PELLI_CULL_SAMPLES`.
+//! Skipped without the models (`pnpm models`) and the photos in `samples/`; `PELLI_CULL_MODELS` and
+//! `PELLI_CULL_SAMPLES` override the folders, `PELLI_CULL_REQUIRE_MAXIMUM=1` forbids skipping the pack.
 
 use cull_ml::{Acceleration, MlError, ModelSet, RuntimeOptions};
 use image::{Rgb, RgbImage};
@@ -133,7 +128,7 @@ fn loads_and_reports_capabilities() {
     let Some(m) = models() else { return };
     let caps = m.capabilities();
     assert!(caps.faces);
-    assert_eq!(m.accelerator(), "CPU"); // CpuOnly
+    assert_eq!(m.accelerator(), "CPU");
     assert!(m.models_id().starts_with("yunet-2023mar"), "{}", m.models_id());
     eprintln!("models_id = {} caps = {caps:?}", m.models_id());
 }
@@ -217,10 +212,6 @@ fn text_embeddings() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Real photos (samples/faces, see README for the list and sources)
-// ---------------------------------------------------------------------------
-
 #[test]
 fn real_portraits_faces_and_open_eyes() {
     let Some(m) = models() else { return };
@@ -247,8 +238,6 @@ fn real_portraits_mesh_reading_and_detail_image() {
     assert!(f.mesh_presence.is_some_and(|p| p > 0.9), "{f:?}");
     let pose = f.pose.expect("pose");
     assert!(pose.yaw.abs() < 45.0 && pose.pitch.abs() < 45.0 && pose.mouth_open < 1.0, "{pose:?}");
-    // The same portrait in a small preview: the face is small, the engine
-    // is asked for a larger decode once, and the mesh reads it there.
     let (w, h) = img.dimensions();
     let small = image::imageops::resize(&img, w / 6, h / 6, image::imageops::FilterType::Triangle);
     let calls = std::cell::Cell::new(0);
@@ -263,7 +252,6 @@ fn real_portraits_mesh_reading_and_detail_image() {
         assert_eq!(calls.get(), 1);
         assert!(face.mesh_presence.is_some_and(|p| p > 0.9) && face.right_eye_open.is_some(), "{face:?}");
     }
-    // Sessions created in advance serve concurrent calls the same way.
     m.prepare(4);
     let again = m.analyze(&img).unwrap();
     assert_eq!(again.faces.len(), m.analyze(&img).unwrap().faces.len());
@@ -298,7 +286,6 @@ fn similar_frames_vs_unrelated() {
         return;
     }
     let (Some(a), Some(other)) = (sample("couple_04.jpg"), sample("landscape_01.jpg")) else { return };
-    // Simulated next burst frame: 2 % reframing + brighter exposure.
     let (w, h) = a.dimensions();
     let crop = image::imageops::crop_imm(&a, w / 50, h / 50, w - w / 25, h - h / 25).to_image();
     let mut b = image::imageops::resize(&crop, w, h, image::imageops::FilterType::CatmullRom);
@@ -336,12 +323,6 @@ fn text_search_ranks_matching_photo_first() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Maximum pack (`models/maximum/`, or `PELLI_CULL_MAXIMUM`): skipped when
-// absent, unless `PELLI_CULL_REQUIRE_MAXIMUM=1` (CI). The photos come from
-// `samples/photos` (scripts/fetch-calibration-photos.sh).
-// ---------------------------------------------------------------------------
-
 fn maximum_dir() -> PathBuf {
     std::env::var_os("PELLI_CULL_MAXIMUM").map(PathBuf::from).unwrap_or_else(|| models_dir().join("maximum"))
 }
@@ -350,7 +331,6 @@ fn maximum_required() -> bool {
     std::env::var("PELLI_CULL_REQUIRE_MAXIMUM").is_ok_and(|v| v == "1")
 }
 
-/// The pack this processor downloads, loaded once on the CPU.
 fn maximum_pack() -> Option<&'static cull_ml::MaximumModels> {
     static PACK: OnceLock<Option<cull_ml::MaximumModels>> = OnceLock::new();
     PACK.get_or_init(|| {
@@ -368,14 +348,11 @@ fn maximum_pack() -> Option<&'static cull_ml::MaximumModels> {
     .as_ref()
 }
 
-/// The pack, with the Standard models it runs with.
 fn maximum() -> Option<&'static cull_ml::MaximumModels> {
     models()?;
     maximum_pack()
 }
 
-/// What the app runs before using the pack (`prepare_model_pack`), with
-/// the references of this processor's architecture.
 #[test]
 fn maximum_pack_passes_its_check() {
     let Some(max) = maximum_pack() else { return };
@@ -385,9 +362,6 @@ fn maximum_pack_passes_its_check() {
     assert_eq!(steps.lock().unwrap().last(), Some(&1.0));
 }
 
-/// The check still catches a model that computes garbage here: the int8
-/// DINOv2 of 1.1.0, on x64 (`dinov2-base-int8.onnx` in the pack folder, or
-/// `PELLI_CULL_DINO_INT8`).
 #[test]
 #[cfg(target_arch = "x86_64")]
 fn maximum_check_rejects_the_int8_dinov2_on_x64() {
@@ -432,7 +406,6 @@ fn maximum_pack_checks_and_analyses() {
 #[test]
 fn maximum_finds_people_and_group_faces() {
     let (Some(m), Some(max)) = (models(), maximum()) else { return };
-    // A person seen from the back, no face: the subject region.
     if let Some(img) = photo("wedding-gowns-white.jpg") {
         let obs = m.analyze_maximum(max, &img, &|_| None).unwrap();
         eprintln!(
@@ -441,7 +414,6 @@ fn maximum_finds_people_and_group_faces() {
             obs.subject.as_ref().map(|s| (s.kind, s.area_ratio))
         );
     }
-    // A group: RetinaFace adds faces YuNet missed, never fewer.
     if let Some(img) = photo("wedding-party-group.jpg") {
         let std = m.analyze(&img).unwrap();
         let obs = m.analyze_maximum(max, &img, &|_| None).unwrap();

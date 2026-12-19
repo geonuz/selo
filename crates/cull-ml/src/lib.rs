@@ -1,23 +1,3 @@
-//! Neural networks of Pelli Instant, run locally with ONNX Runtime.
-//!
-//! Models (all with licenses allowing commercial use, see
-//! `models/manifest.json` and this crate's README):
-//! - faces: YuNet 2023mar (OpenCV Zoo, MIT) — boxes + 5 landmarks;
-//! - face mesh: MediaPipe Face Mesh V2 (Google, Apache-2.0) landmarks on each
-//!   face crop → eye aspect ratio → open probability, head pose, mouth
-//!   opening, and whether it is a face at all (see `eyes`);
-//! - CLIP ViT-B/32 image tower (OpenAI, MIT; int8 on CPU, fp16 on GPU/NPU) —
-//!   embeddings used for similar-shot grouping and text search;
-//! - CLIP ViT-B/32 text tower (fp16) for natural-language search;
-//! - aesthetic head: LAION linear predictor on CLIP ViT-B/32 (MIT), compiled
-//!   into the crate.
-//!
-//! Every model is optional at runtime except faces: a missing file degrades
-//! the analysis (no aesthetic score…), it never fails the whole shoot.
-//!
-//! CONTRACT — these signatures are used by `cull-engine` and must stay
-//! stable.
-
 mod clip;
 mod expression;
 mod eyes;
@@ -43,32 +23,14 @@ use runtime::{build_first, compiled_accelerators, default_pool_size, ModelOpts, 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Inter-ocular distance of the smallest frontal face the face mesh reads
-/// (eye states, pose), in pixels of the most detailed image given to
-/// [`ModelSet::analyze_with_detail`]: the mesh runs on face boxes at least
-/// 2.4x this size (profiles included); smaller faces get `None`.
 pub const EYE_STATE_MIN_IOD_PX: f32 = eyes::MIN_IOD_PX;
 
-/// A face is "small" below this inter-ocular distance, in pixels of the
-/// analysed image scaled to a 1440 px long edge: its eyes and focus are read
-/// on the full-resolution detail image when the caller can provide one.
 pub const DETAIL_IOD_PX: f32 = 40.0;
-/// Detector confidence from which a small face asks for the detail image:
-/// the confidence a face needs to be a subject (each detail decode costs a
-/// second decode of the photo).
 const DETAIL_MIN_CONFIDENCE: f32 = 0.8;
-/// Smallest inter-ocular distance (px at 1440) worth a detail decode:
-/// below, a face is a figure in the background (< 0.07% of the frame).
 const DETAIL_MIN_IOD_PX: f32 = 12.0;
-/// The detail image is at most this much larger than the analysed one (a
-/// half-size decode of a 24-45 MP JPEG: 4x less memory than full size).
 const DETAIL_MAX_GAIN: f32 = 2.5;
-/// A group photo (this many confident faces with an inter-ocular distance
-/// under `DETAIL_GROUP_IOD_PX` at 1440 px) asks for the detail image too.
 const DETAIL_GROUP_FACES: usize = 3;
 const DETAIL_GROUP_IOD_PX: f32 = 64.0;
-/// Inter-ocular distance the detail image is asked to give the smallest of
-/// the faces that asked for it (the mesh reads eyes reliably from ~40 px).
 pub const DETAIL_TARGET_IOD_PX: f32 = 64.0;
 
 #[derive(Debug, thiserror::Error)]
@@ -79,14 +41,11 @@ pub enum MlError {
     Checksum(String),
     #[error("onnx runtime error: {0}")]
     Runtime(String),
-    /// A model of the Maximum pack that does not load or computes wrong
-    /// results (its sanity check): `model` is its manifest id.
     #[error("{model}: {message}")]
     Pack { model: String, message: String },
 }
 
 impl MlError {
-    /// A runtime error of the pack's model `model`.
     pub(crate) fn in_pack(self, model: &str) -> MlError {
         match self {
             MlError::Runtime(message) => MlError::Pack { model: model.to_string(), message },
@@ -97,39 +56,21 @@ impl MlError {
 
 pub type Result<T> = std::result::Result<T, MlError>;
 
-/// Hardware acceleration preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Acceleration {
-    /// The fastest measured: DirectML on Windows, CUDA when available on
-    /// Linux, the CPU otherwise. On Apple Silicon that is the CPU: CLIP int8
-    /// on the CPU runs 3-4x faster than CoreML fp16 (M4: 60-80 photos/s
-    /// against ~20, CoreML's dynamic-batch graph only partly reaches the
-    /// Neural Engine and its 2 sessions serialise the workers).
     #[default]
     Auto,
     CpuOnly,
-    /// The accelerator whenever one is compiled in, CoreML included
-    /// (benchmarks).
     Accelerator,
 }
 
 #[derive(Debug, Clone)]
 pub struct RuntimeOptions {
     pub acceleration: Acceleration,
-    /// Intra-op threads per session (the engine parallelises across photos;
-    /// 1–2 is usually best).
     pub intra_threads: usize,
-    /// Load the CLIP text tower too (natural-language search).
     pub text_search: bool,
-    /// Directory of the checksum cache. `None` = the models directory; set
-    /// it when the models live in a read-only or signed location (app
-    /// bundle) so nothing is ever written next to them.
     pub checksum_cache_dir: Option<std::path::PathBuf>,
-    /// Where accelerators keep the models they compiled (CoreML), so the
-    /// next launch reuses them. `None` = recompiled at every launch.
     pub accelerator_cache_dir: Option<std::path::PathBuf>,
-    /// Physical memory of the computer, when known: the Maximum pack keeps
-    /// fewer sessions of its heavy models below 12 GB.
     pub memory_bytes: Option<u64>,
 }
 
@@ -146,7 +87,6 @@ impl Default for RuntimeOptions {
     }
 }
 
-/// Which optional capabilities are loaded.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub faces: bool,
@@ -156,20 +96,13 @@ pub struct Capabilities {
     pub text_search: bool,
 }
 
-/// All loaded models. `Send + Sync`: the engine calls `analyze` from several
-/// rayon threads at once (each call checks a session of each model out of a
-/// small pool, grown up to the number of CPU cores: in advance with
-/// [`ModelSet::prepare`], or on demand).
 pub struct ModelSet {
     faces: faces::FaceDetector,
     eyes: Option<eyes::EyeModel>,
     expression: Option<expression::ExpressionModel>,
     vision: Option<clip::ClipVision>,
-    /// Verified CLIP text model path + thread count; session is created lazily on first search.
     text_spec: Option<(PathBuf, usize)>,
     text: Mutex<Option<Arc<clip::ClipText>>>,
-    /// Tags of the face models (both precisions) and of the Standard
-    /// embedding models.
     face_tags: Vec<String>,
     standard_tags: Vec<String>,
 }
@@ -179,8 +112,6 @@ const _: () = {
     assert_send_sync::<ModelSet>();
 };
 
-/// Upper bound of concurrent GPU/NPU sessions (the device serialises work
-/// anyway; two let CPU preprocessing overlap).
 const ACCEL_POOL_SIZE: usize = 2;
 
 fn guard<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -191,13 +122,6 @@ fn guard<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 impl ModelSet {
-    /// Load the models found in `models_dir` (file names from
-    /// `models/manifest.json`), verifying SHA-256 checksums.
-    ///
-    /// The manifest is compiled into the crate (it need not be shipped).
-    /// Missing optional models disable the matching capability; a missing
-    /// YuNet file is `MissingModel`; a present but corrupt file is
-    /// `Checksum`.
     pub fn load(models_dir: &Path, opts: &RuntimeOptions) -> Result<ModelSet> {
         guard("ModelSet::load", || Self::load_inner(models_dir, opts))
     }
@@ -215,7 +139,6 @@ impl ModelSet {
             }
         }
 
-        // Faces (required). Small: kept in memory, patched for dynamic H/W.
         let yunet = manifest::load_verified(dir, "yunet")?.ok_or_else(|| {
             MlError::MissingModel(manifest::entry("yunet").map(|e| e.file.clone()).unwrap_or_default())
         })?;
@@ -226,7 +149,6 @@ impl ModelSet {
         tags.push(yunet.entry.tag.clone());
         drop(yunet);
 
-        // Eye state (optional).
         let eyes = match manifest::load_verified(dir, "face-mesh")? {
             Some(m) => {
                 let bytes: Arc<[u8]> = m.bytes.into();
@@ -241,8 +163,6 @@ impl ModelSet {
             }
         };
 
-        // Expression (optional, needs the mesh): blink / squint / smile.
-        // Always on the CPU (CoreML splits it into 9 partitions, slower).
         let expression = match (&eyes, manifest::load_verified(dir, "face-blendshapes")?) {
             (Some(_), Some(m)) => {
                 let bytes: Arc<[u8]> = m.bytes.into();
@@ -258,9 +178,6 @@ impl ModelSet {
             (None, _) => None,
         };
 
-        // CLIP image tower (optional): fp16 on an accelerator when one is
-        // compiled in, works and is faster (not CoreML: see `Acceleration`),
-        // otherwise int8 on the CPU.
         let accels: Vec<Provider> = match opts.acceleration {
             Acceleration::CpuOnly => Vec::new(),
             Acceleration::Accelerator => compiled_accelerators(),
@@ -313,7 +230,6 @@ impl ModelSet {
             standard_tags.push("laion-linear-b32".to_string());
         }
 
-        // CLIP text tower (optional, verified eagerly, loaded lazily on first search).
         let mut text_spec = None;
         if opts.text_search {
             if let Some((_, path)) = manifest::verify_file(dir, "clip-text")? {
@@ -346,17 +262,10 @@ impl ModelSet {
         }
     }
 
-    /// Create the sessions `workers` concurrent [`ModelSet::analyze`] calls
-    /// need (one per worker and model, within each pool's maximum), in
-    /// parallel, so the first photos of an analysis do not wait for them.
-    /// Sessions are kept for the life of the `ModelSet`: a second call is
-    /// free. Thread-safe; failures only leave the pools to grow on demand.
     pub fn prepare(&self, workers: usize) {
         self.prepare_for(workers, Precision::Standard)
     }
 
-    /// [`ModelSet::prepare`] for analyses in `precision`: in Maximum the
-    /// CLIP ViT-B/32 sessions are not needed (~140 MB each).
     pub fn prepare_for(&self, workers: usize, precision: Precision) {
         let workers = workers.max(1);
         std::thread::scope(|s| {
@@ -373,36 +282,14 @@ impl ModelSet {
         });
     }
 
-    /// Execution provider running the heavy model (CLIP image tower):
-    /// `"CoreML"`, `"DirectML"`, `"CUDA"` or `"CPU"`. The small models
-    /// (faces, eye mesh) always run on the CPU.
     pub fn accelerator(&self) -> String {
         self.vision.as_ref().map(|v| v.pool.provider()).unwrap_or(Provider::Cpu).name().to_string()
     }
 
-    /// Faces (with the face mesh reading: eye-open probabilities, presence,
-    /// pose; `sharpness`, skin and body hash left `None`), embedding and
-    /// aesthetic score of one upright photo (any size; resized internally).
-    /// Target: < 60 ms per photo on one laptop core with int8 CLIP.
-    ///
-    /// Faces are sorted by decreasing size (main subject first). The mesh
-    /// runs on `img` for the 24 largest faces large enough (see
-    /// [`EYE_STATE_MIN_IOD_PX`]); others get `None`.
     pub fn analyze(&self, img: &RgbImage) -> Result<MlObservations> {
         guard("analyze", || self.analyze_inner(img, &|_| None, None))
     }
 
-    /// [`ModelSet::analyze`], reading small faces on a more detailed image:
-    /// when the photo has a face confident enough to be a subject (≥ 0.8)
-    /// whose inter-ocular distance is between 12 and [`DETAIL_IOD_PX`] px at
-    /// 1440 px, or a group of 3 such faces under 64 px, `detail(long_edge)`
-    /// is called (at most once) for the same photo, upright, with a long
-    /// edge of at least `long_edge` px when the source allows it (enough for
-    /// the smallest of those faces to have [`DETAIL_TARGET_IOD_PX`] between
-    /// the eyes, at most 2.5x the analysed image; the RAW's full-size JPEG,
-    /// the camera JPEG itself), and the face mesh reads every face on it. A
-    /// `detail` image of a different aspect ratio, or not larger than `img`,
-    /// is ignored.
     pub fn analyze_with_detail<'d>(
         &self,
         img: &RgbImage,
@@ -411,11 +298,6 @@ impl ModelSet {
         guard("analyze", || self.analyze_inner(img, detail, None))
     }
 
-    /// [`ModelSet::analyze_with_detail`] in Maximum precision: RetinaFace
-    /// adds the faces YuNet missed on group photos, DINOv2 gives the
-    /// grouping `embedding`, CLIP ViT-L/14 the `search_embedding` and the
-    /// LAION V2 aesthetic score, and RF-DETR the `subject` region of photos
-    /// without a usable face (see [`MaximumModels`]).
     pub fn analyze_maximum<'d>(
         &self,
         max: &MaximumModels,
@@ -437,9 +319,8 @@ impl ModelSet {
         };
         let mut obs = MlObservations { models, ..Default::default() };
         let Some(full) = RgbView::new(img.width(), img.height(), img.as_raw()) else {
-            return Ok(obs); // empty image: nothing to see
+            return Ok(obs);
         };
-        // Working copy, long side ≤ 1280: fine face pass, CLIP, big face crops.
         let (ww, wh) = fit_long_side(full.w, full.h, faces::FINE_LONG);
         let work_buf;
         let work = if (ww, wh) == (full.w, full.h) {
@@ -531,8 +412,6 @@ impl ModelSet {
         Ok(obs)
     }
 
-    /// Blendshapes of every face the mesh read: `expression`, and the eye
-    /// state from them (an eye the mesh found hidden stays `None`).
     fn read_expressions(
         &self,
         x: &expression::ExpressionModel,
@@ -556,10 +435,6 @@ impl ModelSet {
         Ok(())
     }
 
-    /// L2-normalised text embedding (CLIP text tower) for natural-language
-    /// search ("mariée avec bouquet", "first dance"). Queries in French and
-    /// other languages work poorly with English CLIP: the caller may
-    /// translate; this function embeds the text as given.
     pub fn embed_text(&self, text: &str) -> Result<Vec<f32>> {
         let Some((path, threads)) = &self.text_spec else {
             return Err(MlError::MissingModel(
@@ -585,33 +460,23 @@ impl ModelSet {
         guard("embed_text", || clip_text.embed(text))
     }
 
-    /// Identifier of the loaded model versions (and of the algorithms reading
-    /// them), stored with each analysis (Standard precision).
     pub fn models_id(&self) -> String {
         self.face_tags.iter().chain(&self.standard_tags).cloned().collect::<Vec<_>>().join("+")
     }
 
-    /// Identifier of an analysis in Maximum precision: the face models and
-    /// the pack's (switching precision re-measures the photos).
     pub fn models_id_maximum(&self, max: &MaximumModels) -> String {
         self.face_tags.iter().chain(max.tags()).cloned().collect::<Vec<_>>().join("+")
     }
 }
 
-/// `true` for a `models_id` of an analysis in Maximum precision.
 pub fn is_maximum_models_id(models_id: &str) -> bool {
     models_id.split('+').any(|t| t.starts_with("clip-l14"))
 }
 
-/// A face that can be the subject of the photo (as `cull-analysis` decides
-/// the main face): confident, a face for the mesh, big enough.
 fn usable_face(f: &FaceObservation) -> bool {
     f.confidence >= 0.8 && f.mesh_presence.is_none_or(|p| p >= eyes::MIN_PRESENCE) && f.area_ratio >= 0.0015
 }
 
-/// Long edge of the detail image the faces of this photo need, `None` when
-/// they need none (see [`ModelSet::analyze_with_detail`]). `long` is the
-/// long side of the image the faces were detected on.
 fn detail_long_edge(faces: &[faces::Face], long: u32) -> Option<u32> {
     let to_1440 = 1440.0 / long.max(1) as f32;
     let confident = || faces.iter().take(eyes::MAX_FACES).filter(|f| f.score >= DETAIL_MIN_CONFIDENCE);
@@ -630,8 +495,6 @@ fn detail_long_edge(faces: &[faces::Face], long: u32) -> Option<u32> {
     Some((long as f32 * gain).round() as u32)
 }
 
-/// `detail` as a view with its scale relative to `full`, when it is the same
-/// picture (aspect ratio within 1%) and larger.
 fn detail_view<'d>(detail: &'d RgbImage, full: RgbView<'_>) -> Option<(RgbView<'d>, f32)> {
     let v = RgbView::new(detail.width(), detail.height(), detail.as_raw())?;
     let scale = v.w as f32 / full.w as f32;
@@ -656,7 +519,6 @@ mod tests {
 
     #[test]
     fn detail_is_asked_for_small_confident_faces_and_groups() {
-        // 1620 px preview: IOD 32 px → 28.4 at 1440: small, needs 2x.
         assert_eq!(detail_long_edge(&[face(0.9, 32.0)], 1620), Some(3240));
         assert_eq!(detail_long_edge(&[face(0.9, 80.0)], 1620), None, "a portrait reads fine");
         assert_eq!(detail_long_edge(&[face(0.75, 30.0)], 1620), None, "not a subject: no decode");

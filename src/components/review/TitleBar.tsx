@@ -19,12 +19,10 @@ import { useWorkspaceStore } from '@/store/workspace-store'
 import { SearchField } from './SearchField'
 import { SensitivityPopover } from './SensitivityPopover'
 
-/** "All" first: the whole shoot, then its four piles. */
 const TABS: ('all' | 'selected' | 'alternative' | 'toReview' | 'rejected')[] = ['all', 'selected', 'alternative', 'toReview', 'rejected']
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
-/** The room between `start` and the centred tabs, so nothing on the left runs under them. */
 function useRoomBeforeTabs(start: RefObject<HTMLElement | null>, tabs: RefObject<HTMLElement | null>): number {
   const [room, setRoom] = useState(260)
   useLayoutEffect(() => {
@@ -45,11 +43,6 @@ function useRoomBeforeTabs(start: RefObject<HTMLElement | null>, tabs: RefObject
   return room
 }
 
-/**
- * The project name, and the AI search next to it. Opened (⌘F or the icon),
- * the field takes the place of the name, never wider than the room left of
- * the tabs; it stays open while a search is shown.
- */
 function TitleAndSearch({ tabs }: { tabs: RefObject<HTMLDivElement | null> }) {
   const t = useT()
   const project = useReviewStore((s) => s.project)
@@ -121,7 +114,6 @@ function TitleAndSearch({ tabs }: { tabs: RefObject<HTMLDivElement | null> }) {
   )
 }
 
-/** The workspace bar, in the window title area: back, decision tabs, tools, export. */
 export function TitleBar() {
   const t = useT()
   const project = useReviewStore((s) => s.project)
@@ -135,7 +127,6 @@ export function TitleBar() {
   const closeOverlay = useWorkspaceStore((s) => s.closeOverlay)
   const inOverlay = mode !== 'grid'
   const current: FilterTab = TABS.includes(tab as (typeof TABS)[number]) ? tab : 'all'
-  // A narrow window keeps the tabs clear of the tools: no dots, no count on "all".
   const roomy = useMediaQuery('(min-width: 1280px)')
   const tabsRef = useRef<HTMLDivElement>(null)
   const [confirmFresh, setConfirmFresh] = useState(false)
@@ -199,7 +190,6 @@ export function TitleBar() {
             </Button>
           </DropdownTrigger>
           <DropdownMenu aria-label={t('review.moreActions')} variant="flat">
-            {/* Analysed in Standard while Maximum is chosen and installed: the rerun is the finer pass. */}
             <DropdownItem
               key="rerun"
               startContent={refine ? <Microscope className="size-4" /> : <RefreshCw className="size-4" />}

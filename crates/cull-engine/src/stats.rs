@@ -1,15 +1,3 @@
-//! Statistics across every shoot of the library, for the Statistics view.
-//!
-//! Computed on this computer, never sent anywhere. The AI's verdicts are not
-//! stored: they are decided again from the stored measures when a project
-//! is loaded, and the home screen loads every project for its cards. The
-//! statistics read those decisions in memory, in one pass over the photos,
-//! and add the measured speed, summed in SQL from the analysis runs the
-//! library keeps ([`crate::store::Store::run_totals`]).
-//!
-//! The totals (photos, shoots, since when) are for everyone; the details are
-//! part of Pelli Instant Plus.
-
 use crate::store::ProjectRow;
 use crate::view::{reason_key, DecisionCounts};
 use crate::{camera_name, Engine, ProjectState, Result};
@@ -17,66 +5,44 @@ use cull_types::{final_decision, FinalDecision, Flag, Precision, Reason, Verdict
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
-/// Cameras listed, the most used first.
 const TOP_CAMERAS: usize = 5;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StatsOverview {
-    /// Photos analysed, in every shoot.
     pub photos: u32,
-    /// Shoots with at least one photo analysed.
     pub shoots: u32,
-    /// Date of the first of them ([`ShootStats::shot_at`]).
     pub since: Option<i64>,
-    /// The details, with Plus only.
     pub detail: Option<StatsDetail>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StatsDetail {
-    /// Final decisions of the photos analysed.
     pub counts: DecisionCounts,
-    /// Rejected photos by the main reason the AI gave (its most severe).
-    /// `byYou`: rejected by the photographer, not by the AI; `other`:
-    /// rejected by the AI without a reason (its score alone).
     pub rejections: BTreeMap<String, u32>,
     pub changes: AiChanges,
     pub groups: GroupStats,
-    /// Photos per month of capture ("2026-07"), oldest first. Photos without
-    /// a capture date are left out.
     pub months: Vec<MonthStats>,
-    /// The most used cameras.
     pub cameras: Vec<CameraStats>,
-    /// Measured speed, per precision used.
     pub speed: Vec<SpeedStats>,
-    /// Every shoot with a photo analysed, the latest first.
     pub shoots: Vec<ShootStats>,
 }
 
-/// What the photographer did with the AI's verdicts.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiChanges {
-    /// Photos the AI kept or rejected.
     pub calls: u32,
-    /// Rejected by the AI, kept by the photographer.
     pub rescued: u32,
-    /// Kept by the AI, rejected by the photographer.
     pub dropped: u32,
-    /// Photos the AI left to review.
     pub to_review: u32,
-    /// Of those, the ones the photographer kept or rejected.
     pub decided: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupStats {
-    /// Groups of similar shots: bursts, near-identical frames, copies.
     pub count: u32,
-    /// Photos in them.
     pub photos: u32,
 }
 
@@ -101,7 +67,6 @@ pub struct CameraStats {
 pub struct SpeedStats {
     pub precision: Precision,
     pub photos: u64,
-    /// Time the analyses took, from the scan of the folder to the decisions.
     pub duration_ms: u64,
 }
 
@@ -110,28 +75,20 @@ pub struct SpeedStats {
 pub struct ShootStats {
     pub id: String,
     pub name: String,
-    /// Capture time of its first photo (EXIF, read as UTC), else when the
-    /// project was created.
     pub shot_at: i64,
-    /// Photos analysed.
     pub photos: u32,
     pub counts: DecisionCounts,
     pub precision: Option<Precision>,
 }
 
-/// The sums, one project after the other (no allocation per photo: names
-/// and keys are made once per project or at the end).
 #[derive(Default)]
 struct Totals {
     counts: DecisionCounts,
-    /// Rejected by the AI, by main reason (`None`: without a reason).
     rejected_by_ai: BTreeMap<Option<Reason>, u32>,
     rejected_by_you: u32,
     changes: AiChanges,
     groups: GroupStats,
-    /// (Year, month) → (photos, selected).
     months: BTreeMap<(i64, i64), (u32, u32)>,
-    /// Camera → (photos, selected).
     cameras: HashMap<String, (u32, u32)>,
     shoots: Vec<ShootStats>,
 }
@@ -146,10 +103,8 @@ impl Totals {
             counts: DecisionCounts::default(),
             precision: project.precision,
         };
-        // (Make, model) → (photos, selected).
         let mut cameras: HashMap<(&str, &str), (u32, u32)> = HashMap::new();
         for asset in &st.assets {
-            // Photos analysed: measured (not pending, not failed).
             let Some(row) = st.analyses.get(&asset.id).filter(|r| r.metrics.is_some()) else { continue };
             let mark = st.marks.get(&asset.id).cloned().unwrap_or_default();
             let assessment = st.assessments.get(&asset.id);
@@ -222,7 +177,6 @@ impl Totals {
         self.shoots.push(shoot);
     }
 
-    /// `runs`: [`crate::store::Store::run_totals`].
     fn overview(mut self, runs: Vec<(Precision, u64, u64)>) -> StatsOverview {
         let photos = self.shoots.iter().map(|s| s.photos).sum();
         let shoots = self.shoots.len() as u32;
@@ -265,9 +219,8 @@ fn non_empty(s: &str) -> Option<&str> {
     Some(s).filter(|s| !s.is_empty())
 }
 
-/// (Year, month) of a capture time (EXIF, read as UTC).
 fn year_month(ms: i64) -> (i64, i64) {
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    // Howard Hinnant's algorithm.
     let z = ms.div_euclid(86_400_000) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -279,8 +232,6 @@ fn year_month(ms: i64) -> (i64, i64) {
 }
 
 impl Engine {
-    /// Statistics across every shoot ([`StatsOverview`]): the totals for
-    /// everyone, the details with Plus.
     pub fn stats_overview(&self) -> Result<StatsOverview> {
         let projects = self.store.lock().projects()?;
         let mut totals = Totals::default();
@@ -306,10 +257,8 @@ mod tests {
     use std::sync::Arc;
 
     const DAY: i64 = 86_400_000;
-    /// 2026-07-25 10:00 UTC.
     const JULY: i64 = 1_784_973_600_000;
 
-    /// A photo of a test shoot.
     #[derive(Clone)]
     struct P {
         verdict: Option<Verdict>,
@@ -376,8 +325,6 @@ mod tests {
         }
     }
 
-    /// A shoot as the engine holds it once decided, plus one photo waiting
-    /// for its analysis.
     fn state(photos: &[P]) -> ProjectState {
         let mut st = ProjectState::default();
         for (i, ph) in photos.iter().enumerate() {
@@ -435,7 +382,6 @@ mod tests {
         assert_eq!(year_month(0), (1970, 1));
         assert_eq!(year_month(JULY), (2026, 7));
         assert_eq!(year_month(-1), (1969, 12));
-        // 2024-02-29 23:59:59 and the next second, UTC.
         assert_eq!(year_month(1_709_251_199_000), (2024, 2));
         assert_eq!(year_month(1_709_251_200_000), (2024, 3));
         assert_eq!(year_month(1_767_225_600_000 - 1), (2025, 12));
@@ -447,16 +393,13 @@ mod tests {
         use Verdict::{Keep, Maybe, Reject as Rejected};
         let mut wedding = state(&[
             p(Keep, Unflagged).camera("Canon EOS R5"),
-            // Kept by the AI, rejected by the photographer.
             p(Keep, Reject).camera("Canon EOS R5"),
             p(Rejected, Unflagged).reasons(&[Reason::MotionBlur, Reason::Underexposed]).camera("Canon EOS R6"),
-            // Rejected by the AI, kept by the photographer.
             p(Rejected, Pick).reasons(&[Reason::Blurry]).camera("Canon EOS R6"),
             p(Maybe, Unflagged),
             p(Maybe, Pick),
             p(Maybe, Reject),
             p(Rejected, Unflagged).at(None),
-            // Unreadable: not analysed.
             P { verdict: None, reasons: vec![], flag: Flag::None, captured: None, camera: None, measured: false },
         ]);
         wedding.groups =
@@ -506,7 +449,6 @@ mod tests {
                 SpeedStats { precision: Precision::Maximum, photos: 30, duration_ms: 9_000 },
             ]
         );
-        // The latest first; a shoot without capture dates is dated by its project.
         let shoots: Vec<_> = detail.shoots.iter().map(|s| (s.id.as_str(), s.shot_at, s.photos, s.counts)).collect();
         assert_eq!(
             shoots,
@@ -540,7 +482,6 @@ mod tests {
         }
         let engine = test_engine(tmp.path(), Arc::new(crate::NullSink));
         let project = engine.open_folder(&shoot, true).unwrap();
-        // Not analysed yet: no photo sorted.
         assert_eq!(engine.stats_overview().unwrap().photos, 0);
         let summary = engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
         let overview = engine.stats_overview().unwrap();
@@ -550,7 +491,6 @@ mod tests {
             speed,
             vec![SpeedStats { precision: Precision::Standard, photos: 3, duration_ms: summary.duration_ms }]
         );
-        // Nothing left to analyse: nothing measured.
         engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
         assert_eq!(engine.stats_overview().unwrap().detail.unwrap().speed[0].photos, 3);
     }

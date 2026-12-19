@@ -1,13 +1,7 @@
-/** Members of a photo's burst (any order), undefined when it is in none. */
 export type BurstOf = (id: string) => readonly string[] | undefined
 
 const NO_BURST: BurstOf = () => undefined
 
-/**
- * Where a photo sits in the visible list: itself when it is shown, else the
- * place of its burst (a frame hidden in a closed stack is shown in the stack's
- * slot while the cursor walks it), else nowhere (null).
- */
 export function slotOf(id: string | null, visible: readonly string[], burstOf: BurstOf = NO_BURST): string | null {
   if (!id) return null
   if (visible.includes(id)) return id
@@ -30,16 +24,10 @@ export interface SelectionState {
 }
 
 export interface ClickModifiers {
-  /** shift: range from the anchor */
   range: boolean
-  /** cmd (macOS) / ctrl: toggle */
   toggle: boolean
 }
 
-/**
- * Finder-like selection on click. A multi-selection holds what the grid
- * shows: a frame hidden in a closed stack counts as its stack's slot.
- */
 export function clickSelection(state: SelectionState, id: string, mods: ClickModifiers, visible: readonly string[], burstOf: BurstOf = NO_BURST): SelectionState {
   const slot = (photo: string | null) => slotOf(photo, visible, burstOf)
   if (mods.range) {
@@ -54,7 +42,6 @@ export function clickSelection(state: SelectionState, id: string, mods: ClickMod
   }
   if (mods.toggle) {
     const selection: Record<string, true> = { ...state.selection }
-    // Toggling from a single implicit selection keeps the focused photo selected.
     const focused = slot(state.focusId)
     if (focused && Object.keys(selection).length === 0) selection[focused] = true
     const target = slot(id) ?? id
@@ -71,7 +58,6 @@ export function selectAll(visible: readonly string[], focusId: string | null): S
   return { selection, anchorId: visible[0] ?? null, focusId: focusId ?? visible[0] ?? null }
 }
 
-/** Photos a mark applies to: the multi-selection, else the focused photo. */
 export function markTargets(state: SelectionState, visible: readonly string[]): string[] {
   const keys = Object.keys(state.selection)
   if (keys.length > 1) {
@@ -83,7 +69,6 @@ export function markTargets(state: SelectionState, visible: readonly string[]): 
 
 export type Direction = 'left' | 'right' | 'up' | 'down'
 
-/** Next focus in a grid of `columns` columns (clamped, no wrap), from the focus's slot. */
 export function moveFocus(visible: readonly string[], focusId: string | null, dir: Direction, columns: number, burstOf: BurstOf = NO_BURST): string | null {
   if (!visible.length) return null
   const slot = slotOf(focusId, visible, burstOf)
@@ -96,7 +81,6 @@ export function moveFocus(visible: readonly string[], focusId: string | null, di
   return visible[next]
 }
 
-/** Moves between rows of unequal length (the "Doublons" view), from the focus's slot. */
 export function moveInRows(rows: readonly (readonly string[])[], focusId: string | null, dir: Direction, burstOf: BurstOf = NO_BURST): string | null {
   if (!rows.length) return null
   let r = -1
@@ -125,13 +109,6 @@ export function moveInRows(rows: readonly (readonly string[])[], focusId: string
   return rows[r][Math.min(c, rows[r].length - 1)]
 }
 
-/**
- * Focus after marking `targetId`. With auto-advance: the next frame of the
- * burst being walked (`walk`, the cursor inside a closed stack), else the next
- * slot of the list as it was, or — when the marked photo left the list
- * (filtered tab) — whatever now sits at its former slot. Without: the photo
- * itself while it can still be shown (in its stack's slot when hidden).
- */
 export function focusAfterMark(
   before: readonly string[],
   after: readonly string[],

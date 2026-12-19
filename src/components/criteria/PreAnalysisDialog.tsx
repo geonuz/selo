@@ -16,15 +16,9 @@ import { CriteriaList } from './CriteriaList'
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
-/**
- * Before the first analysis of a shoot: what the AI will check, at a glance.
- * One click (or Enter) sorts with these criteria; each chip turns a check on
- * or off, and "Customise" unfolds every switch with its explanation.
- */
 export function PreAnalysisDialog() {
   const project = useAppStore((s) => (s.dialog === 'preAnalysis' ? s.pendingAnalysis : null))
   const dismiss = useAppStore((s) => s.dismissAnalysis)
-  // The content stays while the dialog animates out.
   const [shown, setShown] = useState(project)
   useEffect(() => {
     if (project) setShown(project)
@@ -68,7 +62,6 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const startRef = useRef(start)
   startRef.current = start
 
-  // Enter sorts right away, unless a control has the focus (it gets the key).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -161,7 +154,6 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
       </ModalBody>
 
       <ModalFooter className="items-center justify-between gap-4 px-7 pb-6 pt-2 short:pb-5">
-        {/* Kept in the layout when hidden, so the buttons never move. */}
         <div className={cn('min-w-0 transition-opacity duration-200', differs ? 'opacity-100' : 'invisible opacity-0')}>
           <Toggle isSelected={remember && differs} onValueChange={setRemember} isDisabled={!differs} classNames={{ label: 'text-[13px] text-default-600' }}>
             {t('preAnalysis.remember')}

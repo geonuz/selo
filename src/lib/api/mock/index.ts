@@ -45,14 +45,10 @@ import { mockStats, type MockRun } from './stats'
 import { generateShoot, WEDDING_SCENES, type MockRecord } from './shoot'
 
 export interface MockOptions {
-  /** analysis speed multiplier */
   speed?: number
-  /** render procedural previews (needs a DOM canvas) */
   thumbnails?: boolean
-  /** persistence of settings between reloads */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
   params?: URLSearchParams
-  /** simulated latency of commands, ms */
   latency?: number
 }
 
@@ -88,9 +84,7 @@ type Handler<E extends keyof CullEvents> = (payload: CullEvents[E]) => void
 const STORAGE_SETTINGS = 'selo:mock-settings'
 const STORAGE_PACK = 'selo:mock-pack'
 
-/** Size of the Maximum pack (the CPU variant of the models). */
 const PACK_BYTES = 1_032_342_010
-/** Analysis speed of the Maximum precision relative to Standard. */
 const MAXIMUM_SLOWDOWN = 6
 
 function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
@@ -105,7 +99,6 @@ function navigatorOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-/** In-memory fake engine for UI development and tests. */
 export function createMockApi(options: MockOptions = {}): CullApi {
   const params = options.params ?? (typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams())
   const storage = options.storage === undefined ? safeStorage() : options.storage
@@ -116,7 +109,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
   const offlineParam = params.get('mockOffline') === '1'
   const online = () => !offlineParam && navigatorOnline()
 
-  // ---- events ----------------------------------------------------------------
   const handlers = new Map<keyof CullEvents, Set<Handler<keyof CullEvents>>>()
   function emit<E extends keyof CullEvents>(event: E, payload: CullEvents[E]): void {
     handlers.get(event)?.forEach((h) => {
@@ -133,7 +125,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     return typeof value === 'function' ? (value as () => T)() : value
   }
 
-  // ---- persistent bits ----------------------------------------------------------
   const read = (key: string): string | null => {
     try {
       return storage?.getItem(key) ?? null
@@ -144,8 +135,8 @@ export function createMockApi(options: MockOptions = {}): CullApi {
   const write = (key: string, value: string) => {
     try {
       storage?.setItem(key, value)
-    } catch {
-      /* private mode */
+    } catch (error) {
+      console.warn(`[mock] ${key} not stored`, error)
     }
   }
 
@@ -156,8 +147,8 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const stored = JSON.parse(saved) as Partial<AppSettings>
       settings = { ...settings, ...stored, cull: normalizeCriteria(stored.cull ?? settings.cull) }
     }
-  } catch {
-    /* ignore */
+  } catch (error) {
+    console.warn('[mock] stored settings ignored', error)
   }
   const paramTheme = params.get('mockTheme')
   if (paramTheme === 'light' || paramTheme === 'dark' || paramTheme === 'system') settings.theme = paramTheme
@@ -171,7 +162,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       ? { ...MOCK_APP_INFO, modelsReady: false, capabilities: { faces: true, eyes: false, embeddings: false, aesthetic: false, textSearch: false, maximum: false } }
       : { ...MOCK_APP_INFO, platform: typeof window !== 'undefined' ? 'windows' : 'web' }
 
-  // ---- Maximum pack -----------------------------------------------------------------
   const paramPack = params.get('mockPack')
   const freeBytes = params.get('mockDisk') === 'low' ? 420_000_000 : 182_000_000_000
   const initialPack = (): ModelPackState => {
@@ -229,7 +219,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const t = now()
       const dt = Math.max(0.001, (t - last) / 1000)
       last = t
-      // ~28 MB/s with some jitter, faster with ?mockSpeed.
       const instant = 28_000_000 * speed * (0.75 + Math.random() * 0.5)
       received = Math.min(PACK_BYTES, received + instant * dt)
       rate = rate === null ? instant : rate * 0.8 + instant * 0.2
@@ -255,9 +244,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     setTimeout(tick, 250)
   }
 
-  // ---- projects -------------------------------------------------------------------
   const projects = new Map<string, ProjectState>()
-  /** Analyses that measured photos, for the statistics (forgotten with their project, like the engine's). */
   let runs: (MockRun & { projectId: string })[] = []
   const mockCount = Number(params.get('mockCount')) || null
   const projectLimit = Number(params.get('mockProjects'))
@@ -280,7 +267,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       reviewerA: '',
       reviewerB: '',
       sceneLabels: {},
-      // Like the engine: a project never analysed starts from the defaults.
       settings: def.analyzed ? { ...DEFAULT_SETTINGS } : { ...settings.cull },
       groups: [],
       scenes: [],
@@ -292,7 +278,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     }
     projects.set(def.id, state)
     if (def.analyzed) {
-      // Its analysis, at the simulated Standard speed (19 photos/s, plus the scan).
       const jitter = createRng(def.seed * 17).range(0.92, 1.12)
       runs.push({ projectId: def.id, precision: 'standard', photos: def.count, durationMs: Math.round((def.count / 19) * 1000 * jitter + 1400) })
     }
@@ -323,7 +308,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     return records
   }
 
-  /** The photographer already reviewed part of an analysed shoot. */
   function seedMarks(ps: ProjectState): void {
     const rng = createRng(ps.def.seed * 31)
     const turn = createRng(ps.def.seed * 53)
@@ -336,7 +320,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       if (a.verdict === 'keep' && rng.chance(0.3)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'pick', rating: rng.pick([3, 4, 4, 5]) })
       else if (a.verdict === 'maybe' && rng.chance(0.35)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: rng.chance(0.55) ? 'pick' : 'reject' })
       else if (a.verdict === 'keep' && rng.chance(0.06)) ps.marks.set(r.id, { ...EMPTY_MARK, label: rng.pick(['green', 'blue', 'yellow'] as const) })
-      // Now and then, the photographer turns the AI around.
       else if (a.verdict === 'reject' && turn.chance(0.06)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'pick' })
       else if (a.verdict === 'keep' && turn.chance(0.04)) ps.marks.set(r.id, { ...EMPTY_MARK, flag: 'reject' })
     }
@@ -442,11 +425,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     return ps
   }
 
-  /** Background generation of the previews of an analysed shoot. */
   function scheduleThumbs(ps: ProjectState): void {
     if (ps.thumbsScheduled || !images.enabled) return
     ps.thumbsScheduled = true
-    // What the stacked grid shows first: singletons and the best frame of each group.
     const lead = new Set(ps.groups.map((g) => g.photoIds[0]))
     const grouped = new Set(ps.groups.flatMap((g) => g.photoIds))
     const records = ensureRecords(ps)
@@ -455,9 +436,9 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       .sort((a, b) => a.key - b.key)
       .map(({ r }) => r)
     let batch: PhotoView[] = []
-    let timer: ReturnType<typeof setTimeout> | null = null
+    let flushScheduled = false
     const flush = () => {
-      timer = null
+      flushScheduled = false
       if (!batch.length) return
       emit('photos-updated', { projectId: ps.def.id, photos: batch })
       batch = []
@@ -467,12 +448,13 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         if (!url) return
         ps.thumbs.set(r.id, url)
         batch.push(view(ps, r))
-        timer ??= setTimeout(flush, 140)
+        if (flushScheduled) return
+        flushScheduled = true
+        setTimeout(flush, 140)
       })
     })
   }
 
-  // ---- analysis ---------------------------------------------------------------------
   function runAnalysis(ps: ProjectState, cullSettings: CullSettings): void {
     const records = ensureRecords(ps)
     const projectId = ps.def.id
@@ -488,7 +470,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     ps.scenes = []
     ps.sceneOf = new Map()
     ps.analyzedAt = null
-    // Maximum precision whenever the pack is ready.
     const precision: Precision = settings.precision === 'maximum' && packState.status === 'ready' ? 'maximum' : 'standard'
 
     const total = records.length
@@ -510,7 +491,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       })
     }
 
-    // Scanning: quick pass over the files.
     let scanned = 0
     const scan = () => {
       if (stopped) return
@@ -518,7 +498,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       progress('scanning', scanned, records[scanned - 1]?.relPath ?? null)
       if (scanned < total) setTimeout(scan, 90 / speed)
       else if (precision === 'maximum') {
-        // The pack's models load before the first photo, like the engine.
         emit('analysis-progress', { projectId, stage: 'loading', done: 0, total: 0, current: null, photosPerSecond: 0, etaMs: null })
         setTimeout(analyze, 900 / speed)
       } else setTimeout(analyze, 120 / speed)
@@ -586,7 +565,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     setTimeout(scan, 60)
   }
 
-  // ---- API --------------------------------------------------------------------------------
   const api: CullApi = {
     appInfo: () => respond(appInfo, 40),
     getSettings: () => respond(() => ({ ...settings }), 30),
@@ -647,7 +625,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const existing = [...projects.values()].find((p) => p.def.rootPath === path)
       if (existing) {
         existing.lastOpenedAt = now()
-        // Never analysed: still a new project, it follows the current defaults.
         if (existing.analyzedAt === null && existing.analyzed.size === 0 && !existing.stopAnalysis) existing.settings = { ...settings.cull }
         return summary(existing)
       }
@@ -791,7 +768,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       }
     },
 
-    revealInFolder: (path) => respond(() => console.info(`[mock] reveal ${path}`), 20),
+    revealInFolder: (path) => respond(() => console.warn(`[mock] reveal ${path}`), 20),
     openExternal: (url) =>
       respond(() => {
         if (typeof window !== 'undefined' && !params.has('mockNoPopups')) window.open(url, '_blank', 'noopener')

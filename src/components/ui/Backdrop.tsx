@@ -1,10 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 
-/**
- * Background of the home, analysis and sign-in screens: a deep night, two
- * slow violet glows leaning a little towards the pointer, a fine grain.
- * Pure CSS animations on transforms (GPU), paused by "reduce motion".
- */
 export function Backdrop({ children }: { children?: ReactNode } = {}) {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -21,7 +16,6 @@ export function Backdrop({ children }: { children?: ReactNode } = {}) {
       ty = e.clientY / window.innerHeight - 0.5
       if (!frame) frame = requestAnimationFrame(tick)
     }
-    // Eased follow: the glows drift after the pointer instead of snapping.
     const tick = () => {
       x += (tx - x) * 0.05
       y += (ty - y) * 0.05
@@ -39,7 +33,6 @@ export function Backdrop({ children }: { children?: ReactNode } = {}) {
   return (
     <div ref={ref} className="ambient" aria-hidden>
       <div className="ambient-layer">
-        {/* A screen can bring its own light (the welcome tour moves it at each step). */}
         {children ?? (
           <>
             <span className="ambient-glow ambient-glow-1" />

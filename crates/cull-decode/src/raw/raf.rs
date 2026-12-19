@@ -1,10 +1,4 @@
-//! Fujifilm RAF.
-//!
-//! Big-endian header: magic `FUJIFILMCCD-RAW `, then at offset 84 the
-//! embedded JPEG (offset, length) and at 92 the RAF directory (offset,
-//! length). The embedded JPEG (1920 px on old bodies, 4416 px and more on
-//! X-Trans IV) carries the camera's whole EXIF, which [`super::probe`] reads
-//! from the validated preview. The directory gives the sensor crop size.
+//! Big-endian: magic `FUJIFILMCCD-RAW `, embedded JPEG (offset, length) at 84, RAF directory at 92.
 
 use super::{Candidate, RawProbe};
 use crate::fault::FResult;
@@ -41,7 +35,6 @@ fn sensor_size(d: &[u8]) -> Option<(u32, u32)> {
         let data = pos + 4;
         if size == 4 && (tag == 0x0100 || tag == 0x0111) {
             let (a, b) = (be16(data)? as u32, be16(data + 2)? as u32);
-            // Sensors are landscape: the larger value is the width.
             let dims = (a.max(b), a.min(b));
             if dims.1 > 0 {
                 if tag == 0x0111 {
@@ -63,8 +56,8 @@ mod tests {
     #[test]
     fn directory() {
         let mut d = vec![0, 0, 0, 2];
-        d.extend_from_slice(&[0x01, 0x00, 0, 4, 0x10, 0x56, 0x18, 0xF0]); // 4182 x 6384
-        d.extend_from_slice(&[0x01, 0x11, 0, 4, 0x10, 0x40, 0x18, 0x60]); // 4160 x 6240
+        d.extend_from_slice(&[0x01, 0x00, 0, 4, 0x10, 0x56, 0x18, 0xF0]);
+        d.extend_from_slice(&[0x01, 0x11, 0, 4, 0x10, 0x40, 0x18, 0x60]);
         assert_eq!(sensor_size(&d), Some((6240, 4160)));
         assert_eq!(sensor_size(&d[..10]), None);
         assert_eq!(sensor_size(&[]), None);

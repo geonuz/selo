@@ -1,11 +1,3 @@
-//! A small EXIF (TIFF) writer.
-//!
-//! The JPEGs embedded in RAWs often carry no EXIF at all (CR2/CR3 full-size
-//! JPEG, NEF JpgFromRaw). When [`crate::best_jpeg_bytes`] hands such a JPEG to
-//! a Pelli gallery or a viewer, we give it an APP1 block with the RAW's
-//! orientation (so viewers rotate it) and its key shooting data (so the
-//! gallery shows camera, lens, exposure, date and GPS).
-
 use cull_types::ExifInfo;
 
 use crate::exif::civil_from_days;
@@ -38,11 +30,8 @@ impl V {
     }
 }
 
-/// An encoded entry: tag, type, count, value bytes.
 type Encoded = (u16, u16, u32, Vec<u8>);
 
-/// Serialises IFDs back to back. `links[i] = Some((tag, j))` makes entry
-/// `tag` of IFD `i` point to IFD `j`.
 fn write_tiff(ifds: Vec<Vec<(u16, V)>>, links: &[(usize, u16, usize)]) -> Vec<u8> {
     let encoded: Vec<Vec<Encoded>> = ifds
         .into_iter()
@@ -57,7 +46,6 @@ fn write_tiff(ifds: Vec<Vec<(u16, V)>>, links: &[(usize, u16, usize)]) -> Vec<u8
                 .collect()
         })
         .collect();
-    // Layout: each IFD table followed by its out-of-line data (even-aligned).
     let mut offsets = Vec::new();
     let mut pos = 8u32;
     for entries in &encoded {
@@ -96,13 +84,11 @@ fn write_tiff(ifds: Vec<Vec<(u16, V)>>, links: &[(usize, u16, usize)]) -> Vec<u8
     out
 }
 
-/// A TIFF stream holding only an orientation tag.
 #[cfg(test)]
 pub(crate) fn orientation_only(orientation: u8) -> Vec<u8> {
     write_tiff(vec![vec![(0x0112, V::Short(orientation.clamp(1, 8) as u16))]], &[])
 }
 
-/// A TIFF stream with the orientation and the shooting data of `info`.
 pub(crate) fn from_info(info: &ExifInfo) -> Vec<u8> {
     let mut ifd0 = vec![(0x0112, V::Short(info.orientation.clamp(1, 8) as u16))];
     if let Some(s) = &info.camera_make {
@@ -165,7 +151,6 @@ fn tenths(v: f64) -> (u32, u32) {
     ((v * 10.0).round().clamp(0.0, u32::MAX as f64) as u32, 10)
 }
 
-/// 1/250 s → 1/250; 2.5 s → 25/10; 1/3.2 s → 312500/1000000.
 fn exposure_rational(t: f64) -> (u32, u32) {
     if t >= 1.0 {
         return tenths(t);
@@ -186,7 +171,6 @@ fn dms(v: f64) -> Vec<(u32, u32)> {
     vec![(deg as u32, 1), (min as u32, 1), ((sec * 10_000.0).round() as u32, 10_000)]
 }
 
-/// `YYYY:MM:DD HH:MM:SS` and the millisecond sub-second string.
 fn format_datetime(ms: i64) -> (String, String) {
     let days = ms.div_euclid(86_400_000);
     let rem = ms.rem_euclid(86_400_000);

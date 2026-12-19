@@ -53,15 +53,12 @@ describe('visible photos', () => {
 
   it('filters by decision tab, unstacks decision tabs 1:1, and keeps pending photos out of decided tabs', () => {
     expect(computeVisible(fixture(), filters({ tab: 'selected' }), null)).toEqual(['p1', 'p3'])
-    // Decision tabs show every matching photo individually so card count matches tab count 1:1.
     expect(computeVisible(fixture(), filters({ tab: 'rejected' }), null)).toEqual(['p2', 'p4', 'p6'])
     expect(computeVisible(fixture(), filters({ tab: 'toReview' }), null)).toEqual(['p5'])
   })
 
   it('shows the whole burst when a group is expanded in the all tab, while decision tabs stay exact', () => {
-    // In "all", expanding a group unfolds every member within scope in capture order.
     expect(computeVisible(fixture(), filters({ tab: 'all', sceneId: 1, expanded: { 1: true } }), null)).toEqual(['p1', 'p2', 'p3'])
-    // Decision tabs always show exact members of that decision (1:1 with tab counts).
     expect(computeVisible(fixture(), filters({ tab: 'selected', expanded: { 1: true } }), null)).toEqual(['p1', 'p3'])
     expect(computeVisible(fixture(), filters({ tab: 'rejected', expanded: { 1: true } }), null)).toEqual(['p2', 'p4', 'p6'])
     expect(computeVisible(fixture(), filters({ tab: 'toReview', expanded: { 1: true } }), null)).toEqual(['p5'])
@@ -88,7 +85,6 @@ describe('visible photos', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].ids).toEqual(['p2', 'p3', 'p4'])
     expect(computeVisible(fixture(), filters({ tab: 'duplicates' }), null)).toEqual(['p2', 'p3', 'p4'])
-    // Sorted by score, the rows put the best first.
     expect(computeGroupRows(fixture(), filters({ tab: 'duplicates', sort: 'score' }), null)[0].ids).toEqual(['p3', 'p2', 'p4'])
   })
 
@@ -99,20 +95,15 @@ describe('visible photos', () => {
       photo('p2', { verdict: 'keep', score: 70, groupId: 1 }),
       photo('p3', { verdict: 'reject', reasons: ['duplicate'], score: 60, groupId: 1 }),
     ]
-    // The AI's best has its eyes closed (rejected): the next best, selected, covers the stack in "all".
     expect(computeVisible(data(frames, burst3), filters(), null)).toEqual(['p2'])
-    // The photographer kept p3: it covers the stack, wherever its rank.
     const kept = data([frames[0], frames[1], applyMarkPatch(frames[2], { flag: 'pick' })], burst3)
     expect(computeVisible(kept, filters(), null)).toEqual(['p3'])
-    // Decision tabs show all matching photos individually (p1 is rejected in this fixture).
     expect(computeVisible(kept, filters({ tab: 'rejected' }), null)).toEqual(['p1'])
-    // Nothing selected: the best.
     const none = data([photo('p1', { verdict: 'reject', score: 90, groupId: 1 }), photo('p2', { verdict: 'maybe', score: 70, groupId: 1 })], [{ id: 1, kind: 'burst', photoIds: ['p1', 'p2'] }])
     expect(stackCover(none.groups[1], none.photos, () => true)).toBe('p1')
   })
 
   it('orders a burst like the grid, the best staying the best', () => {
-    // Names that follow neither the capture order nor the rank.
     const named = (id: string, fileName: string, score: number) => ({ ...photo(id, { score, groupId: 1 }), fileName })
     const d = data([named('p1', 'IMG_0200.CR3', 40), named('p2', 'IMG_0300.CR3', 90), named('p3', 'IMG_0100.CR3', 60)], [{ id: 1, kind: 'burst', photoIds: ['p2', 'p3', 'p1'] }])
     const group = d.groups[1]
@@ -120,9 +111,8 @@ describe('visible photos', () => {
     expect(groupOrder(group, 'score', d)).toEqual(['p2', 'p3', 'p1'])
     expect(groupOrder(group, 'relevance', d)).toEqual(['p2', 'p3', 'p1'])
     expect(groupOrder(group, 'name', d)).toEqual(['p3', 'p1', 'p2'])
-    // Position is not rank: p2 is second in capture order and still the best.
     expect(framePosition(group, 'p2', 'date', null, d)).toBe(1)
-    expect(framePosition(group, 'p2', 'relevance', null, d)).toBe(1) // relevance without a search: the date
+    expect(framePosition(group, 'p2', 'relevance', null, d)).toBe(1)
     expect(isBest(group, 'p2')).toBe(true)
     expect(isBest(group, 'p1')).toBe(false)
   })
@@ -135,7 +125,6 @@ describe('visible photos', () => {
 
   it('counts tabs within the sidebar scope', () => {
     expect(computeTabCounts(fixture(), filters(), null)).toEqual({ selected: 2, alternative: 0, toReview: 1, rejected: 3, all: 7, duplicates: 1 })
-    // Scene 2 contains only a single photo from group 1, matching computeGroupRows (0 multi-photo groups).
     expect(computeTabCounts(fixture(), filters({ sceneId: 2 }), null)).toEqual({ selected: 0, alternative: 0, toReview: 1, rejected: 2, all: 3, duplicates: 0 })
   })
 

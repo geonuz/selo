@@ -1,13 +1,3 @@
-//! ONNX Runtime environment, execution-provider selection and a small
-//! session pool.
-//!
-//! `ort` 2.0's `Session::run` takes `&mut self` (some ONNX Runtime internals
-//! are not thread-safe), so concurrent `analyze` calls check a session out of
-//! a [`SessionPool`]. Sessions are created on demand, up to `max` per model,
-//! and kept for the life of the pool; [`SessionPool::warm`] creates them in
-//! advance, in parallel, so an analysis does not pay for them (0.1 s per
-//! worker and model on an M4).
-
 use crate::{MlError, Result};
 use ort::environment::Environment;
 use ort::ep::ExecutionProviderDispatch;
@@ -16,7 +6,6 @@ use ort::session::Session;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-/// Execution provider a session runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Provider {
     Cpu,
@@ -45,24 +34,14 @@ impl Provider {
     }
 }
 
-/// CoreML compute units of one model. Chosen **per model**: in fp16 the
-/// Neural Engine silently returns wrong results for some graphs (DINOv2,
-/// RF-DETR and CLIP ViT-L/14: cosine −0.03 to the CPU, no error, no NaN —
-/// a few very large activations overflow), while the GPU is exact; other
-/// models are fine with CoreML's choice.
+/// In fp16 the Neural Engine silently returns wrong results for DINOv2, RF-DETR and CLIP ViT-L/14.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum CoreMlUnits {
-    /// Neural Engine, GPU and CPU, CoreML's choice (small, well-behaved graphs).
     #[default]
     All,
-    /// GPU and CPU only: never the Neural Engine.
     CpuAndGpu,
 }
 
-/// CoreML compiles each model for the device when a session is created
-/// ("can take minutes for complex models"). With a cache directory the
-/// compiled model is reused at the next launch (ONNX Runtime keys it on the
-/// model; a changed model gets a new entry).
 #[cfg(all(feature = "coreml", target_vendor = "apple"))]
 fn coreml_dispatch(cache_dir: Option<&std::path::Path>, units: CoreMlUnits) -> Option<ExecutionProviderDispatch> {
     use ort::ep::coreml::{ComputeUnits, ModelFormat};
@@ -101,8 +80,6 @@ fn cuda_dispatch() -> Option<ExecutionProviderDispatch> {
     None
 }
 
-/// Accelerated providers compiled into this build for the current target, in
-/// order of preference. Empty on a plain CPU build.
 pub(crate) fn compiled_accelerators() -> Vec<Provider> {
     [
         (cfg!(all(feature = "cuda", any(target_os = "linux", windows))), Provider::Cuda),
@@ -116,8 +93,6 @@ pub(crate) fn compiled_accelerators() -> Vec<Provider> {
 
 static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
 
-/// The process-wide ONNX Runtime environment. `ort` allows a single
-/// environment per process, so it is created once and never dropped.
 fn environment() -> Result<&'static Environment> {
     ENVIRONMENT
         .get_or_init(|| ort::init().with_name("pelli-cull").with_telemetry(false).build().map_err(|e| e.to_string()))
@@ -129,39 +104,27 @@ fn rt<T, R>(r: std::result::Result<T, ort::Error<R>>) -> std::result::Result<T, 
     r.map_err(|e| e.to_string())
 }
 
-/// Where the sessions of a model are built from.
 #[derive(Clone)]
 pub(crate) enum ModelSource {
-    /// Verified file on disk (large models: not kept in memory).
     File(PathBuf),
-    /// Model bytes kept in memory (small or patched models).
     Memory(Arc<[u8]>),
 }
 
-/// How to build the sessions of one model.
 #[derive(Clone)]
 pub(crate) struct SessionSpec {
     pub label: &'static str,
     pub source: ModelSource,
     pub intra_threads: usize,
     pub provider: Provider,
-    /// Where an accelerator keeps its compiled models (CoreML).
     pub cache_dir: Option<PathBuf>,
     pub coreml_units: CoreMlUnits,
-    /// Symbolic input dimensions fixed at session creation (`batch_size`
-    /// = 1, `height` = 224…): ONNX Runtime then folds the shape-dependent
-    /// parts of the graph into constants, and CoreML takes the whole graph
-    /// in one partition instead of many.
     pub dims: &'static [(&'static str, i64)],
 }
 
-/// Options of [`build_first`] for one model.
 #[derive(Clone, Copy)]
 pub(crate) struct ModelOpts<'a> {
     pub intra_threads: usize,
-    /// Accelerated providers to try first, in order.
     pub candidates: &'a [Provider],
-    /// Fall back to the CPU when no candidate works.
     pub cpu_fallback: bool,
     pub prepacked: Option<&'a PrepackedWeights>,
     pub cache_dir: Option<&'a std::path::Path>,
@@ -170,7 +133,6 @@ pub(crate) struct ModelOpts<'a> {
 }
 
 impl<'a> ModelOpts<'a> {
-    /// CPU only, `intra_threads` threads.
     pub(crate) fn cpu(intra_threads: usize) -> ModelOpts<'a> {
         ModelOpts {
             intra_threads,
@@ -192,7 +154,6 @@ fn builder(spec: &SessionSpec, prepacked: Option<&PrepackedWeights>) -> std::res
     b = rt(b.with_intra_threads(intra))?;
     b = rt(b.with_inter_threads(1))?;
     if intra > 1 {
-        // The engine runs other CPU work next to us: don't burn cores spinning.
         b = rt(b.with_intra_op_spinning(false))?;
     }
     if spec.provider == Provider::DirectMl {
@@ -212,8 +173,6 @@ fn builder(spec: &SessionSpec, prepacked: Option<&PrepackedWeights>) -> std::res
     Ok(b)
 }
 
-/// Build one session from `bytes` (already checksum-verified) or, when
-/// `None`, from `spec.source`.
 fn build(
     spec: &SessionSpec,
     bytes: Option<&[u8]>,
@@ -227,10 +186,6 @@ fn build(
     }
 }
 
-/// Build the first session of a model from its verified `bytes` (or from
-/// `source` when `None`: large files are not read into memory), trying the
-/// `candidates` providers in order, then the CPU when `cpu_fallback`
-/// (silently, with a log line). Returns the spec that worked.
 pub(crate) fn build_first(
     label: &'static str,
     source: ModelSource,
@@ -257,7 +212,6 @@ pub(crate) fn build_first(
             coreml_units: o.coreml_units,
             dims: o.dims,
         };
-        // Prepacked weights only make sense for CPU kernels.
         let pp = if provider == Provider::Cpu { o.prepacked } else { None };
         match build(&spec, bytes, pp) {
             Ok(s) => {
@@ -278,15 +232,12 @@ struct PoolState {
     total: usize,
 }
 
-/// Lazily grown pool of identical sessions of one model.
 pub(crate) struct SessionPool {
     spec: SessionSpec,
     prepacked: Option<PrepackedWeights>,
     max: usize,
     state: Mutex<PoolState>,
     available: Condvar,
-    /// Held while [`SessionPool::warm`] builds: a second warm-up waits for
-    /// the sessions to exist instead of returning early.
     warming: Mutex<()>,
 }
 
@@ -339,9 +290,6 @@ impl SessionPool {
         }
     }
 
-    /// Create sessions until the pool holds `n` (at most its maximum), in
-    /// parallel. Failures are logged and leave the pool smaller: `with` grows
-    /// it again on demand.
     pub(crate) fn warm(&self, n: usize) {
         let _one_at_a_time = self.warming.lock().unwrap_or_else(|e| e.into_inner());
         let missing = {
@@ -379,7 +327,6 @@ impl SessionPool {
         self.available.notify_one();
     }
 
-    /// Run `f` with exclusive access to one session of the pool.
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Session) -> Result<R>) -> Result<R> {
         struct Guard<'a> {
             pool: &'a SessionPool,
@@ -400,8 +347,6 @@ impl SessionPool {
     }
 }
 
-/// Output `name` of a run as `f32`s, checking it holds at least `min_len`
-/// values.
 pub(crate) fn output_f32<'a>(
     outputs: &'a ort::session::SessionOutputs<'_>,
     name: &str,
@@ -415,7 +360,6 @@ pub(crate) fn output_f32<'a>(
     Ok(data)
 }
 
-/// Default upper bound of concurrent sessions per CPU model.
 pub(crate) fn default_pool_size() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 32)
 }

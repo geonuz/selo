@@ -9,13 +9,11 @@ import { busiestMonth, type MonthBar } from '@/lib/stats'
 
 export const EASE = [0.22, 1, 0.36, 1] as const
 
-/** "34 %", with a decimal under 10 % ("2,4 %"); a dash without a total. */
 export function percent(fraction: number | null): string {
   if (fraction === null) return '—'
   return formatNumber(fraction, undefined, { style: 'percent', maximumFractionDigits: fraction > 0 && fraction < 0.1 ? 1 : 0 })
 }
 
-/** A section that rises in after the previous one; still when motion is reduced. */
 export function Reveal({ index = 0, className, children }: { index?: number; className?: string; children: ReactNode }) {
   const reduce = useReducedMotion()
   return (
@@ -30,7 +28,6 @@ export function Reveal({ index = 0, className, children }: { index?: number; cla
   )
 }
 
-/** A headline figure; `hero`: the violet one. */
 export function Tile({ label, value, hint, hero = false }: { label: string; value: ReactNode; hint?: ReactNode; hero?: boolean }) {
   return (
     <div
@@ -71,7 +68,6 @@ const TONES = {
   muted: 'bg-white/35',
 } as const
 
-/** A thin bar filled to `value` (0 … 1). */
 export function Meter({ value, tone = 'brand', index = 0, className }: { value: number; tone?: keyof typeof TONES; index?: number; className?: string }) {
   const reduce = useReducedMotion()
   const width = `${Math.max(0, Math.min(1, value)) * 100}%`
@@ -89,7 +85,6 @@ export function Meter({ value, tone = 'brand', index = 0, className }: { value: 
 
 const DECISIONS: FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
-/** Selected, to review, rejected: one bar in the verdict colours of the app. */
 export function DecisionBar({ counts, className }: { counts: DecisionCounts; className?: string }) {
   return (
     <div className={cn('flex h-1.5 gap-[2px] overflow-hidden rounded-full bg-white/[0.06]', className)} aria-hidden>
@@ -98,7 +93,6 @@ export function DecisionBar({ counts, className }: { counts: DecisionCounts; cla
   )
 }
 
-/** The three counts under a decision bar, coloured like the project cards. */
 export function DecisionCountsRow({ counts }: { counts: DecisionCounts }) {
   const t = useT()
   return (
@@ -123,11 +117,6 @@ function Legend({ className, label }: { className: string; label: string }) {
   )
 }
 
-/**
- * Photos per month of capture: the whole bar is every photo sorted, its
- * bright part the selected ones. Hover or focus a month for its numbers; the
- * busiest one shows its total.
- */
 export function MonthChart({ bars }: { bars: MonthBar[] }) {
   const t = useT()
   const reduce = useReducedMotion()
@@ -151,6 +140,7 @@ export function MonthChart({ bars }: { bars: MonthBar[] }) {
             return (
               <li
                 key={`${b.year}-${b.month}`}
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard reads each month like the pointer
                 tabIndex={0}
                 aria-label={`${monthOf(b)}, ${details(b)}`}
                 onMouseEnter={() => setHover(i)}
@@ -190,7 +180,6 @@ export function MonthChart({ bars }: { bars: MonthBar[] }) {
             )}
             style={{
               left: hover === 0 ? 0 : hover === bars.length - 1 ? '100%' : `${((hover + 0.5) / bars.length) * 100}%`,
-              // Above its bar: the bars fill the box below its 24 px top padding.
               bottom: `calc((100% - 24px) * ${Math.max(bars[hover].photos / max, 0.025)} + 10px)`,
             }}
           >

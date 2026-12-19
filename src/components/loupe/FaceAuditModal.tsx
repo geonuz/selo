@@ -16,7 +16,6 @@ export interface AuditedFace {
   hasIssue: boolean
 }
 
-/** Sorts all detected faces so closed-eye and soft faces surface first for fast group-photo audits. */
 export function sortFacesForAudit(faces: readonly FaceView[]): AuditedFace[] {
   return faces
     .map((face, index) => {
@@ -31,11 +30,6 @@ export function sortFacesForAudit(faces: readonly FaceView[]): AuditedFace[] {
     })
 }
 
-/**
- * Group photo face audit modal: displays ALL detected faces (not capped at 6),
- * prioritising closed-eye and out-of-focus faces so users can verify wedding/family
- * group shots in seconds. Clicking any crop zooms straight to that face in the Loupe.
- */
 export function FaceAuditModal({
   isOpen,
   onClose,

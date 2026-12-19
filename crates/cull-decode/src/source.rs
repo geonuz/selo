@@ -1,10 +1,4 @@
-//! Random-access byte sources with minimal I/O.
-//!
-//! Photographers cull straight from USB card readers and NAS shares, where
-//! every read is a round trip. Container parsers therefore never read a file
-//! sequentially: they ask for small ranges (headers, IFDs, tag values) which
-//! [`FileSource`] serves from a tiny cache of 64 KiB blocks, and for the one
-//! big range they need (the chosen embedded JPEG), which bypasses the cache.
+//! Small cached reads: on a card reader or a NAS every read is a round trip.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -12,23 +6,15 @@ use std::path::Path;
 
 use crate::fault::{FResult, Fault};
 
-/// Size of a cached block. Large enough to hold the TIFF header and first IFDs
-/// of every RAW format in one read, small enough to stay cheap on a NAS.
 const BLOCK: u64 = 64 * 1024;
-/// Number of cached blocks (1 MiB in total).
 const CACHE_BLOCKS: usize = 16;
-/// Ranges at least this large skip the cache and are read directly.
 const DIRECT_READ: usize = 2 * BLOCK as usize;
 
-/// Random access to the bytes of a file or of an in-memory buffer.
 pub(crate) trait ByteSource {
-    /// Total length in bytes.
     fn len(&self) -> u64;
 
-    /// Exactly `len` bytes at `offset`; a range past the end is corrupt data.
     fn read_at(&mut self, offset: u64, len: usize) -> FResult<Vec<u8>>;
 
-    /// Up to `len` bytes at `offset`, truncated at the end of the source.
     fn read_upto(&mut self, offset: u64, len: usize) -> FResult<Vec<u8>> {
         let total = self.len();
         if offset >= total {
@@ -57,7 +43,6 @@ pub(crate) trait ByteSource {
     }
 }
 
-/// Checks that `offset..offset+len` lies inside a source of `total` bytes.
 pub(crate) fn check_range(offset: u64, len: u64, total: u64) -> FResult<()> {
     match offset.checked_add(len) {
         Some(end) if end <= total => Ok(()),
@@ -65,13 +50,10 @@ pub(crate) fn check_range(offset: u64, len: u64, total: u64) -> FResult<()> {
     }
 }
 
-/// A file read through a small block cache.
 pub(crate) struct FileSource {
     file: File,
     len: u64,
-    /// `(block index, bytes)`, most recently used last.
     cache: Vec<(u64, Vec<u8>)>,
-    /// Bytes actually read from the file (diagnostics and I/O tests).
     bytes_read: u64,
     reads: u32,
 }
@@ -83,12 +65,10 @@ impl FileSource {
         Ok(FileSource { file, len, cache: Vec::with_capacity(CACHE_BLOCKS), bytes_read: 0, reads: 0 })
     }
 
-    /// Bytes read from disk so far.
     pub(crate) fn bytes_read(&self) -> u64 {
         self.bytes_read
     }
 
-    /// Number of read calls issued to the OS so far.
     #[cfg(test)]
     pub(crate) fn reads(&self) -> u32 {
         self.reads
@@ -122,7 +102,6 @@ impl FileSource {
             }
             self.cache.push((index, data));
         }
-        // The entry we just touched is the last one.
         Ok(self.cache.last().map(|(_, d)| d.as_slice()).unwrap_or(&[]))
     }
 }
@@ -155,7 +134,6 @@ impl ByteSource for FileSource {
     }
 }
 
-/// An in-memory buffer (embedded TIFF blocks, whole small files, tests).
 pub(crate) struct MemSource<'a> {
     data: &'a [u8],
 }
@@ -205,18 +183,14 @@ mod tests {
 
         let mut s = FileSource::open(&path).unwrap();
         assert_eq!(s.len(), data.len() as u64);
-        // Two small reads in the same block: one disk read.
         assert_eq!(s.read_at(10, 4).unwrap(), data[10..14].to_vec());
         assert_eq!(s.read_at(1000, 8).unwrap(), data[1000..1008].to_vec());
         assert_eq!(s.reads(), 1);
-        // A read spanning two blocks.
         let span = s.read_at(BLOCK - 3, 6).unwrap();
         assert_eq!(span, data[(BLOCK - 3) as usize..(BLOCK + 3) as usize].to_vec());
         assert_eq!(s.reads(), 2);
-        // A big read goes direct.
         let big = s.read_at(5, 200_000).unwrap();
         assert_eq!(big[..], data[5..200_005]);
-        // Last partial block and past-the-end reads.
         let tail = s.read_upto(299_990, 100).unwrap();
         assert_eq!(tail[..], data[299_990..]);
         assert!(s.read_at(299_990, 11).is_err());

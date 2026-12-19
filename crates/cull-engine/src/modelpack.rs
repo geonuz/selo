@@ -1,58 +1,10 @@
-//! The optional **Maximum** pack (`precision: 'maximum'`), part of Pelli
-//! Instant Plus: download, verification and installation of its models, and
-//! their loading for the analyses that use them.
-//!
-//! The files (`bundle: "maximum"` in `models/manifest.json`, ~1 GB) go to
-//! `<data dir>/models/maximum/`, never the cache dir: clearing the preview
-//! cache keeps them. The manifest has no URL for them: Pelli hands out
-//! short-lived ones to Plus (`POST /api/cull/models`, with the licence token
-//! or the Bearer of a Pelli account whose plan includes Plus, and the
-//! processor architecture; `plusRequired` otherwise; `unsupported` when its
-//! answer lacks a file of this architecture), and the app asks again when the
-//! storage refuses an expired
-//! one (HTTP 403), then resumes. Each file is downloaded into `<file>.part`
-//! with HTTP range requests, so a cancelled or interrupted download (app
-//! quit, network lost) resumes where it stopped; once complete its SHA-256
-//! is checked against the manifest compiled into the app and it is renamed
-//! into place atomically. A file that does not match is downloaded again
-//! (3 attempts), and the pack fails with code `checksum` when none matches.
-//! A pack already installed stays on disk when Plus goes away (unused).
-//!
-//! States (`ModelPackState` in the contract): `absent` → `downloading` →
-//! `preparing` (each model loaded once and run on reference inputs, see
-//! `cull_ml::MaximumModels::check`) → `ready`. `failed` keeps the bytes on
-//! disk: code `cancelled` after [`Engine::cancel_model_pack`] and at startup
-//! when parts are on disk (the UI offers to resume), `offline`, `diskFull`,
-//! `checksum`, `checkFailed` (a model loads but computes wrong results on
-//! this computer, or does not load), `unsupported`, or another code with its
-//! message. [`Engine::download_model_pack`] resumes from any of them. Every
-//! change is sent as a `model-pack` event, at most ~4 per second while
-//! downloading, and every failure but a pause as a `model_pack_failed`
-//! telemetry event (stage, code and model id only).
-//!
-//! A `checkFailed` is remembered with the files and the app version it
-//! happened with: the next launches show it without preparing the pack again
-//! (the same files would fail the same way), until the user retries, which
-//! downloads the failing model's file again, or an update of the app. Files
-//! the pack no longer uses (1.1.0's int8 DINOv2) are deleted when the engine
-//! opens; when the pack was in use, the new file downloads as soon as the
-//! services start (Maximum chosen, Plus active).
-//!
-//! The models are loaded only when an analysis in Maximum precision runs
-//! (and released after it), the CLIP L/14 text tower only when a project
-//! analysed in Maximum is searched.
-//!
-//! Debug builds only: `PELLI_MODELS_BASE_URL` downloads every pack file from
-//! `<base>/<file name>` (a local server with range support serving your own
-//! copy) instead of asking Pelli, and then needs no Plus.
-
 mod disk;
 mod download;
 
 pub use self::disk::free_space;
 use self::download::{custom_base_url, Stop, Urls};
 use crate::redact::redact;
-use crate::{Engine, EngineError, Result};
+use crate::{log_failure, Engine, EngineError, Result};
 use cull_ml::{MaximumModels, MaximumText, PackFile};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -61,19 +13,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// kv key: files of the pack (name → size, modification time) after a
-/// successful preparation. The pack is `ready` at startup when they still
-/// match.
 const READY_KEY: &str = "model_pack.maximum";
-/// kv key: the preparation that failed its check ([`CheckFailure`]).
 const FAILED_KEY: &str = "model_pack.maximum.failed";
-/// Free space kept beyond what the download still needs.
 const DISK_MARGIN: u64 = 256 * 1024 * 1024;
-/// Minimum time between two `model-pack` events while downloading.
 const EMIT_EVERY: Duration = Duration::from_millis(250);
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// State of the pack (contract `ModelPackState`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum ModelPackState {
@@ -97,22 +42,16 @@ pub enum ModelPackState {
     },
 }
 
-/// The pack as the UI sees it (contract `ModelPack`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelPack {
     pub id: &'static str,
-    /// Total download size.
     pub size_bytes: u64,
-    /// Space used once installed: the files (the pack runs on the CPU, no
-    /// compiled accelerator cache).
     pub disk_bytes: u64,
-    /// Free space on the disk of the data folder, `None` when unknown.
     pub free_bytes: Option<u64>,
     pub state: ModelPackState,
 }
 
-/// Download and installation of the pack, owned by the [`Engine`].
 pub(crate) struct PackManager {
     dir: PathBuf,
     files: Vec<PackFile>,
@@ -120,11 +59,8 @@ pub(crate) struct PackManager {
     cancel: AtomicBool,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     last_emit: Mutex<Option<Instant>>,
-    /// Loaded models (during analyses in Maximum precision).
     models: Mutex<Option<Arc<MaximumModels>>>,
-    /// Loaded text tower (search of projects analysed in Maximum).
     text: Mutex<Option<Arc<MaximumText>>>,
-    /// Pause before attempt `n` of a file: `n` × this.
     retry_delay: Duration,
 }
 
@@ -134,14 +70,11 @@ struct Stamp {
     mtime_ns: u128,
 }
 
-/// A failed preparation, remembered so that the next launches do not run it
-/// again on the same files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CheckFailure {
     stamps: std::collections::BTreeMap<String, Stamp>,
     app_version: String,
-    /// Manifest id of the failing model, when known.
     model: Option<String>,
     message: String,
 }
@@ -175,7 +108,6 @@ impl PackManager {
         self.files.iter().map(|f| f.size).sum()
     }
 
-    /// Bytes of the pack already on disk: complete files and parts.
     fn received(&self) -> u64 {
         self.files
             .iter()
@@ -211,14 +143,12 @@ impl PackManager {
         matches!(*self.state.lock(), ModelPackState::Ready)
     }
 
-    /// Downloading or preparing.
     pub(crate) fn is_busy(&self) -> bool {
         matches!(*self.state.lock(), ModelPackState::Downloading { .. } | ModelPackState::Preparing { .. })
     }
 }
 
 impl Engine {
-    /// The pack as the UI sees it.
     pub fn model_pack(&self) -> ModelPack {
         let p = &self.pack;
         let size = p.total();
@@ -231,7 +161,6 @@ impl Engine {
         }
     }
 
-    /// The pack is installed and its models load.
     pub fn maximum_ready(&self) -> bool {
         self.pack.is_ready()
     }
@@ -265,19 +194,11 @@ impl Engine {
         }
     }
 
-    /// The download failed (or was paused).
     fn pack_failed(&self, code: &str, message: String) {
         self.pack_failed_on("download", code, None, message)
     }
 
-    /// The pack failed at `stage` (`download`, `prepare`: loading and
-    /// checking it after a download or at launch, `load`: loading it for an
-    /// analysis), on the model `model` (manifest id) when known: state
-    /// `failed`, and the `model_pack_failed` telemetry event (stage, code and
-    /// model only: the message may hold a path) unless it is a pause.
     fn pack_failed_on(&self, stage: &str, code: &str, model: Option<&str>, message: String) {
-        // Shown under "Details" for the photographer to copy, and logged: no
-        // user name, no credential.
         let message = redact(&message);
         let (received, total) = (self.pack.received(), self.pack.total());
         log::warn!("Maximum pack: {stage}: {code} ({}): {message}", model.unwrap_or("-"));
@@ -287,23 +208,16 @@ impl Engine {
         );
     }
 
-    /// The remembered failed check, its message redacted again (one stored
-    /// by an earlier build may hold a path).
     fn check_failure(&self) -> Option<CheckFailure> {
         let mut f: CheckFailure = self.kv_get(FAILED_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok())?;
         f.message = redact(&f.message);
         Some(f)
     }
 
-    /// Files of an older pack this version no longer uses (1.1.0's int8
-    /// DINOv2) still on disk.
     fn stale_pack_files_on_disk(&self) -> Vec<String> {
         cull_ml::stale_pack_files().into_iter().filter(|f| self.pack.dir.join(f).is_file()).collect()
     }
 
-    /// Deletes them, and their parts: only once the pack that replaces them
-    /// is ready (downloaded, verified and checked), so that until then the
-    /// version that used them still finds them.
     fn remove_stale_pack_files(&self) {
         for file in cull_ml::stale_pack_files() {
             for name in [file.clone(), format!("{file}.part")] {
@@ -318,14 +232,6 @@ impl Engine {
         }
     }
 
-    /// State of the pack found on disk when the engine opens: `ready` when
-    /// its files are those prepared last time, `failed` (`checkFailed`) when
-    /// this version of the app already failed to prepare them, `preparing`
-    /// (in the background) when they are complete but were never prepared,
-    /// `failed` (`updateRequired`) when an older pack is on disk and its new
-    /// files are not (nothing downloads until the photographer asks), a
-    /// resumable `failed`/`cancelled` when parts are on disk. Never deletes
-    /// nor downloads anything.
     pub(crate) fn init_model_pack(self: &Arc<Self>) {
         let p = &self.pack;
         let older_pack = !self.stale_pack_files_on_disk().is_empty();
@@ -389,8 +295,6 @@ impl Engine {
         }
     }
 
-    /// Public open-source download URLs of the Maximum pack (from `SELO_MODELS_BASE_URL`
-    /// or the compiled-in `models/manifest.json`).
     pub(crate) fn model_urls(&self) -> Urls {
         if let Some(base) = custom_base_url() {
             return self.pack.files.iter().map(|f| (f.file.clone(), format!("{base}/{}", f.file))).collect();
@@ -404,8 +308,6 @@ impl Engine {
         urls
     }
 
-    /// Start or resume the download, in the background (progress through
-    /// `model-pack` events). Open to all users in selo.
     pub fn download_model_pack(self: &Arc<Self>) -> Result<()> {
         let p = &self.pack;
         match *p.state.lock() {
@@ -433,7 +335,7 @@ impl Engine {
                 log::info!("Maximum pack: downloading {} again after its failed check", f.file);
                 let _ = std::fs::remove_file(p.dir.join(&f.file));
             }
-            let _ = self.kv_delete(FAILED_KEY);
+            log_failure("model pack state not saved", self.kv_delete(FAILED_KEY));
         }
         let (received, total) = (p.received(), p.total());
         let needed = total.saturating_sub(received) + DISK_MARGIN;
@@ -468,8 +370,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Stop the download, keeping what is on disk (state `failed` with code
-    /// `cancelled`).
     pub fn cancel_model_pack(&self) -> ModelPack {
         let p = &self.pack;
         let downloading = matches!(*p.state.lock(), ModelPackState::Downloading { .. });
@@ -480,8 +380,6 @@ impl Engine {
         self.model_pack()
     }
 
-    /// Delete the pack (files, parts, loaded models): state `absent`. The
-    /// precision setting stays as it is.
     pub fn remove_model_pack(&self) -> Result<ModelPack> {
         let p = &self.pack;
         p.cancel.store(true, Ordering::SeqCst);
@@ -499,9 +397,6 @@ impl Engine {
         Ok(self.model_pack())
     }
 
-    /// Load every model once and check its results (worker thread), then
-    /// `ready`. A file that fails its checksum is deleted, so a new
-    /// download fetches it again.
     fn prepare_model_pack(&self) {
         let p = &self.pack;
         self.set_pack_state(ModelPackState::Preparing { progress: 0.0 }, false);
@@ -516,13 +411,12 @@ impl Engine {
         if let Err(e) = check {
             return self.pack_check_failed(e, "prepare");
         }
-        let _ = self.kv_delete(FAILED_KEY);
+        log_failure("model pack state not saved", self.kv_delete(FAILED_KEY));
         if let Some(stamps) = p.stamps() {
             if let Ok(j) = serde_json::to_string(&stamps) {
-                let _ = self.kv_set(READY_KEY, &j);
+                log_failure("model pack state not saved", self.kv_set(READY_KEY, &j));
             }
         }
-        // The new pack works: the older one's files can go.
         self.remove_stale_pack_files();
         self.set_pack_state(ModelPackState::Ready, false);
     }
@@ -536,11 +430,11 @@ impl Engine {
                     let _ = std::fs::remove_file(p.dir.join(&f.file));
                     f.id.as_str()
                 });
-                let _ = self.kv_delete(READY_KEY);
+                log_failure("model pack state not saved", self.kv_delete(READY_KEY));
                 self.pack_failed_on(stage, "checksum", model, e.to_string())
             }
             cull_ml::MlError::MissingModel(_) => {
-                let _ = self.kv_delete(READY_KEY);
+                log_failure("model pack state not saved", self.kv_delete(READY_KEY));
                 self.pack_failed_on(stage, "notFound", None, e.to_string())
             }
             cull_ml::MlError::Pack { .. } => self.pack_check_failed(e, stage),
@@ -548,17 +442,13 @@ impl Engine {
         }
     }
 
-    /// A model of the pack does not load or computes wrong results here:
-    /// `checkFailed`, remembered for these files and this version of the app
-    /// (see the module docs).
     fn pack_check_failed(&self, e: cull_ml::MlError, stage: &str) {
         let model = match &e {
             cull_ml::MlError::Pack { model, .. } => Some(model.clone()),
             _ => None,
         };
-        // Stored, then shown again at the next launches: redacted first.
         let message = redact(&e.to_string());
-        let _ = self.kv_delete(READY_KEY);
+        log_failure("model pack state not saved", self.kv_delete(READY_KEY));
         if let Some(stamps) = self.pack.stamps() {
             let failure = CheckFailure {
                 stamps,
@@ -567,15 +457,12 @@ impl Engine {
                 message: message.clone(),
             };
             if let Ok(j) = serde_json::to_string(&failure) {
-                let _ = self.kv_set(FAILED_KEY, &j);
+                log_failure("model pack state not saved", self.kv_set(FAILED_KEY, &j));
             }
         }
         self.pack_failed_on(stage, "checkFailed", model.as_deref(), message)
     }
 
-    /// The pack's models for an analysis in Maximum precision, loaded on
-    /// first use; `None` when the pack is not ready or fails to load (the
-    /// analysis then runs in Standard).
     pub(crate) fn maximum_models(&self) -> Option<Arc<MaximumModels>> {
         if !self.pack.is_ready() {
             return None;
@@ -598,13 +485,10 @@ impl Engine {
         }
     }
 
-    /// Free the pack's models (after an analysis): ~1-2 GB of memory.
     pub(crate) fn release_maximum_models(&self) {
         *self.pack.models.lock() = None;
     }
 
-    /// The CLIP L/14 text tower for searching a project analysed in Maximum
-    /// precision, loaded on first use and kept.
     pub(crate) fn maximum_text(&self) -> Option<Arc<MaximumText>> {
         if !self.pack.is_ready() {
             return None;
@@ -680,12 +564,6 @@ mod tests {
         assert!(p.dir.ends_with("models/maximum"));
     }
 
-    /// A tiny HTTP/1.1 server with range support serving `files` at
-    /// `/<name>` or `/<prefix>/<name>`: the first response of `drop_once` is
-    /// cut after `drop_after` bytes, `corrupt` is served with its bytes
-    /// flipped, every chunk waits `pause`. A prefix in `expired` answers 403,
-    /// like S3 once a presigned URL expired; cutting a response under a
-    /// prefix expires it.
     struct Server {
         port: u16,
         ranges: Arc<Mutex<Vec<(String, u64)>>>,
@@ -757,7 +635,7 @@ mod tests {
                                     if !prefix.is_empty() {
                                         gone.lock().push(prefix);
                                     }
-                                    return; // connection closed mid-body
+                                    return;
                                 }
                             }
                             if out.write_all(chunk).is_err() {
@@ -783,7 +661,6 @@ mod tests {
         }
     }
 
-    /// The files at `<server>/<path>/<file>`.
     fn fixed(server: &Server, path: &str, files: &[&str]) -> Urls {
         files.iter().map(|f| (f.to_string(), format!("http://127.0.0.1:{}/{path}{f}", server.port))).collect()
     }
@@ -839,7 +716,6 @@ mod tests {
         }
         assert_eq!(server.ranges.lock().len(), ATTEMPTS_PER_FILE, "each attempt starts the file over");
         assert!(!engine.pack.dir.join("a.onnx.part").exists() && !engine.pack.dir.join("a.onnx").exists());
-        // A missing file fails at once: one request, no retry.
         let (_tmp, engine) = engine_with(vec![pack_file("zzz", &a)]);
         let before = server.ranges.lock().len();
         match engine.download_files(&fixed(&server, "", &["zzz"])) {
@@ -904,8 +780,6 @@ mod tests {
         }
         assert!(engine.pack.worker.lock().is_none(), "no preparation at launch");
 
-        // Another version of the app (new references, new models): prepared
-        // again, once.
         let older = check_failure_for(&engine, "0.0.1");
         engine.kv_set(FAILED_KEY, &serde_json::to_string(&older).unwrap()).unwrap();
         engine.init_model_pack();
@@ -913,7 +787,6 @@ mod tests {
         if let Some(h) = engine.pack.worker.lock().take() {
             let _ = h.join();
         }
-        // Not a real pack: it fails to load, not on a model's check.
         assert!(matches!(engine.model_pack().state, ModelPackState::Failed { .. }));
     }
 
@@ -940,8 +813,6 @@ mod tests {
 
     const OLD_DINO: &str = "dinov2-base-int8.onnx";
 
-    /// A 1.1.0 pack on disk: its int8 DINOv2 and `a.onnx`; this version
-    /// also needs `b.onnx`.
     fn older_pack(b_size: u64) -> (tempfile::TempDir, Arc<Engine>, Vec<u8>) {
         let a = data(30_000, 1);
         let mut b = pack_file("b.onnx", &data(20_000, 2));
@@ -970,7 +841,6 @@ mod tests {
 
     #[test]
     fn a_failed_update_keeps_the_older_pack() {
-        // Missing URL for the new file.
         let a = data(30_000, 1);
         let mut b_no_url = pack_file("b.onnx", &data(20_000, 2));
         b_no_url.url = None;
@@ -980,13 +850,11 @@ mod tests {
         engine.init_model_pack();
         assert_eq!(engine.download_model_pack().unwrap_err().code(), "unsupported");
         assert!(engine.pack.dir.join(OLD_DINO).is_file());
-        // Disk full.
         let (_tmp, engine, _) = older_pack(u64::MAX / 4);
         engine.init_model_pack();
         assert_eq!(engine.download_model_pack().unwrap_err().code(), "diskFull");
         assert!(engine.pack.dir.join(OLD_DINO).is_file());
         assert!(engine.pack.worker.lock().is_none());
-        // Downloaded, but its preparation fails (not a real pack): still kept.
         let b = data(20_000, 2);
         let server = serve(vec![("b.onnx", b.clone())], None, None, Duration::ZERO);
         let mut fb = pack_file("b.onnx", &b);
@@ -1010,7 +878,6 @@ mod tests {
         let dir = engine.pack.dir.clone();
         std::fs::write(dir.join("b.onnx"), data(20_000, 2)).unwrap();
         std::fs::write(dir.join(format!("{OLD_DINO}.part")), b"x").unwrap();
-        // Prepared and checked (what prepare_model_pack records).
         engine.kv_set(READY_KEY, &serde_json::to_string(&engine.pack.stamps().unwrap()).unwrap()).unwrap();
         engine.init_model_pack();
         assert_eq!(engine.model_pack().state, ModelPackState::Ready);
@@ -1034,7 +901,6 @@ mod tests {
             other => panic!("{other:?}"),
         }
 
-        // Restored at launch: a failure an earlier build stored raw.
         let (a, b) = (data(1000, 1), data(2000, 2));
         let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), pack_file("b.onnx", &b)]);
         std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
@@ -1077,7 +943,6 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // The engine reopened on the same folder offers to resume.
         engine.pack.cancel.store(false, Ordering::SeqCst);
         engine.download_files(&fixed(&server, "", &["a.onnx"])).expect("resume");
         assert_eq!(std::fs::read(engine.pack.dir.join("a.onnx")).unwrap(), a);

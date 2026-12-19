@@ -1,6 +1,5 @@
 import type { AiChanges, CameraStats, DecisionCounts, PhotoView, Precision, RejectionKey, ShootStats, SimilarGroup, SpeedStats, StatsOverview } from '@/lib/contract'
 
-/** A shoot of the simulated engine, as `statsOverview` reads it. */
 export interface MockStatsShoot {
   id: string
   name: string
@@ -10,7 +9,6 @@ export interface MockStatsShoot {
   groups: SimilarGroup[]
 }
 
-/** One analysis that measured photos (the engine's `analysis_run`). */
 export interface MockRun {
   precision: Precision
   photos: number
@@ -19,10 +17,6 @@ export interface MockRun {
 
 const TOP_CAMERAS = 5
 
-/**
- * The statistics of `crates/cull-engine/src/stats.rs`, from the simulated
- * shoots: the totals for everyone, the details with Plus.
- */
 export function mockStats(shoots: MockStatsShoot[], runs: MockRun[]): StatsOverview {
   const counts: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
   const rejections: Partial<Record<RejectionKey, number>> = {}

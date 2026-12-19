@@ -1,6 +1,5 @@
 import { Switch, type SwitchProps } from '@heroui/react'
 
-/** HeroUI switch with the violet accent as "on" colour (the neutral primary is too faint in dark mode). */
 export function Toggle({ classNames, ...props }: SwitchProps) {
   return (
     <Switch

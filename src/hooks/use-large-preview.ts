@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
+import { ignoreFailure } from '@/lib/ignore-failure'
 
-/**
- * Bounded LRU caches for large previews:
- * - `urlCache`: resolved URL promises from the engine (`large_preview` IPC).
- * - `decodedCache`: decoded `HTMLImageElement` references so active + adjacent
- *   pages render instantly with zero black frames, while evicting old textures
- *   (`img.src = ''`) keeps WebView2 RAM/VRAM bounded on 12 GB machines.
- */
 const MAX_URLS = 48
 const MAX_DECODED = 16
 
@@ -34,7 +28,6 @@ function touchDecoded(url: string, img: HTMLImageElement): void {
   }
 }
 
-/** Clears cached preview URLs and releases decoded image textures (e.g. after Clear Cache or project removal). */
 export function clearPreviewCaches(): void {
   urlCache.clear()
   inFlightDecodes.clear()
@@ -50,10 +43,6 @@ export function isImageDecoded(url: string | null | undefined): boolean {
   return true
 }
 
-/**
- * Fetches and asynchronously decodes `url` into the bounded LRU cache.
- * Safe to call multiple times for the same URL (deduplicated).
- */
 export function ensureImageDecoded(url: string): Promise<string> {
   if (!url) return Promise.resolve('')
   const existing = decodedCache.get(url)
@@ -111,7 +100,6 @@ export function loadLargePreview(projectId: string, photoId: string): Promise<st
   const key = `${projectId}:${photoId}`
   let promise = urlCache.get(key)
   if (promise) {
-    // Refresh LRU order.
     urlCache.delete(key)
     urlCache.set(key, promise)
     return promise
@@ -127,11 +115,6 @@ export function loadLargePreview(projectId: string, photoId: string): Promise<st
   return promise
 }
 
-/**
- * Background preloader that waits `delayMs` after navigation settles (so rapid
- * arrow-key flipping never floods NAS/disk I/O), then warms both the engine URL
- * and the browser's decoded image cache with bounded concurrency.
- */
 export function usePreloadLargePreviews(
   projectId: string | null,
   photoIds: (string | null | undefined)[],
@@ -152,13 +135,9 @@ export function usePreloadLargePreviews(
         while (!cancelled && cursor < queue.length) {
           const id = queue[cursor++]
           if (!id) continue
-          try {
-            const url = await loadLargePreview(projectId, id)
-            if (cancelled || !url) continue
-            await ensureImageDecoded(url)
-          } catch {
-            // Background preload failure is non-fatal.
-          }
+          const url = await loadLargePreview(projectId, id).catch(ignoreFailure)
+          if (cancelled || !url) continue
+          await ensureImageDecoded(url).catch(ignoreFailure)
         }
       }
       for (let i = 0; i < workers; i += 1) void pump()
@@ -171,7 +150,6 @@ export function usePreloadLargePreviews(
   }, [projectId, key, delayMs])
 }
 
-/** Large preview of `photoId`; neighbours are preloaded & decoded for instant navigation. */
 export function useLargePreview(
   projectId: string | null,
   photoId: string | null,

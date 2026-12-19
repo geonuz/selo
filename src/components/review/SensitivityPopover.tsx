@@ -3,7 +3,6 @@ import { SlidersHorizontal } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
 import { CriteriaList } from '@/components/criteria/CriteriaList'
-import { toCullError } from '@/lib/api'
 import type { CullSettings, DecisionCounts } from '@/lib/contract'
 import { disabledDetections, normalizeCriteria } from '@/lib/criteria'
 import { formatNumber, formatSignedNumber } from '@/lib/format'
@@ -11,12 +10,8 @@ import { t as translate, useT } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { useAnalysisStore } from '@/store/analysis-store'
 import { useReviewStore } from '@/store/review-store'
+import { notifyError } from '@/lib/notify-error'
 
-/**
- * The criteria as the photographer edits them: shown at once, sent to the
- * engine one recompute at a time (changes made meanwhile are merged into the
- * next one), and confirmed once with the overall change in selected photos.
- */
 function useLiveCriteria(settings: CullSettings | undefined) {
   const recompute = useReviewStore((s) => s.recompute)
   const [draft, setDraft] = useState<CullSettings | null>(null)
@@ -47,7 +42,7 @@ function useLiveCriteria(settings: CullSettings | undefined) {
       q.next = null
       q.before = null
       setDraft(null)
-      notify({ title: translate('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     } finally {
       q.running = false
       void run()
@@ -65,7 +60,6 @@ function useLiveCriteria(settings: CullSettings | undefined) {
   return { value, apply }
 }
 
-/** Live re-run of the decisions on cached measures: instant, marks untouched. */
 export function SensitivityPopover() {
   const t = useT()
   const settings = useReviewStore((s) => s.project?.settings)
@@ -74,7 +68,6 @@ export function SensitivityPopover() {
   const [open, setOpen] = useState(false)
   const { value, apply } = useLiveCriteria(settings)
   if (!value) return null
-  // Something the AI usually checks is off, or artistic blur is on.
   const custom = disabledDetections(value).length > 0 || value.artisticBlur
 
   return (
@@ -92,14 +85,12 @@ export function SensitivityPopover() {
             ) : (
               <span className="relative">
                 <SlidersHorizontal className="size-3.5" />
-                {/* Badge on the icon: the bar keeps its width. */}
                 {custom && <span aria-hidden className="absolute -right-[3px] -top-[3px] size-[7px] rounded-full bg-[#f0ca8e] ring-2 ring-[#161616]" />}
               </span>
             )
           }
           title={custom ? t('review.criteriaCustom') : undefined}
         >
-          {/* Narrow windows keep only the value: long labels (German) would reach the centred tabs. */}
           <span className="max-[1279px]:sr-only">{t('review.sensitivity')}</span>
           <span className="font-semibold text-foreground">{t(`preAnalysis.${value.sensitivity}`)}</span>
           {custom && <span className="sr-only">{t('review.criteriaCustom')}</span>}

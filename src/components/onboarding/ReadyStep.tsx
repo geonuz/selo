@@ -4,7 +4,6 @@ import { LiquidOrb } from '@/components/ui/LiquidOrb'
 import { useT } from '@/lib/i18n'
 import { Scene } from './Scene'
 
-/** The orb holding the infinity sign: nothing is counted. */
 function UnlimitedOrb() {
   return (
     <div className="flex flex-col items-center short:scale-[0.8]">
@@ -21,11 +20,6 @@ function UnlimitedOrb() {
   )
 }
 
-/**
- * Last step of the welcome: ready to drop a first shoot. The anonymous
- * statistics are not asked here: they are explained and switched off in
- * Settings › Privacy.
- */
 export function ReadyStep() {
   const t = useT()
   return <Scene visualClassName="h-[210px] short:h-[160px]" visual={<UnlimitedOrb />} title={t('onboarding.ready.title')} body={t('onboarding.ready.body')} />

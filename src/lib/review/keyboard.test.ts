@@ -104,7 +104,6 @@ describe('keyboard shortcuts (unified Option A)', () => {
   })
 })
 
-/** A fake element sitting inside the given selectors (what `closest` answers). */
 function inside(...selectors: string[]): KeyTarget {
   return { closest: (list: string) => (list.split(',').some((sel) => selectors.includes(sel.trim())) ? {} : null) }
 }

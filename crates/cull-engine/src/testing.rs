@@ -1,12 +1,7 @@
-//! Test helpers: an engine in a temporary folder and an event recorder.
-
 use crate::{Engine, EngineConfig, EventSink};
-use parking_lot::Mutex;
-use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
 
-/// An engine without models in `dir`.
 pub(crate) fn test_engine(dir: &Path, events: Arc<dyn EventSink>) -> Arc<Engine> {
     Engine::open(EngineConfig {
         data_dir: dir.join("data"),
@@ -17,21 +12,4 @@ pub(crate) fn test_engine(dir: &Path, events: Arc<dyn EventSink>) -> Arc<Engine>
         events,
     })
     .unwrap()
-}
-
-/// Every event emitted.
-#[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<(String, Value)>>);
-
-impl Recorder {
-    #[allow(dead_code)]
-    pub(crate) fn named(&self, name: &str) -> Vec<Value> {
-        self.0.lock().iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect()
-    }
-}
-
-impl EventSink for Recorder {
-    fn emit(&self, event: &str, payload: Value) {
-        self.0.lock().push((event.to_string(), payload));
-    }
 }

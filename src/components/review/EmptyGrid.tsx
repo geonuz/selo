@@ -5,7 +5,6 @@ import { useT } from '@/lib/i18n'
 import { useAnalysisStore } from '@/store/analysis-store'
 import { useReviewStore } from '@/store/review-store'
 
-/** Empty grid: per tab, per filter, per search, or photos still coming. */
 export function EmptyGrid() {
   const t = useT()
   const tab = useReviewStore((s) => s.filters.tab)

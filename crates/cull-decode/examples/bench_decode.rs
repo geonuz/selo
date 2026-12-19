@@ -1,17 +1,4 @@
-//! Preview extraction + decode timings on real files.
-//!
-//! ```text
 //! cargo run --release -p cull-decode --example bench_decode -- [FILES|DIRS] [--min 1440] [--iters 7]
-//! # single core:
-//! RAYON_NUM_THREADS=1 taskset -c 0 cargo run --release -p cull-decode --example bench_decode
-//! ```
-//!
-//! Defaults to `samples/raw` (see `scripts/fetch-samples.sh`). For each file
-//! it prints the embedded previews, the one `load_preview` picks, the bytes
-//! read to find it, and the median time of `read_exif`, `load_preview` and
-//! its parts. It then compares decoders on the chosen JPEG: jpeg-decoder with
-//! DCT scaling (what the crate uses) against zune-jpeg full decode followed
-//! by a SIMD resize to the same size, and times resize/encode helpers.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -26,14 +13,11 @@ fn median(mut v: Vec<Duration>) -> f64 {
     v[v.len() / 2].as_secs_f64() * 1000.0
 }
 
-/// Median time in ms (after a warm-up run that fills the page cache).
 fn time<T>(iters: usize, f: impl FnMut() -> T) -> (f64, T) {
     let (med, _, out) = time_min(iters, f);
     (med, out)
 }
 
-/// (median, minimum) in ms. The minimum is the most stable figure on a busy
-/// machine.
 fn time_min<T>(iters: usize, mut f: impl FnMut() -> T) -> (f64, f64, T) {
     let mut out = f();
     let mut ts = Vec::with_capacity(iters);
@@ -153,7 +137,6 @@ fn main() {
                 e.gps.map(|g| format!("{:.4},{:.4}", g.latitude, g.longitude)).unwrap_or_else(|| "-".into()),
             );
         }
-        // Decoder comparison on the chosen and the largest embedded JPEG.
         if let Ok(probe) = &probe {
             let largest = probe.previews.iter().filter(|p| p.is_jpeg).max_by_key(|p| p.width as u64 * p.height as u64);
             for (label, p) in [("chosen", probe.chosen.as_ref()), ("largest", largest)] {
@@ -179,7 +162,6 @@ fn main() {
         }
     }
 
-    // Resize / encode helpers on a typical 1620x1080 preview.
     let img = image::RgbImage::from_fn(1620, 1080, |x, y| {
         image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 256) as u8])
     });
@@ -197,7 +179,6 @@ fn main() {
     println!("\nresize 1620x1080 -> 1024: fast_image_resize CatmullRom {t_fir:.2} ms | image Triangle {t_tri:.2} ms | image CatmullRom {t_cr:.2} ms");
     println!("encode 512x341 q85: jpeg-encoder {t_enc:.2} ms | image {t_enc_img:.2} ms");
 
-    // Throughput the way the engine runs: every core busy, one file each.
     {
         use rayon::prelude::*;
         let sources: Vec<SourceFile> = files

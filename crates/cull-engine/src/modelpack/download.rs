@@ -1,6 +1,3 @@
-//! Download of the pack's files: resumed where it stopped, each file checked
-//! against its SHA-256 then renamed into place.
-
 use super::{part_path, stamp, ModelPackState};
 use crate::redact::redact;
 use crate::Engine;
@@ -12,21 +9,13 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-/// Attempts per file (network errors resume; a checksum mismatch starts the
-/// file over).
 pub(super) const ATTEMPTS_PER_FILE: usize = 3;
 const READ_CHUNK: usize = 256 * 1024;
 
-/// Why a download stopped.
 #[derive(Debug)]
 pub(super) enum Stop {
     Cancelled,
-    /// `model`: manifest id of the file that failed, when one did.
-    Failed {
-        code: &'static str,
-        message: String,
-        model: Option<String>,
-    },
+    Failed { code: &'static str, message: String, model: Option<String> },
 }
 
 fn failed(code: &'static str, message: impl Into<String>) -> Stop {
@@ -34,7 +23,6 @@ fn failed(code: &'static str, message: impl Into<String>) -> Stop {
 }
 
 impl Stop {
-    /// The failure of file `f`.
     pub(super) fn of(self, f: &PackFile) -> Stop {
         match self {
             Stop::Failed { code, message, model: None } => Stop::Failed { code, message, model: Some(f.id.clone()) },
@@ -51,9 +39,6 @@ fn io_stop(path: &Path, e: std::io::Error) -> Stop {
     }
 }
 
-/// Optional base URL override (`SELO_MODELS_BASE_URL` or `PELLI_MODELS_BASE_URL`):
-/// downloads every pack file from `<base>/<file name>` (useful for local mirrors
-/// or self-hosted releases).
 pub(super) fn custom_base_url() -> Option<String> {
     for var in ["SELO_MODELS_BASE_URL", "PELLI_MODELS_BASE_URL"] {
         if let Ok(base) = std::env::var(var) {
@@ -66,7 +51,6 @@ pub(super) fn custom_base_url() -> Option<String> {
     None
 }
 
-/// File name → URL.
 pub(super) type Urls = HashMap<String, String>;
 
 fn agent() -> ureq::Agent {
@@ -83,11 +67,9 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// Progress of a download, shared by the files.
 struct Progress {
     received: u64,
     total: u64,
-    /// Bytes per second, smoothed.
     rate: Option<f64>,
     window: (Instant, u64),
 }
@@ -105,7 +87,6 @@ impl Progress {
 }
 
 impl Engine {
-    /// Download every missing file (worker thread).
     pub(super) fn download_files(&self, urls: &Urls) -> std::result::Result<(), Stop> {
         let p = &self.pack;
         let agent = agent();
@@ -118,7 +99,7 @@ impl Engine {
         for f in &p.files {
             let dest = p.dir.join(&f.file);
             if stamp(&dest).is_some_and(|s| s.size == f.size) {
-                continue; // complete (its checksum is verified when preparing)
+                continue;
             }
             let mut attempts = 0;
             loop {
@@ -158,8 +139,6 @@ impl Engine {
         Ok(())
     }
 
-    /// One attempt at one file from one URL: resume its part, verify,
-    /// rename into place.
     fn fetch(
         &self,
         agent: &ureq::Agent,
@@ -187,7 +166,6 @@ impl Engine {
                 206 => true,
                 200 => false,
                 416 => {
-                    // The server has nothing past `have`: start over.
                     let _ = std::fs::remove_file(&part);
                     progress.lock().received -= have;
                     return Err(failed("internal", format!("HTTP 416 for {} at {have}", f.file)));

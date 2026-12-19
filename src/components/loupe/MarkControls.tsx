@@ -5,11 +5,6 @@ import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useReviewStore } from '@/store/review-store'
 
-/**
- * Unified 4-tier editorial curation controls for the focused photo:
- * Exclude (Q), Hold/Review (W), Candidate (E), Select (R),
- * plus collaborative review vote controls (Tab / Y / N) when active.
- */
 export function MarkControls({ photo }: { photo: PhotoView }) {
   const t = useT()
   const project = useReviewStore((s) => s.project)

@@ -1,12 +1,5 @@
-//! Minimal protobuf rewriting of an ONNX model: turn fixed dimensions of the
-//! declared graph inputs/outputs into symbolic ones.
-//!
-//! YuNet 2023mar is fully convolutional (its reshapes use `-1`, its resizes
-//! use scales) but the published ONNX declares a fixed `1x3x640x640` input,
-//! which ONNX Runtime enforces. Declaring H/W symbolic lets us run it at the
-//! photo's aspect ratio (640x448 for 3:2 instead of a letterboxed 640x640)
-//! and at 1280 px for group shots. Weights and nodes are untouched; the
-//! checksum is verified on the original file.
+//! YuNet is fully convolutional but its ONNX file declares a fixed 640x640 input: H and W are made
+//! symbolic. The checksum is verified on the original file.
 
 use crate::{MlError, Result};
 
@@ -39,8 +32,6 @@ fn write_varint(out: &mut Vec<u8>, mut v: u64) {
     }
 }
 
-/// One field of a protobuf message: number, wire type, and the byte range of
-/// the whole field (key included) plus its payload range for wire type 2.
 struct Field {
     number: u64,
     wire: u8,
@@ -91,9 +82,6 @@ fn write_len_field(out: &mut Vec<u8>, number: u64, payload: &[u8]) {
     out.extend_from_slice(payload);
 }
 
-/// Copy `msg`, replacing the payload of every length-delimited field
-/// `number` by `f(index, payload)` (index among the fields with that number).
-/// Rewrites the payload of one length-delimited field.
 type FieldMap<'a> = dyn FnMut(usize, &[u8]) -> Result<Vec<u8>> + 'a;
 
 fn map_field(msg: &[u8], number: u64, f: &mut FieldMap<'_>) -> Result<Vec<u8>> {
@@ -117,8 +105,6 @@ fn string_field(msg: &[u8], number: u64) -> Option<String> {
     String::from_utf8(msg[f.payload.clone()].to_vec()).ok()
 }
 
-/// `TensorShapeProto` with the dimensions selected by `param(dim_index)`
-/// replaced by `dim_param`.
 fn patch_shape(shape: &[u8], param: &dyn Fn(usize) -> Option<&'static str>) -> Result<Vec<u8>> {
     // TensorShapeProto.dim = 1; Dimension.dim_param = 2.
     map_field(shape, 1, &mut |i, dim| match param(i) {
@@ -138,8 +124,6 @@ fn patch_value_info(vi: &[u8], param: &dyn Fn(usize) -> Option<&'static str>) ->
     })
 }
 
-/// Make the declared H/W of graph input `input_name` (NCHW) and dimension 1
-/// of every graph output symbolic.
 pub(crate) fn make_spatial_dims_dynamic(model: &[u8], input_name: &str) -> Result<Vec<u8>> {
     let input_param = |i: usize| match i {
         2 => Some("height"),
@@ -190,7 +174,6 @@ mod tests {
 
     #[test]
     fn patches_a_synthetic_value_info() {
-        // Dimension{dim_value: 640}
         let mut dim = Vec::new();
         write_varint(&mut dim, 1 << 3);
         write_varint(&mut dim, 640);
@@ -208,13 +191,12 @@ mod tests {
         let mut graph = Vec::new();
         write_len_field(&mut graph, 11, &vi);
         let mut model = Vec::new();
-        write_varint(&mut model, 1 << 3); // ir_version = 7
+        write_varint(&mut model, 1 << 3);
         write_varint(&mut model, 7);
         write_len_field(&mut model, 7, &graph);
         let out = make_spatial_dims_dynamic(&model, "input").unwrap();
         let s = String::from_utf8_lossy(&out);
         assert!(s.contains("height") && s.contains("width"));
-        // Two dims keep their value (N, C), two became symbolic.
         assert_eq!(out.windows(2).filter(|w| w == &[0x08, 0x80]).count(), 2);
     }
 }

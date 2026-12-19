@@ -1,12 +1,10 @@
-/** Small deterministic PRNG (mulberry32) so mock shoots are reproducible. */
+// mulberry32
 export interface Rng {
-  /** float in [0, 1) */
   next(): number
   range(min: number, max: number): number
   int(min: number, maxInclusive: number): number
   pick<T>(items: readonly T[]): T
   chance(probability: number): boolean
-  /** roughly normal, mean 0, sd 1 (sum of uniforms) */
   gauss(): number
 }
 
@@ -29,7 +27,7 @@ export function createRng(seed: number): Rng {
   }
 }
 
-/** Stable 32-bit hash of a string (FNV-1a). */
+// FNV-1a
 export function hashString(value: string): number {
   let h = 0x811c9dc5
   for (let i = 0; i < value.length; i++) {

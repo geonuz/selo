@@ -57,7 +57,6 @@ export interface MockProjectDef {
   seed: number
   scenes: SceneKind[]
   twins: boolean
-  /** day of the shoot (days before now) */
   shotDaysAgo: number
   openedDaysAgo: number
   analyzed: { daysAgo: number } | null
@@ -235,10 +234,6 @@ export function daysAgo(days: number, now = Date.now()): number {
   return Math.round(now - days * DAY)
 }
 
-/**
- * Midnight `days` ago, in UTC: EXIF capture times carry no time zone and the
- * engine reads them as UTC, so the UI formats them in UTC too.
- */
 export function shootDay(days: number, now = Date.now()): number {
   const d = new Date(now - days * DAY)
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())

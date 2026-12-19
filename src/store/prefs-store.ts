@@ -4,32 +4,25 @@ import type { ColorLabel, Language, XmpDecision, XmpExportOptions } from '@/lib/
 import { isLanguage } from '@/lib/i18n'
 import { resolveLabelLanguage } from '@/lib/label-names'
 
-/** Stars (0..5, -1 = rejected) and colour label the XMP sidecars get for each decision. */
 export interface XmpMapping {
   rating: Record<XmpDecision, number>
   label: Record<XmpDecision, ColorLabel>
-  /** language of the colour names written in the sidecars, Lightroom's; null: the app language */
   labelLanguage: Language | null
 }
 
-/** "To review" gets its colour only: two stars would collide with the photographer's own star system. */
 export const DEFAULT_XMP_MAPPING: XmpMapping = {
   rating: { selected: 3, toReview: 0, rejected: -1 },
   label: { selected: 'green', toReview: 'yellow', rejected: 'red' },
   labelLanguage: null,
 }
 
-/** Per-user UI conveniences, kept in localStorage (never required to work). */
 export interface PrefsState {
-  /** target thumbnail width in px */
   thumbSize: number
   sidebarOpen: boolean
   inspectorOpen: boolean
   autoAdvance: boolean
   includeSubfolders: boolean
-  /** small chimes when an analysis or an export ends */
   sounds: boolean
-  /** what the export writes in the XMP sidecars (the photographer's own marks always win) */
   xmpMapping: XmpMapping
   setThumbSize: (size: number) => void
   toggleSidebar: () => void
@@ -44,15 +37,10 @@ export interface PrefsState {
 export const THUMB_MIN = 120
 export const THUMB_MAX = 360
 
-/** What the export sends for the XMP sidecars: the mapping, with the label names' language resolved. */
 export function xmpExportMapping(mapping: XmpMapping, appLanguage: Language): Pick<XmpExportOptions, 'rating' | 'label' | 'labelLanguage'> {
   return { rating: mapping.rating, label: mapping.label, labelLanguage: resolveLabelLanguage(mapping.labelLanguage, appLanguage) }
 }
 
-/**
- * Preferences saved by an earlier version, brought up to date. Version 1
- * had no label language: the sidecars follow the app language, as before.
- */
 export function migratePrefs(persisted: unknown): Partial<PrefsState> {
   const state = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<PrefsState>
   const mapping = state.xmpMapping as Partial<XmpMapping> | undefined
@@ -123,7 +111,6 @@ export const usePrefsStore = create<PrefsState>()(
       version: 2,
       storage: createJSONStorage(() => safeStorage),
       migrate: (persisted) => migratePrefs(persisted) as PrefsState,
-      // A partial or older saved mapping never leaves a field undefined.
       merge: (persisted, current) => ({ ...current, ...migratePrefs(persisted) }),
       partialize: (s) => ({
         thumbSize: s.thumbSize,

@@ -1,45 +1,28 @@
-//! JPEG stream handling: header parsing (frame size, EXIF/XMP location),
-//! DCT-scaled decoding, extent detection for the fallback scanner and APP1
-//! editing for [`crate::best_jpeg_bytes`].
-
 use image::RgbImage;
 
 use crate::fault::{guard, FResult, Fault};
 use crate::source::{ByteSource, MemSource};
 use crate::tiff::{Endian, Tiff};
 
-/// Upper bound for jpeg-decoder's internal buffers (a 100 MP progressive
-/// JPEG needs ~600 MB of coefficients; anything above is hostile).
 const MAX_DECODE_BUFFER: usize = 1 << 30;
-/// Most segments we walk before giving up on a header.
 const MAX_SEGMENTS: usize = 1024;
 
 const EXIF_ID: &[u8] = b"Exif\0\0";
 const XMP_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const MPF_ID: &[u8] = b"MPF\0";
 
-/// What the markers before the scan data say about a JPEG stream.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JpegHeader {
     pub width: u32,
     pub height: u32,
     pub components: u8,
     pub progressive: bool,
-    /// Absolute offset and length of the TIFF stream of the APP1 Exif segment.
     pub exif: Option<(u64, usize)>,
-    /// Absolute offset and length of the whole APP1 Exif segment (marker included).
     pub exif_segment: Option<(u64, usize)>,
-    /// Absolute offset and length of the XMP packet (APP1).
     pub xmp: Option<(u64, usize)>,
-    /// Absolute offset and length of the Multi-Picture Format index (APP2
-    /// `MPF`, TIFF stream): where the camera stored its other images.
     pub mpf: Option<(u64, usize)>,
 }
 
-/// Parses the markers of the JPEG stream at `offset` (at most `limit` bytes
-/// long) up to its frame header. Only DCT frames we can decode are accepted:
-/// baseline, extended sequential and progressive Huffman (SOF0/1/2). Lossless
-/// JPEG (the RAW data of CR2/DNG) and arithmetic coding are rejected.
 pub(crate) fn read_header(src: &mut dyn ByteSource, offset: u64, limit: u64) -> FResult<JpegHeader> {
     let end = offset.saturating_add(limit).min(src.len());
     if offset.saturating_add(4) > end {
@@ -61,11 +44,11 @@ pub(crate) fn read_header(src: &mut dyn ByteSource, offset: u64, limit: u64) -> 
         let m = b[1];
         match m {
             0xFF => {
-                pos += 1; // fill byte
+                pos += 1;
                 continue;
             }
             0x01 | 0xD0..=0xD8 => {
-                pos += 2; // standalone markers
+                pos += 2;
                 continue;
             }
             0xD9 | 0xDA => return Err(Fault::corrupt("JPEG scan data before frame header")),
@@ -119,7 +102,6 @@ pub(crate) fn read_header(src: &mut dyn ByteSource, offset: u64, limit: u64) -> 
                     h.xmp = Some((payload + XMP_ID.len() as u64, body - XMP_ID.len()));
                 }
             }
-            // An optional index: a read error only means no MPF preview.
             0xE2 if seg_len >= 2 + 8 + MPF_ID.len() as u64
                 && h.mpf.is_none()
                 && src.read_at(payload, MPF_ID.len()).is_ok_and(|id| id == MPF_ID) =>
@@ -134,16 +116,10 @@ pub(crate) fn read_header(src: &mut dyn ByteSource, offset: u64, limit: u64) -> 
     Err(Fault::corrupt("no JPEG frame header found"))
 }
 
-/// MP entry types of the camera's large previews (CIPA DC-007: "Large
-/// Thumbnail", VGA and Full-HD classes).
+/// CIPA DC-007 "Large Thumbnail", VGA and Full-HD classes.
 const MPF_LARGE_THUMBNAILS: [u32; 2] = [0x01_0001, 0x01_0002];
-/// MP Entry tag of the MP Index IFD.
 const MPF_ENTRY_TAG: u16 = 0xB002;
 
-/// Byte ranges (absolute offset, length) of the large previews a camera JPEG
-/// lists in its Multi-Picture Format index (Sony, Nikon, Canon, Fujifilm
-/// store a ~1616-1920 px copy after the main image). `mpf` is the MPF TIFF
-/// stream; `base` its absolute offset in the file.
 pub(crate) fn mpf_previews(mpf: &[u8], base: u64) -> Vec<(u64, u64)> {
     let endian = match mpf.get(..4) {
         Some(b"II*\0") => Endian::Little,
@@ -177,13 +153,10 @@ pub(crate) fn mpf_previews(mpf: &[u8], base: u64) -> Vec<(u64, u64)> {
     entries().unwrap_or_default()
 }
 
-/// Header of an in-memory JPEG.
 pub(crate) fn read_header_mem(data: &[u8]) -> FResult<JpegHeader> {
     read_header(&mut MemSource::new(data), 0, data.len() as u64)
 }
 
-/// Largest IDCT reduction (1, 2, 4 or 8) that keeps the long edge at least
-/// `min_long_edge`.
 pub(crate) fn scale_denominator(long_edge: u32, min_long_edge: u32) -> u32 {
     for d in [8u32, 4, 2] {
         if long_edge.div_ceil(d) >= min_long_edge {
@@ -193,17 +166,10 @@ pub(crate) fn scale_denominator(long_edge: u32, min_long_edge: u32) -> u32 {
     1
 }
 
-/// Output size of a `w`×`h` JPEG decoded with 1/`denom` IDCT scaling.
 pub(crate) fn scaled_size(w: u32, h: u32, denom: u32) -> (u32, u32) {
     (w.div_ceil(denom), h.div_ceil(denom))
 }
 
-/// Decodes a JPEG with DCT scaling: the output is the smallest 1/1, 1/2, 1/4
-/// or 1/8 reduction whose long edge is still >= `min_long_edge`.
-///
-/// Reduced sizes use [`crate::fastjpeg`] (2–4× faster than jpeg-decoder on
-/// camera JPEGs), full size uses zune-jpeg (SIMD); jpeg-decoder handles
-/// everything they decline (progressive, CMYK, odd sampling, damaged data).
 pub(crate) fn decode_scaled(data: &[u8], min_long_edge: u32) -> FResult<RgbImage> {
     if let Ok(h) = read_header_mem(data) {
         let denom = scale_denominator(h.width.max(h.height), min_long_edge);
@@ -220,7 +186,6 @@ pub(crate) fn decode_scaled(data: &[u8], min_long_edge: u32) -> FResult<RgbImage
     decode_scaled_reference(data, min_long_edge)
 }
 
-/// Full-size decode with zune-jpeg.
 fn decode_full_zune(data: &[u8]) -> FResult<RgbImage> {
     let options =
         zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGB);
@@ -239,7 +204,6 @@ fn decode_full_zune(data: &[u8]) -> FResult<RgbImage> {
     RgbImage::from_raw(w, h, rgb).ok_or_else(|| Fault::corrupt("short JPEG output"))
 }
 
-/// jpeg-decoder with its own DCT scaling: the reference implementation.
 pub(crate) fn decode_scaled_reference(data: &[u8], min_long_edge: u32) -> FResult<RgbImage> {
     guard("JPEG", || {
         let mut dec = jpeg_decoder::Decoder::new(data);
@@ -280,7 +244,6 @@ fn to_rgb(info: jpeg_decoder::ImageInfo, pixels: Vec<u8>) -> FResult<RgbImage> {
             .chunks_exact(4)
             .take(n)
             .flat_map(|p| {
-                // Adobe CMYK as returned by jpeg-decoder (same as `image`).
                 let k = 255 - p[3] as u16;
                 [p[0], p[1], p[2]].map(|c| (((255 - c as u16) * k) / 255) as u8)
             })
@@ -289,9 +252,6 @@ fn to_rgb(info: jpeg_decoder::ImageInfo, pixels: Vec<u8>) -> FResult<RgbImage> {
     RgbImage::from_raw(w, h, rgb).ok_or_else(|| Fault::corrupt("JPEG decoder returned a short buffer"))
 }
 
-/// End (exclusive, relative to `data`) of the JPEG stream starting at
-/// `start`, found by walking its segments and entropy-coded data up to EOI.
-/// Used by the fallback scanner on formats whose structure we don't parse.
 pub(crate) fn stream_end(data: &[u8], start: usize) -> Option<usize> {
     if data.get(start..start + 2)? != [0xFF, 0xD8] {
         return None;
@@ -299,7 +259,6 @@ pub(crate) fn stream_end(data: &[u8], start: usize) -> Option<usize> {
     let mut pos = start + 2;
     let mut seen_frame = false;
     for _ in 0..MAX_SEGMENTS {
-        // Skip fill bytes.
         while data.get(pos) == Some(&0xFF) && data.get(pos + 1) == Some(&0xFF) {
             pos += 1;
         }
@@ -328,8 +287,6 @@ pub(crate) fn stream_end(data: &[u8], start: usize) -> Option<usize> {
             if !seen_frame {
                 return None;
             }
-            // Entropy-coded data: runs until a marker that is neither a
-            // stuffed 0xFF00 nor a restart marker.
             let mut i = pos;
             loop {
                 let rel = memchr_ff(data.get(i..)?)?;
@@ -351,20 +308,13 @@ fn memchr_ff(hay: &[u8]) -> Option<usize> {
     hay.iter().position(|&b| b == 0xFF)
 }
 
-// ---------------------------------------------------------------------------
-// APP1 editing (orientation of exported JPEGs)
-// ---------------------------------------------------------------------------
-
-/// Orientation tag found in a JPEG's own EXIF.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OrientationSlot {
     pub value: u16,
-    /// Absolute byte position of the 2-byte value inside the JPEG.
     pub pos: usize,
     pub endian: Endian,
 }
 
-/// The orientation tag of a JPEG's EXIF IFD0, if there is one.
 pub(crate) fn orientation_slot(jpeg: &[u8], header: &JpegHeader) -> Option<OrientationSlot> {
     let (off, len) = header.exif?;
     let off = usize::try_from(off).ok()?;
@@ -381,7 +331,6 @@ pub(crate) fn orientation_slot(jpeg: &[u8], header: &JpegHeader) -> Option<Orien
     Some(OrientationSlot { value, pos, endian: tiff.endian })
 }
 
-/// Builds an APP1 Exif segment (marker included) around a TIFF stream.
 pub(crate) fn app1_segment(tiff: &[u8]) -> Option<Vec<u8>> {
     let len = 2 + EXIF_ID.len() + tiff.len();
     let len = u16::try_from(len).ok()?;
@@ -393,7 +342,6 @@ pub(crate) fn app1_segment(tiff: &[u8]) -> Option<Vec<u8>> {
     Some(seg)
 }
 
-/// Inserts (or replaces) the APP1 Exif segment of a JPEG.
 pub(crate) fn set_exif_segment(jpeg: &[u8], header: &JpegHeader, segment: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(jpeg.len() + segment.len());
     if let Some((start, len)) = header.exif_segment {
@@ -405,7 +353,7 @@ pub(crate) fn set_exif_segment(jpeg: &[u8], header: &JpegHeader, segment: &[u8])
             return out;
         }
     }
-    // After SOI, and after a leading JFIF APP0 (which must stay first).
+    // A leading JFIF APP0 must stay first.
     let mut at = 2.min(jpeg.len());
     if jpeg.get(2..4) == Some(&[0xFF, 0xE0]) {
         if let Some(l) = jpeg.get(4..6).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize) {
@@ -424,7 +372,6 @@ pub(crate) fn set_exif_segment(jpeg: &[u8], header: &JpegHeader, segment: &[u8])
 pub(crate) mod test_util {
     use image::{Rgb, RgbImage};
 
-    /// A colourful test pattern that survives JPEG compression.
     pub(crate) fn pattern(w: u32, h: u32) -> RgbImage {
         RgbImage::from_fn(w, h, |x, y| {
             Rgb([
@@ -485,7 +432,6 @@ mod tests {
         assert!(decode_scaled(b"\xFF\xD8\xFF\xD9", 100).is_err());
         let mut data = jpeg(200, 100);
         data.truncate(data.len() / 2);
-        // Truncated scan data: either an error or a (partially grey) image, never a panic.
         let _ = decode_scaled(&data, 50);
         for cut in [3usize, 10, 30, 100, 200] {
             let d = jpeg(64, 64);
@@ -505,9 +451,7 @@ mod tests {
         let h2 = read_header_mem(&out).unwrap();
         let slot = orientation_slot(&out, &h2).unwrap();
         assert_eq!(slot.value, 6);
-        // Still decodes.
         assert_eq!(decode_scaled(&out, 0).unwrap().dimensions(), (4, 2));
-        // Replacing keeps a single EXIF segment.
         let seg3 = app1_segment(&crate::exif_write::orientation_only(3)).unwrap();
         let out3 = set_exif_segment(&out, &h2, &seg3);
         assert_eq!(out3.len(), out.len());

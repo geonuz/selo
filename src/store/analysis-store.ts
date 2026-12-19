@@ -5,7 +5,6 @@ import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { playSound } from '@/lib/sound'
 
-/** A photo that just went through the analysis (the analysis screen shows the last ones). */
 export interface RecentPhoto {
   id: string
   thumbUrl: string
@@ -21,12 +20,9 @@ const MOVES_MAX = 8
 
 export interface AnalysisState {
   projectId: string | null
-  /** project being analysed (name and size for the analysis screen) */
   project: ProjectSummary | null
   recent: RecentPhoto[]
-  /** recent pile-to-pile reclassifications to animate gliding between categories */
   moves: QueuedMove[]
-  /** decisions of the photos analysed by this run only (a rerun starts from zero) */
   counts: DecisionCounts
   running: boolean
   cancelled: boolean
@@ -46,9 +42,7 @@ export interface AnalysisState {
 }
 
 const ZERO: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
-/** Decision of each photo of the current run, so a photo sent twice counts once. */
 let decided = new Map<string, FinalDecision>()
-/** True once the engine sends authoritative post-decide counts in `analysis-progress`. */
 let hasAuthoritativeCounts = false
 let moveSeq = 0
 
@@ -167,7 +161,6 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   onDone: (summary) => {
     const s = get()
     if (summary.projectId !== s.projectId) return
-    // A cancelled run also ends with a summary: only a real end celebrates.
     if (!s.running) return
     set({ running: false, lastSummary: summary, progress: null })
     playSound('analysisDone')

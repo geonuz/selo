@@ -1,5 +1,3 @@
-//! Folder scanning: photo files, RAW+JPEG pairing, XMP sidecars.
-
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
@@ -10,17 +8,12 @@ use cull_types::{FileKind, PhotoAsset, SourceFile};
 
 use crate::{DecodeError, Result, ScanOptions};
 
-/// Deepest folder nesting we walk (protects against pathological trees).
 const MAX_DEPTH: usize = 64;
 
-/// System folders never worth walking, whatever the options say.
 const SYSTEM_DIRS: &[&str] = &["$recycle.bin", "system volume information", "@eadir", "#recycle", "lost+found"];
 
-/// Files that are never photos even with an image extension.
 fn is_ignored_file(name: &str) -> bool {
-    name.starts_with('.') // hidden, `._*` AppleDouble, `.DS_Store`
-        || name.eq_ignore_ascii_case("thumbs.db")
-        || name.eq_ignore_ascii_case("desktop.ini")
+    name.starts_with('.') || name.eq_ignore_ascii_case("thumbs.db") || name.eq_ignore_ascii_case("desktop.ini")
 }
 
 #[derive(Debug, Clone)]
@@ -33,7 +26,6 @@ struct Found {
 struct Walk<'a> {
     opts: &'a ScanOptions,
     skip_prefixes: Vec<String>,
-    /// Canonical root, to keep symlinked files inside the tree.
     canon_root: PathBuf,
     assets: Vec<PhotoAsset>,
 }
@@ -70,7 +62,6 @@ impl Walk<'_> {
             }
         };
         let mut photos: Vec<Found> = Vec::new();
-        // Lower-cased sidecar file name → path.
         let mut sidecars: HashMap<String, PathBuf> = HashMap::new();
         let mut subdirs: Vec<(String, PathBuf)> = Vec::new();
 
@@ -82,9 +73,7 @@ impl Walk<'_> {
             let path = entry.path();
             let Ok(ft) = entry.file_type() else { continue };
             let meta = if ft.is_symlink() {
-                // Symlinked folders are never followed (outside the tree they
-                // escape it, inside it they duplicate it). Symlinked files are
-                // kept when they resolve inside the tree.
+                // A symlinked folder either escapes the tree or duplicates it.
                 match fs::canonicalize(&path) {
                     Ok(target) if target.starts_with(&self.canon_root) => match fs::metadata(&target) {
                         Ok(m) if m.is_file() => m,
@@ -151,7 +140,6 @@ impl Walk<'_> {
         SYSTEM_DIRS.contains(&lower.as_str()) || self.skip_prefixes.iter().any(|p| lower.starts_with(p.as_str()))
     }
 
-    /// Turns the photos of one folder into assets.
     fn emit(&mut self, rel: &str, mut photos: Vec<Found>, sidecars: &HashMap<String, PathBuf>) {
         photos.sort_by(|a, b| natural_cmp(&a.name, &b.name));
         let mut groups: Vec<(String, Vec<Found>)> = Vec::new();
@@ -169,8 +157,7 @@ impl Walk<'_> {
         for (key, files) in groups {
             let assets =
                 if self.opts.pair_raw_jpeg { pair(files) } else { files.into_iter().map(|f| (f, vec![])).collect() };
-            // `IMG_1.xmp` belongs to the RAW when RAW and JPEG are separate
-            // assets (that is where Lightroom/Capture One write it).
+            // Lightroom and Capture One write `IMG_1.xmp` for the RAW.
             let stem_owner = assets.iter().position(|(p, _)| p.file.kind == FileKind::Raw).unwrap_or(0);
             for (i, (primary, companions)) in assets.into_iter().enumerate() {
                 let exact = sidecars.get(&format!("{}.xmp", primary.name.to_lowercase()));
@@ -189,15 +176,12 @@ impl Walk<'_> {
     }
 }
 
-/// Files sharing a stem → assets. A RAW absorbs every other image of its
-/// stem; a JPEG absorbs its HEIF twin; anything else stays separate.
 fn pair(mut files: Vec<Found>) -> Vec<(Found, Vec<Found>)> {
     if files.len() == 1 {
         return files.into_iter().map(|f| (f, vec![])).collect();
     }
     let raw_rank = |f: &Found| -> Option<u8> {
         (f.file.kind == FileKind::Raw).then(|| {
-            // Prefer the camera's own RAW over a converted DNG.
             let dng = f.name.to_lowercase().ends_with(".dng");
             u8::from(dng)
         })
@@ -216,7 +200,6 @@ fn pair(mut files: Vec<Found>) -> Vec<(Found, Vec<Found>)> {
     files.into_iter().map(|f| (f, vec![])).collect()
 }
 
-/// Hex SHA-1 of the ASCII-lowercased relative path.
 pub(crate) fn asset_id(rel_path: &str) -> String {
     sha1_smol::Sha1::from(rel_path.to_ascii_lowercase().as_bytes()).digest().to_string()
 }
@@ -244,8 +227,6 @@ fn is_hidden_entry(_entry: &fs::DirEntry) -> bool {
     false
 }
 
-/// Natural ordering of `/`-separated paths: folder by folder, digit runs
-/// compared as numbers (IMG_2 < IMG_10), letters case-insensitively.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     let mut ai = a.split('/');
     let mut bi = b.split('/');
@@ -313,7 +294,6 @@ mod tests {
             vec!["a/IMG_3.jpg", "a/IMG_20.jpg", "B/x.jpg", "IMG_1.CR3", "img_2.cr3", "IMG_002.JPG", "IMG_10.CR3"]
         );
         assert_eq!(natural_cmp("x", "x"), Ordering::Equal);
-        // Folder by folder: "a" comes before "a-1", whatever "/" and "-" weigh.
         assert_eq!(natural_cmp("a/IMG_9.jpg", "a-1/IMG_1.jpg"), Ordering::Less);
         assert_eq!(natural_cmp("DSC_0099", "DSC_0100"), Ordering::Less);
     }
@@ -321,7 +301,6 @@ mod tests {
     #[test]
     fn ids() {
         assert_eq!(asset_id("Day1/IMG_0001.CR3"), asset_id("day1/img_0001.cr3"));
-        // SHA-1("abc")
         assert_eq!(asset_id("ABC"), "a9993e364706816aba3e25717850c26c9cd0d89d");
     }
 }

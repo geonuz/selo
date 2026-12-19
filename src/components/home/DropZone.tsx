@@ -8,7 +8,6 @@ import { useT } from '@/lib/i18n'
 import { ARRIVAL_S } from '@/lib/sound'
 import { useAppStore } from '@/store/app-store'
 
-/** Orb diameter, smaller on short windows so the recent shoots still fit. */
 const ORB = 224
 const ORB_SHORT = 184
 const RADIUS = 32
@@ -21,7 +20,6 @@ const ICON_SWAP = {
 
 type ZoneState = 'idle' | 'over' | 'busy'
 
-/** Text that changes with the state: soft blur-in, quicker exit. */
 function SwapText({ id, children, className }: { id: string; children: string; className: string }) {
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -38,11 +36,6 @@ function SwapText({ id, children, className }: { id: string; children: string; c
   )
 }
 
-/**
- * The outline of the drop target: hidden at rest, a faint dashed frame when
- * the pointer (or keyboard focus) is on the zone, violet with marching
- * dashes while a folder is dragged over the window.
- */
 function DropFrame({ state }: { state: ZoneState }) {
   return (
     <svg
@@ -70,16 +63,8 @@ function DropFrame({ state }: { state: ZoneState }) {
   )
 }
 
-/**
- * The one action of the home screen: a liquid orb that reaches for the
- * pointer, in a zone that outlines itself on hover. Drop a shoot folder on
- * the window, or click anywhere in the zone to choose one; the analysis
- * starts right away.
- */
-/** The orb's arrival: it comes from afar (tiny, out of focus) and lands at ARRIVAL_S. */
 const ARRIVAL = { duration: ARRIVAL_S + 0.4, ease: [0.18, 0.9, 0.22, 1] } as const
 
-/** A thin ring spreading from the orb as it lands, once. */
 function LandingRipple() {
   return (
     <motion.span
@@ -92,12 +77,10 @@ function LandingRipple() {
   )
 }
 
-/** Shared with the compact drop zone of the full project list: the orb glides between them. */
 export const DROP_ORB_LAYOUT_ID = 'drop-orb'
 
 export function DropZone({ over, intro = false, returning = false }: { over: boolean; intro?: boolean; returning?: boolean }) {
   const t = useT()
-  // The surface ripples as the orb lands.
   const [landing, setLanding] = useState(false)
   useEffect(() => {
     if (!intro) return
@@ -116,8 +99,7 @@ export function DropZone({ over, intro = false, returning = false }: { over: boo
   const state: ZoneState = busy ? 'busy' : over ? 'over' : 'idle'
 
   return (
-    // aria-disabled rather than disabled: a disabled button gets no pointer
-    // events, and the hover state would stick when the work ends.
+    // A disabled button gets no pointer events: its hover state would stick.
     <motion.button
       type="button"
       onClick={() => {
@@ -140,11 +122,10 @@ export function DropZone({ over, intro = false, returning = false }: { over: boo
       <motion.div
         className="relative flex items-center justify-center"
         style={{ width: orb, height: orb }}
-        // Back from the full list, the orb is already there: it glides in, no entrance.
         initial={returning ? false : 'hidden'}
         animate="shown"
         variants={{
-          // No CSS blur here: a filter would clip the orb's halo (drawn past this box) to a square.
+          // A CSS filter would clip the halo to a square.
           hidden: intro ? { opacity: 0, scale: 0.06 } : { opacity: 0, scale: 0.9 },
           shown: { opacity: 1, scale: 1, transition: intro ? ARRIVAL : { type: 'spring', duration: 0.6, bounce: 0 } },
           pressed: { scale: 0.96, transition: { type: 'spring', duration: 0.3, bounce: 0 } },

@@ -11,12 +11,6 @@ import { useWorkspaceStore } from '@/store/workspace-store'
 import { JointReviewBar } from './JointReviewBar'
 import { QuotaPopover } from './QuotaPopover'
 
-/**
- * Slim bar below the title bar:
- * - Left: Collaborative Review (`함께 선별`) + Focus Curate (`집중 선별`) + Resume analysis
- * - Right: Target photo quota gauge with clean inline popover editor
- * - Optional sub-bar when Collaborative Review is active (with inline reviewer name editor)
- */
 export function SelectionBar() {
   const t = useT()
   const project = useReviewStore((s) => s.project)

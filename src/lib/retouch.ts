@@ -1,11 +1,5 @@
 import type { ExportScope, PhotoView, Reason, SelectionStage } from './contract'
 
-/**
- * Classifies AI culling reasons from a non-professional's retouching perspective:
- * - `unrecoverable`: blur, motion shake, out-of-focus subject, or closed eyes (studios cannot fix cleanly)
- * - `retouchable`: exposure too dark/bright (RAW/studio retouching can usually recover)
- * - `neutral`: duplicates or relative aesthetic ranking
- */
 export type Retouchability = 'unrecoverable' | 'retouchable' | 'neutral'
 
 export function reasonRetouchability(reason: Reason): Retouchability {
@@ -25,32 +19,23 @@ export function reasonRetouchability(reason: Reason): Retouchability {
   }
 }
 
-/**
- * Overall retouchability verdict for a photo's detected reasons.
- * Returns `'unrecoverable'` if any hard defect exists, `'retouchable'` if only
- * exposure issues exist, or `null` when no technical defect was flagged.
- */
 export function assessRetouchability(reasons: readonly Reason[]): 'unrecoverable' | 'retouchable' | null {
   if (reasons.some((r) => reasonRetouchability(r) === 'unrecoverable')) return 'unrecoverable'
   if (reasons.some((r) => reasonRetouchability(r) === 'retouchable')) return 'retouchable'
   return null
 }
 
-/** The target typed by the user: a positive number of photos, else none. */
 export function parseTargetCount(input: string): number | null {
   const n = Number.parseInt(input.trim(), 10)
   return Number.isFinite(n) && n > 0 ? n : null
 }
 
-/** Quota status comparing active selection count against the project's target count. */
 export interface QuotaStatus {
   current: number
   target: number
   reserve: number
-  /** Positive when over target, negative when under target, 0 when exact. */
   delta: number
   state: 'under' | 'exact' | 'reserve' | 'over'
-  /** Progress ratio clamped to [0, 1] for progress bars. */
   ratio: number
 }
 
@@ -108,7 +93,6 @@ export const STAGE_RANK: Record<SelectionStage, number> = {
 export const RETOUCH_NOTE_PRESET_KEYS = ['bodyLine', 'removePeople', 'skinTeeth', 'cropLevel', 'colorLight'] as const
 export type RetouchNotePresetKey = (typeof RETOUCH_NOTE_PRESET_KEYS)[number]
 
-/** Appends a quick preset phrase to an existing note without duplicating it. */
 export function appendRetouchPreset(current: string, phrase: string): string {
   const trimmed = current.trim()
   if (!trimmed) return phrase

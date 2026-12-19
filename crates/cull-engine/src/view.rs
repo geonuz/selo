@@ -1,6 +1,3 @@
-//! UI-facing JSON views. They mirror `src/lib/contract.ts` field for field:
-//! change both together.
-
 use cull_types::{
     Assessment, ColorLabel, CullSettings, EventType, FileKind, FinalDecision, LabelLanguage, NormRect, Precision,
     Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote,
@@ -8,8 +5,6 @@ use cull_types::{
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
-/// Deserializes a JSON field that distinguishes between absent (`None`),
-/// explicit `null` (`Some(None)`), and a value (`Some(Some(v))`).
 fn deserialize_double_option<'de, T, D>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     T: Deserialize<'de>,
@@ -111,29 +106,21 @@ pub struct ProjectSummary {
     pub cover_thumb_url: Option<String>,
     pub counts: DecisionCounts,
     pub settings: CullSettings,
-    /// Precision of the last analysis, `None` before the first one.
     pub precision: Option<Precision>,
-    /// Target number of photos to deliver/retouch (e.g. 50, 60, 80). `None` = no quota.
     #[serde(default)]
     pub target_count: Option<u32>,
-    /// Optional backup/reserve picks count beyond the target quota.
     #[serde(default)]
     pub reserve_count: u32,
-    /// Event preset (`general`, `wedding`, `doljanchi`).
     #[serde(default)]
     pub event_type: EventType,
-    /// Custom display name for Reviewer A (empty = localized preset default).
     #[serde(default)]
     pub reviewer_a: String,
-    /// Custom display name for Reviewer B (empty = localized preset default).
     #[serde(default)]
     pub reviewer_b: String,
-    /// Custom scene/chapter labels keyed by scene id.
     #[serde(default)]
     pub scene_labels: BTreeMap<u32, String>,
 }
 
-/// Partial update of project-level selection goal / event metadata.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMetaPatch {
@@ -168,8 +155,6 @@ pub struct AnalysisSummary {
     pub counts: DecisionCounts,
     pub reasons: BTreeMap<String, u32>,
     pub groups: u32,
-    /// Precision actually used (Standard when the Maximum pack was not
-    /// ready).
     pub precision: Precision,
 }
 
@@ -184,7 +169,6 @@ pub struct SearchHit {
     pub score: f32,
 }
 
-/// Partial update of a [`UserMark`] (`setMarks` patch).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MarkPatch {
@@ -205,7 +189,6 @@ impl MarkPatch {
     pub fn apply(&self, mark: &mut UserMark) {
         if let Some(f) = self.flag {
             mark.flag = f;
-            // Rejecting a photo clears any shortlist/final stage unless stage is explicitly set.
             if f == cull_types::Flag::Reject && self.stage.is_none() {
                 mark.stage = SelectionStage::None;
             }
@@ -231,10 +214,6 @@ impl MarkPatch {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Export
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PerDecision<T> {
@@ -259,9 +238,6 @@ pub struct XmpExportOptions {
     pub enabled: bool,
     pub rating: PerDecision<i8>,
     pub label: PerDecision<ColorLabel>,
-    /// Language of the colour names in `xmp:Label`: Lightroom's, so that
-    /// they match its Color Label Set. Absent (options of the first
-    /// versions): the app language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_language: Option<LabelLanguage>,
     pub keep_user_marks: bool,
@@ -284,18 +260,13 @@ pub struct MoveRejectedOptions {
     pub folder_name: String,
 }
 
-/// Which subset of photos to export for studio delivery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ExportScope {
-    /// All selected photos (`FinalDecision::Selected`).
     #[default]
     Selected,
-    /// Final picks plus candidate/alternative picks (`Selected` | `Alternative`).
     SelectedAndAlternative,
-    /// Legacy alias: only photos promoted to the `Final` stage.
     FinalOnly,
-    /// Legacy alias: photos in either `Shortlist` or `Final`.
     ShortlistAndFinal,
 }
 
@@ -303,7 +274,6 @@ pub enum ExportScope {
 #[serde(rename_all = "camelCase")]
 pub struct ZipSelectedOptions {
     pub enabled: bool,
-    /// Optional destination folder; defaults to the project root.
     pub destination: Option<String>,
     #[serde(default = "default_true")]
     pub include_raw: bool,
@@ -322,16 +292,12 @@ pub struct ExportOptions {
     pub copy_selected: CopySelectedOptions,
     pub move_rejected: MoveRejectedOptions,
     pub file_list: bool,
-    /// Which photos to include in delivery exports (list, CSV, contact sheet, copy, ZIP).
     #[serde(default)]
     pub scope: ExportScope,
-    /// Write UTF-8 BOM CSV with filenames, stage, rating, and retouching notes.
     #[serde(default)]
     pub retouch_csv: bool,
-    /// Write self-contained printable HTML contact sheet with thumbnails & retouching notes.
     #[serde(default)]
     pub contact_sheet: bool,
-    /// Package selected photos into a ZIP archive (zero-compression STORED for speed).
     #[serde(default)]
     pub zip_selected: ZipSelectedOptions,
 }
@@ -359,7 +325,6 @@ pub struct ExportReport {
     pub errors: Vec<ExportError>,
 }
 
-/// Format an exposure time the way photographers read it.
 pub fn format_shutter(seconds: f32) -> Option<String> {
     if !(seconds.is_finite() && seconds > 0.0) {
         return None;

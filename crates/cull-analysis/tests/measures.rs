@@ -1,7 +1,3 @@
-//! Per-photo measures on synthetic images: focus vs blur, motion blur,
-//! shallow depth of field, noise, low texture, exposure, hashes, regions and
-//! degenerate inputs.
-
 mod common;
 
 use common::*;
@@ -21,7 +17,6 @@ fn focus(img: &RgbImage) -> f32 {
 fn focus_score_decreases_monotonically_with_blur() {
     for seed in [1, 2] {
         let sharp = scene(W, H, seed);
-        // σ in preview pixels (1200 px → 1024 px working copy).
         let scores: Vec<f32> = [0.0, 0.8, 1.5, 2.2, 3.0, 4.5]
             .iter()
             .map(|&s| if s == 0.0 { focus(&sharp) } else { focus(&gaussian_blur(&sharp, s)) })
@@ -59,8 +54,6 @@ fn motion_blur_is_directional() {
 
 #[test]
 fn oriented_texture_is_not_motion_blur() {
-    // Long straight hair strands over a soft textured wall, and a sharp face
-    // in the middle (portrait_07-like): no motion blur.
     let mut rng = Rng::new(31);
     let strands: Vec<(f32, f32, f32)> =
         (0..140).map(|_| (rng.range(0.0, W as f32), rng.range(40.0, 120.0), rng.range(1.0, 2.5))).collect();
@@ -81,8 +74,6 @@ fn oriented_texture_is_not_motion_blur() {
     });
     let m = compute_metrics(&img).sharpness;
     assert!(m.motion_blur < 0.3, "hair is not motion: {m:?}");
-    // Real camera shake is still seen (the only tiles holding both
-    // orientations are the face's, hence a capped confidence).
     for angle in [0.0, 90.0, 45.0] {
         let dbg = focus_debug(&motion_blur(&img, 10.0, angle));
         assert!(dbg.motion >= 0.45 && dbg.motion_ratio > 2.0, "camera shake {angle}°: {dbg:?}");
@@ -130,11 +121,8 @@ fn exposure_follows_stops_and_tolerates_low_and_high_key() {
     assert!(z > 0.9 && m1 > 0.8 && p1 > 0.8, "{z} {m1} {p1}");
     assert!(m3 < m2 && m2 < m1, "{m3} {m2} {m1}");
     assert!(m3 < 0.2, "3 stops under: {m3}");
-    // Overexposure is judged on blown highlights and midtones only (a dark
-    // scene pushed 3 stops can look normal), so it bites later.
     assert!(p3 < 0.7 * z && p4 < 0.2, "over: +3 {p3}, +4 {p4}");
 
-    // Low key: dark background, lit subject.
     let low_key = RgbImage::from_fn(W, H, |x, y| {
         let (dx, dy) = (x as f32 / W as f32 - 0.5, y as f32 / H as f32 - 0.45);
         let v = if dx * dx + dy * dy < 0.035 { 150.0 + 80.0 * ((x * 7 + y * 3) % 13) as f32 / 13.0 } else { 14.0 };
@@ -144,8 +132,6 @@ fn exposure_follows_stops_and_tolerates_low_and_high_key() {
     assert!(lk.score > 0.6, "low key is fine: {lk:?}");
     assert!(compute_metrics(&shift_ev(&low_key, -3.0)).exposure.score < 0.2);
 
-    // Low-key product shot: a black object on black velvet, lit so that a few
-    // reflections (0.2% of the frame) sit high but unclipped.
     let product = RgbImage::from_fn(W, H, |x, y| {
         let (u, v) = (x as f32 / W as f32, y as f32 / H as f32);
         let body = (u - 0.5).abs() < 0.18 && (v - 0.55).abs() < 0.15;
@@ -164,25 +150,22 @@ fn exposure_follows_stops_and_tolerates_low_and_high_key() {
     let pr3 = compute_metrics(&shift_ev(&product, -3.0)).exposure;
     assert!(pr3.score < 0.1, "the same shot 3 stops under: {pr3:?}");
 
-    // High key: a white dress on a white background — bright, a third of
-    // the frame clipped, detail kept in the folds, a face and dark hair.
     let high_key = RgbImage::from_fn(W, H, |x, y| {
         let (u, v) = (x as f32 / W as f32, y as f32 / H as f32);
         let px = if (u - 0.5).abs() < 0.08 && v < 0.3 {
-            60.0 + 120.0 * ((x * 5 + y * 11) % 17) as f32 / 17.0 // face and hair
+            60.0 + 120.0 * ((x * 5 + y * 11) % 17) as f32 / 17.0
         } else if (u - 0.5).abs() < 0.25 && v >= 0.3 {
-            215.0 + 30.0 * ((x * 3 + y * 7) % 11) as f32 / 11.0 // dress folds
+            215.0 + 30.0 * ((x * 3 + y * 7) % 11) as f32 / 11.0
         } else if u < 0.3 {
-            252.0 // blown part of the backdrop
+            252.0
         } else {
-            232.0 + 15.0 * v // backdrop with detail
+            232.0 + 15.0 * v
         };
         Rgb([px.min(255.0) as u8; 3])
     });
     let hk = compute_metrics(&high_key).exposure;
     assert!(hk.score > 0.6, "high key is fine: {hk:?}");
     assert!(hk.median_luma > 0.85 && hk.highlights_clipped > 0.2, "{hk:?}");
-    // The same frame 2 stops over is blown.
     let over = compute_metrics(&shift_ev(&high_key, 2.0)).exposure;
     assert!(over.score < 0.1, "{over:?}");
 }
@@ -203,8 +186,6 @@ fn perceptual_hashes_survive_resize_and_recompression() {
         assert!(hamming(ha.phash, hv.phash) <= 6, "variant {k}: pHash distance {}", hamming(ha.phash, hv.phash));
         assert!(hamming(ha.dhash, hv.dhash) <= 10, "variant {k}: dHash distance {}", hamming(ha.dhash, hv.dhash));
     }
-    // Slight reframing (2% each side) stays near the grouping distance (≤ 10;
-    // on real photos the median is 6, max 12).
     let crop = resize(&common::crop(&a, W / 50, H / 50, W * 48 / 50, H * 48 / 50), W, H);
     assert!(hamming(ha.phash, compute_metrics(&crop).hashes.phash) <= 12);
     for seed in 10..16 {
@@ -222,13 +203,10 @@ fn region_sharpness_tracks_focus_and_handles_small_regions() {
     let s2 = region_sharpness(&gaussian_blur(&sharp, 5.0), face);
     assert!(s0 > 0.85 && s1 < s0 && s2 < s1 && s2 < 0.2, "{s0} {s1} {s2}");
 
-    // Same scale as the frame score at the working resolution.
     let work = resize(&sharp, 1024, 683);
     let whole = NormRect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
     assert!((region_sharpness(&work, whole) - focus(&work)).abs() < 0.1);
 
-    // Eyes-nose box of a small face (~40 px, what the engine measures on a
-    // 60 px face): sharp reads sharp, not "unknown".
     let blurred3 = gaussian_blur(&sharp, 3.0);
     let mut measured = 0;
     for k in 0..25 {
@@ -236,11 +214,9 @@ fn region_sharpness_tracks_focus_and_handles_small_regions() {
         let small_face = NormRect { x, y, w: 40.0 / 2400.0, h: 40.0 / 1600.0 };
         let f_sharp = region_sharpness(&sharp, small_face);
         if (f_sharp - UNKNOWN_FOCUS).abs() < 0.02 {
-            continue; // flat patch: nothing to measure
+            continue;
         }
         measured += 1;
-        // Blurred: low, or no edge left at all (unknown, which never vouches
-        // for the subject: the sharp-face override needs ≥ 0.75).
         let f_blur = region_sharpness(&blurred3, small_face);
         assert!(
             f_sharp > 0.75 && f_blur <= UNKNOWN_FOCUS + 0.01 && f_blur < f_sharp - 0.2,
@@ -249,13 +225,11 @@ fn region_sharpness_tracks_focus_and_handles_small_regions() {
     }
     assert!(measured >= 5, "{measured} small patches measured");
 
-    // Tiny region: enlarged to MIN_REGION_PX, still meaningful.
     let tiny = NormRect { x: 0.5, y: 0.5, w: 0.002, h: 0.002 };
     let t_sharp = region_sharpness(&sharp, tiny);
     let t_blur = region_sharpness(&gaussian_blur(&sharp, 5.0), tiny);
     assert!((0.0..=1.0).contains(&t_sharp) && t_blur <= t_sharp, "{t_sharp} {t_blur}");
 
-    // Degenerate inputs.
     for r in [
         NormRect { x: f32::NAN, y: 0.2, w: 0.1, h: 0.1 },
         NormRect { x: 1.5, y: 1.5, w: 0.1, h: 0.1 },
@@ -297,7 +271,6 @@ fn degenerate_images_never_panic() {
 fn metrics_are_deterministic_and_resolution_independent() {
     let img = scene(W, H, 12);
     assert_eq!(compute_metrics(&img), compute_metrics(&img));
-    // Same photo from a 1.5× larger preview: same verdict-level values.
     let big = resize(&img, W * 2, H * 2);
     let (a, b) = (compute_metrics(&img), compute_metrics(&big));
     assert!((a.sharpness.score - b.sharpness.score).abs() < 0.1, "{a:?} {b:?}");
@@ -305,7 +278,6 @@ fn metrics_are_deterministic_and_resolution_independent() {
     assert!(hamming(a.hashes.phash, b.hashes.phash) <= 4);
 }
 
-/// A face box with its eyes at `(0.4, 0.45)` and `(0.6, 0.45)` of the image.
 fn face_at(bbox: NormRect) -> FaceObservation {
     let p = |x: f32, y: f32| NormPoint { x, y };
     FaceObservation {
@@ -326,8 +298,6 @@ fn face_at(bbox: NormRect) -> FaceObservation {
 
 #[test]
 fn a_small_sharp_zone_on_bokeh_is_sharp() {
-    // Product detail at f/2: a sharp zone of ~4% of the frame, the rest in
-    // deep bokeh. Only when nothing is sharp is the frame blurry.
     let sharp = scene(W, H, 41);
     let bokeh = gaussian_blur(&sharp, 5.0);
     let (zx, zy, zw, zh) = (500, 330, 220, 170);
@@ -341,36 +311,26 @@ fn a_small_sharp_zone_on_bokeh_is_sharp() {
 
 #[test]
 fn eye_focus_reads_the_same_at_any_size_and_tracks_blur() {
-    // A face in focus through a real lens (σ 2 px at 1600 px), seen in a
-    // 1600 px and an 800 px preview: 320 and 160 px between the eyes.
     let big = gaussian_blur(&scene(1600, 1067, 43), 2.0);
     let bbox = NormRect { x: 0.3, y: 0.3, w: 0.4, h: 0.5 };
     let f = face_at(bbox);
     let at_1600 = eye_sharpness(&big, &f).unwrap();
     let small = resize(&big, 800, 533);
     let at_800 = eye_sharpness(&small, &f).unwrap();
-    // Both measured at 64 px between the eyes.
     assert!(at_1600 > 0.8 && (at_1600 - at_800).abs() < 0.1, "{at_1600} vs {at_800}");
-    // The face region measured at native size does not: the same face
-    // reads far softer the larger it is in pixels.
     let region = NormRect { x: bbox.x + 0.15 * bbox.w, y: bbox.y + 0.15 * bbox.h, w: 0.7 * bbox.w, h: 0.55 * bbox.h };
     let (r1600, r800) = (region_sharpness(&big, region), region_sharpness(&small, region));
     assert!(r1600 < r800 - 0.2, "{r1600} vs {r800}");
-    // Missed focus (σ 8 px at 1600 px, 1.6 px between eyes 64 px apart).
     let soft = eye_sharpness(&gaussian_blur(&big, 8.0), &f).unwrap();
     assert!(soft < 0.4, "{soft}");
-    // Camera shake across the lids. (Along them, the lids stay sharp: the
-    // frame-level motion measure judges that case.)
     let shaken = eye_sharpness(&motion_blur(&big, 40.0, 90.0), &f).unwrap();
     assert!(shaken < at_1600 - 0.2, "{shaken}");
-    // Too small to place the eyes, or no edge at all: no reading.
     assert!(eye_sharpness(&resize(&big, 30, 20), &f).is_none());
     assert!(eye_sharpness(&RgbImage::from_pixel(800, 533, Rgb([90, 90, 90])), &f).is_none());
 }
 
 #[test]
 fn skin_exposure_reads_the_face_core_whatever_the_glasses() {
-    // Grey room, a face of luma ~180, sunglasses over a quarter of its core.
     let bbox = NormRect { x: 0.4, y: 0.2, w: 0.2, h: 0.3 };
     let (w, h) = (1000u32, 800u32);
     let img = RgbImage::from_fn(w, h, |x, y| {
@@ -378,14 +338,13 @@ fn skin_exposure_reads_the_face_core_whatever_the_glasses() {
         if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
             Rgb([60, 60, 60])
         } else if (0.3..0.45).contains(&v) {
-            Rgb([10, 10, 10]) // sunglasses
+            Rgb([10, 10, 10])
         } else {
             Rgb([200, 175, 160])
         }
     });
     let (luma, clipped) = skin_exposure(&img, &face_at(bbox)).unwrap();
     assert!((luma - 0.71).abs() < 0.03 && clipped == 0.0, "{luma} {clipped}");
-    // A blown face.
     let white = RgbImage::from_fn(w, h, |x, _| if x > 300 { Rgb([255, 255, 255]) } else { Rgb([60, 60, 60]) });
     let (luma, clipped) = skin_exposure(&white, &face_at(bbox)).unwrap();
     assert!(luma > 0.99 && clipped > 0.99);

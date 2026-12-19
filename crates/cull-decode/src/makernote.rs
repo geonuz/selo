@@ -1,10 +1,3 @@
-//! Vendor MakerNotes: only what EXIF lacks on some bodies — the body serial
-//! (two bodies of the same model at a wedding), the lens name, and the
-//! preview JPEG that Olympus/OM System and Pentax store there.
-//!
-//! Every vendor uses its own header and offset base; all parsing here is
-//! best effort and failures are silent (the photo still decodes).
-
 use crate::exif::NotePreview;
 use crate::fault::FResult;
 use crate::source::ByteSource;
@@ -17,7 +10,6 @@ pub(crate) struct MakerNote {
     pub previews: Vec<NotePreview>,
 }
 
-/// Reads the MakerNote stored in entry `e` of an EXIF IFD of `tiff`.
 pub(crate) fn read(src: &mut dyn ByteSource, tiff: &Tiff, e: &Entry, make: &str) -> MakerNote {
     match read_inner(src, tiff, e, make) {
         Ok(n) => n,
@@ -80,7 +72,6 @@ fn read_inner(src: &mut dyn ByteSource, tiff: &Tiff, e: &Entry, make: &str) -> F
     Ok(MakerNote::default())
 }
 
-/// Canon MakerNote IFD (also the content of CR3 `CMT3`).
 pub(crate) fn canon(src: &mut dyn ByteSource, note: &Tiff, ifd: &Ifd) -> MakerNote {
     let serial = ifd
         .get(0x000C)
@@ -132,8 +123,7 @@ fn pentax(src: &mut dyn ByteSource, exif: &Tiff, note: Tiff, ifd_off: u32) -> FR
     Ok(out)
 }
 
-/// Sub-IFD pointed to by a MakerNote tag: an offset (types LONG/IFD), or for
-/// old Olympus notes an UNDEFINED blob that *is* the IFD.
+/// An offset, or in old Olympus notes an UNDEFINED blob that is the IFD itself.
 fn sub_ifd(src: &mut dyn ByteSource, note: &Tiff, e: &Entry) -> Option<Ifd> {
     let off = if e.typ == ty::UNDEFINED && e.count > 4 {
         u32::try_from(note.value_pos(e).checked_sub(note.base)?).ok()?

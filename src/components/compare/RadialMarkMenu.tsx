@@ -8,27 +8,15 @@ export const CROSS_DEADZONE = 22
 export interface CrossMenuSession {
   index: number
   photoId: string
-  /** Screen position where the gesture started (used to compute dx/dy). */
   originX: number
   originY: number
-  /** Clamped visual centre of the cross menu inside the viewport. */
   centerX: number
   centerY: number
-  /** Current pointer offset from origin. */
   dx: number
   dy: number
-  /** Whether the visual overlay is open (held >= 140ms or dragged >= deadzone). */
   visible: boolean
 }
 
-/**
- * Resolves a 4-way cardinal cross gesture into one of the 4 curation tiers:
- * - Up (North)    -> selected (`선택`)
- * - Right (East)  -> alternative (`후보`)
- * - Left (West)   -> toReview (`보류`)
- * - Down (South)  -> rejected (`제외`)
- * Returns `null` inside the centre deadzone (cancel / no change).
- */
 export function resolveCrossDirection(dx: number, dy: number, deadzone = CROSS_DEADZONE): FinalDecision | null {
   if (Math.hypot(dx, dy) < deadzone) return null
   if (Math.abs(dy) >= Math.abs(dx)) {
@@ -76,10 +64,6 @@ const STROKE_COLOR: Record<FinalDecision, string> = {
   rejected: '#f43f5e',
 }
 
-/**
- * 4-way cross marking menu rendered while holding number key `1`–`4`
- * (or press-and-holding a pane's `1`–`4` badge) in CompareView.
- */
 export function RadialMarkMenu({
   session,
   currentDecision,
@@ -106,8 +90,8 @@ export function RadialMarkMenu({
           top: session.centerY,
         }}
       >
-        {/* Subtle cross guide ring & live vector from centre to cursor */}
         <svg
+          aria-hidden="true"
           width="220"
           height="220"
           viewBox="-110 -110 220 220"
@@ -123,7 +107,6 @@ export function RadialMarkMenu({
           )}
         </svg>
 
-        {/* Centre badge: photo number (1-4) */}
         <div
           className="absolute -left-5 -top-5 flex size-10 items-center justify-center rounded-full bg-[#161616] text-sm font-bold text-white shadow-xl transition-shadow duration-100"
           style={{ boxShadow: `0 0 0 2px ${lineColor}, 0 10px 25px -5px rgba(0,0,0,0.6)` }}
@@ -131,7 +114,6 @@ export function RadialMarkMenu({
           {session.index + 1}
         </div>
 
-        {/* 4 directional classification petals */}
         {PETALS.map(({ tier, offsetX, offsetY, activeClass }) => {
           const Icon = DECISION_ICON[tier]
           const isHovered = hovered === tier

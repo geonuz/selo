@@ -25,7 +25,6 @@ const DECISION_RING_STYLE: Record<FinalDecision, string> = {
   rejected: 'ring-2 ring-rose-500/85',
 }
 
-/** One photo of the page: synced zoom, name, defects, score and its 4-tier draft selector. */
 export const ComparePane = memo(function ComparePane({
   id,
   index,
@@ -49,7 +48,6 @@ export const ComparePane = memo(function ComparePane({
 
   const effectiveDecision: FinalDecision = draft ?? photo.decision
   const modified = draft !== undefined && draft !== photo.decision
-  // Omit duplicate/exactDuplicate icons inside Similar Shots Compare (redundant noise).
   const defects = (photo.assessment?.reasons ?? []).filter((r) => r !== 'duplicate' && r !== 'exactDuplicate')
 
   return (
@@ -100,7 +98,6 @@ export const ComparePane = memo(function ComparePane({
         </div>
       </div>
 
-      {/* Bottom control bar: filename + defects + explicit AI score + 4-tier selector */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-t border-default-200/60 bg-[#161616] px-3 dark:border-white/[0.06]">
         <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{photo.fileName}</p>
 

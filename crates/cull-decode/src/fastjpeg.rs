@@ -1,44 +1,21 @@
-//! A specialised baseline JPEG decoder for *reduced-size* output.
-//!
-//! Decoding a 24 MP camera JPEG to a 1/4 or 1/8 thumbnail is dominated by
-//! entropy decoding. General decoders (jpeg-decoder included) decode all 64
-//! coefficients of every block and then run a small IDCT; this decoder only
-//! materialises the coefficients the reduced IDCT uses (1, 4 or 16 of 64)
-//! and skips the others with combined Huffman+magnitude lookup tables,
-//! writing each block's pixels straight into component planes.
-//!
-//! Scope: baseline/extended sequential Huffman (SOF0/SOF1), 8-bit, one
-//! interleaved scan, 1 or 3 components with power-of-two chroma subsampling,
-//! restart markers. Anything else returns an error and the caller falls back
-//! to jpeg-decoder. Reduced IDCTs follow jpeg-decoder (top-left N×N
-//! coefficients, N-point IDCT), so output quality is the same.
-//!
-//! Hostile input never panics: every table index is masked, plane writes
-//! are bounds-checked by construction and bit reads past the data yield
-//! zeros.
+//! Baseline JPEG decoder that only keeps the coefficients a reduced IDCT needs. Anything unusual is an
+//! error and the caller falls back to jpeg-decoder; hostile input must never panic.
 
 use image::RgbImage;
 
 use crate::fault::{FResult, Fault};
 
-/// Bits resolved by the fast Huffman lookup.
 const FAST_BITS: u32 = 10;
 const FAST_SIZE: usize = 1 << FAST_BITS;
-/// Table-resolved symbols (at most `FAST_BITS` bits each) that fit in the 32
-/// bits `Bits::ensure` guarantees.
 const SKIP_BATCH: u32 = 32 / FAST_BITS;
-/// Largest image accepted (pixels): beyond, let jpeg-decoder's limits act.
 const MAX_PIXELS: u64 = 400_000_000;
 
-/// Natural (row-major) index of each zig-zag position.
 const UNZIGZAG: [u8; 64] = [
     0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
     28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54,
     47, 55, 62, 63,
 ];
 
-/// Error of the entropy-decoding hot path (zero-sized: keeps `Result`s in
-/// registers); converted to a [`Fault`] once per image.
 #[derive(Debug)]
 struct BadData;
 
@@ -52,14 +29,11 @@ fn unsupported(what: &str) -> Fault {
     Fault::Unsupported(format!("fast JPEG path: {what}"))
 }
 
-/// Canonical Huffman table with a fast lookup.
 struct Huff {
-    /// `len << 8 | symbol` for codes of at most `FAST_BITS` bits, 0 otherwise.
+    /// `len << 8 | symbol`, 0 when the code is longer than `FAST_BITS`.
     fast: Vec<u16>,
-    /// AC only: for codes whose length plus magnitude bits fit in
-    /// `FAST_BITS`: `value << 8 | run << 4 | total_bits` (0 = not cached).
+    /// `value << 8 | run << 4 | total_bits`, 0 when not cached.
     fast_ac: Vec<i32>,
-    /// Largest code of each length (-1 if none), and value index offset.
     maxcode: [i32; 18],
     valoffset: [i32; 17],
     values: [u8; 256],
@@ -118,7 +92,6 @@ impl Huff {
                 if size == 0 || len + size > FAST_BITS {
                     continue;
                 }
-                // Magnitude bits follow the code inside the lookup window.
                 let bits = (i as u32 >> (FAST_BITS - len - size)) & ((1 << size) - 1);
                 let value = extend(bits, size);
                 h.fast_ac[i] = (value << 8) | ((run as i32) << 4) | (len + size) as i32;
@@ -139,13 +112,11 @@ fn extend(v: u32, s: u32) -> i32 {
     }
 }
 
-/// MSB-first bit reader over entropy-coded data with byte unstuffing.
 struct Bits<'a> {
     data: &'a [u8],
     pos: usize,
     acc: u64,
     n: u32,
-    /// A marker (or the end of data) was reached: zeros are fed from now on.
     stopped: bool,
 }
 
@@ -156,14 +127,13 @@ impl<'a> Bits<'a> {
 
     #[inline(always)]
     fn refill(&mut self) {
-        // Fast path: 8 bytes without 0xFF can be appended wholesale.
         if !self.stopped {
             if let Some(chunk) = self.data.get(self.pos..self.pos + 8) {
                 let mut a = [0u8; 8];
                 a.copy_from_slice(chunk);
                 let w = u64::from_be_bytes(a);
                 if !has_ff_byte(w) {
-                    let take = (63 - self.n) / 8; // whole bytes that fit
+                    let take = (63 - self.n) / 8;
                     if take > 0 {
                         let bits = take * 8;
                         self.acc |= (w >> (64 - bits)) << (64 - self.n - bits);
@@ -222,7 +192,6 @@ impl<'a> Bits<'a> {
         self.n -= k;
     }
 
-    /// `s` magnitude bits, sign-extended (requires `ensure` beforehand).
     #[inline(always)]
     fn receive_extend(&mut self, s: u32) -> i32 {
         if s == 0 {
@@ -233,7 +202,6 @@ impl<'a> Bits<'a> {
         extend(v, s)
     }
 
-    /// One Huffman symbol (requires `ensure` beforehand).
     #[inline(always)]
     fn symbol(&mut self, h: &Huff) -> Result<u32, BadData> {
         let e = h.fast[(self.peek(FAST_BITS) as usize) & (FAST_SIZE - 1)];
@@ -253,12 +221,10 @@ impl<'a> Bits<'a> {
         Err(BadData)
     }
 
-    /// Resynchronises on a restart marker.
     fn restart(&mut self) {
         self.acc = 0;
         self.n = 0;
         self.stopped = false;
-        // Skip to the RSTn marker (normally right here).
         while let Some(&b) = self.data.get(self.pos) {
             if b == 0xFF {
                 match self.data.get(self.pos + 1) {
@@ -268,7 +234,6 @@ impl<'a> Bits<'a> {
                     }
                     Some(0xFF) => self.pos += 1,
                     Some(0x00) => self.pos += 2,
-                    // Another marker (EOI…): stop here.
                     _ => return,
                 }
             } else {
@@ -295,7 +260,6 @@ struct Comp {
     ta: usize,
 }
 
-/// Decodes `data` to 1/`denom` size (`denom` ∈ {2, 4, 8}).
 pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
     let bs = match denom {
         2 => 4usize,
@@ -319,7 +283,6 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
             .ok_or_else(|| Fault::corrupt("truncated JPEG header"))
     };
 
-    // Markers up to the (single) scan.
     let scan_start = loop {
         let Some(&ff) = data.get(pos) else { return Err(Fault::corrupt("no scan")) };
         if ff != 0xFF {
@@ -351,7 +314,7 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
                         } else {
                             let b = seg.get(i + 2 * k..i + 2 * k + 2).ok_or_else(|| Fault::corrupt("short DQT"))?;
                             u16::from_be_bytes([b[0], b[1]]) as i32
-                        }; // zig-zag order
+                        };
                     }
                     i += if pq == 0 { 64 } else { 128 };
                 }
@@ -397,7 +360,7 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
             }
             0xC2 | 0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return Err(unsupported("coding process")),
             0xDD => restart = be16(pos + 4)?,
-            // Adobe APP14 with transform 0: RGB or CMYK samples, not YCbCr.
+            // Transform 0: RGB or CMYK samples, not YCbCr.
             0xEE if seg.starts_with(b"Adobe") && seg.get(11) == Some(&0) => {
                 return Err(unsupported("Adobe RGB/CMYK colour transform"));
             }
@@ -432,7 +395,6 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
     }
     let hmax = comps.iter().map(|c| c.h).max().unwrap_or(1);
     let vmax = comps.iter().map(|c| c.v).max().unwrap_or(1);
-    // Power-of-two subsampling ratios with luma at full resolution.
     for c in &comps {
         let ok = |f: usize, max: usize| f >= 1 && max.is_multiple_of(f) && (max / f).is_power_of_two() && max / f <= 4;
         if !ok(c.h, hmax) || !ok(c.v, vmax) {
@@ -446,7 +408,6 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
         return Err(unsupported("luma not at full resolution"));
     }
     let single = comps.len() == 1;
-    // A single-component scan is non-interleaved: MCU = one block.
     let (mcu_w, mcu_h) = if single { (8, 8) } else { (8 * hmax, 8 * vmax) };
     let mcus_x = width.div_ceil(mcu_w);
     let mcus_y = height.div_ceil(mcu_h);
@@ -478,7 +439,6 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
         _ => scan::<4>(&mut bits, &mut planes, &geometry)?,
     };
 
-    // Upsample chroma (nearest) and convert to RGB.
     let ow = width.div_ceil(8 / bs);
     let oh = height.div_ceil(8 / bs);
     let mut rgb = vec![0u8; ow * oh * 3];
@@ -507,7 +467,6 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
             if sx == 0 {
                 ycc_to_rgb(out, yrow, cb, cr);
             } else {
-                // 2:1 horizontal: one chroma sample per two pixels.
                 upsample2(&mut cb_up, cb);
                 upsample2(&mut cr_up, cr);
                 ycc_to_rgb(out, yrow, &cb_up, &cr_up);
@@ -517,13 +476,10 @@ pub(crate) fn decode_reduced(data: &[u8], denom: u32) -> FResult<RgbImage> {
     RgbImage::from_raw(ow as u32, oh as u32, rgb).ok_or_else(|| Fault::corrupt("output size"))
 }
 
-/// One component being decoded: tables and its output plane.
 struct Plane<'h> {
     dc: &'h Huff,
     ac: &'h Huff,
-    /// Quantisation table, zig-zag order.
     q: [i32; 64],
-    /// Blocks per MCU, horizontally and vertically.
     h: usize,
     v: usize,
     stride: usize,
@@ -537,8 +493,6 @@ struct Geometry {
     restart: usize,
 }
 
-/// Where each kept zig-zag coefficient goes in the 4×4 working array (255 =
-/// not kept), and how many zig-zag positions to keep, for `BS`×`BS` output.
 const fn slots<const BS: usize>() -> ([u8; 64], usize) {
     let need = match BS {
         1 => 1,
@@ -558,7 +512,6 @@ const fn slots<const BS: usize>() -> ([u8; 64], usize) {
     (slot, need)
 }
 
-/// Entropy-decodes the scan, writing `BS`×`BS` pixels per block.
 fn scan<const BS: usize>(bits: &mut Bits, planes: &mut [Plane], g: &Geometry) -> Result<(), BadData> {
     let (slot, need) = slots::<BS>();
     let total = g.mcus_x * g.mcus_y;
@@ -573,8 +526,6 @@ fn scan<const BS: usize>(bits: &mut Bits, planes: &mut [Plane], g: &Geometry) ->
                         let has_ac = decode_block(bits, p.dc, p.ac, &mut p.pred, &p.q, &mut coef, need, &slot)?;
                         let at = row + (mx * p.h + bx) * BS;
                         if BS == 1 || !has_ac {
-                            // Flat block: every output pixel is the DC level
-                            // (what both reduced IDCTs give without AC terms).
                             let v = clamp((coef[0].wrapping_add(1024 + 4)) >> 3);
                             for r in 0..BS {
                                 if let Some(px) = p.data.get_mut(at + r * p.stride..at + r * p.stride + BS) {
@@ -599,7 +550,7 @@ fn scan<const BS: usize>(bits: &mut Bits, planes: &mut [Plane], g: &Geometry) ->
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "decoder hot path: the state stays in registers")]
 #[inline(always)]
 fn decode_block(
     bits: &mut Bits,
@@ -622,7 +573,6 @@ fn decode_block(
     coef[0] = pred.wrapping_mul(q[0]);
 
     let mut k = 1usize;
-    // Coefficients we keep.
     while k < need {
         bits.ensure();
         let f = ac.fast_ac[(bits.peek(FAST_BITS) as usize) & (FAST_SIZE - 1)];
@@ -646,7 +596,7 @@ fn decode_block(
                 k += 16;
                 continue;
             }
-            return Ok(any_ac != 0); // EOB
+            return Ok(any_ac != 0);
         }
         k += r;
         if k > 63 {
@@ -660,8 +610,6 @@ fn decode_block(
         }
         k += 1;
     }
-    // Coefficients we only skip. After `ensure` at least 32 bits are
-    // buffered: enough for SKIP_BATCH table-resolved symbols.
     'skip: while k < 64 {
         bits.ensure();
         for _ in 0..SKIP_BATCH {
@@ -701,7 +649,6 @@ fn clamp(v: i32) -> u8 {
     v.clamp(0, 255) as u8
 }
 
-/// 2×2 from the top-left 2×2 coefficients (same as jpeg-decoder).
 #[inline(always)]
 fn idct_2x2(c: &[i32; 16], out: &mut [u8], at: usize, stride: usize) {
     let (s00, s01, s10, s11) = (c[0], c[1], c[4], c[5]);
@@ -719,7 +666,6 @@ fn idct_2x2(c: &[i32; 16], out: &mut [u8], at: usize, stride: usize) {
     }
 }
 
-/// 4×4 from the top-left 4×4 coefficients (same as jpeg-decoder).
 #[inline(always)]
 fn idct_4x4(c: &[i32; 16], out: &mut [u8], at: usize, stride: usize) {
     const CONST_BITS: u32 = 12;
@@ -758,7 +704,6 @@ fn idct_4x4(c: &[i32; 16], out: &mut [u8], at: usize, stride: usize) {
     }
 }
 
-/// Nearest-neighbour 2× horizontal upsampling of a chroma row.
 #[inline]
 fn upsample2(dst: &mut [u8], src: &[u8]) {
     for (d, &v) in dst.chunks_exact_mut(2).zip(src) {
@@ -771,8 +716,6 @@ fn upsample2(dst: &mut [u8], src: &[u8]) {
     }
 }
 
-/// JFIF YCbCr → interleaved RGB, 16-bit fixed point. Works on planar
-/// chunks (auto-vectorised) and interleaves at the end.
 #[inline]
 fn ycc_to_rgb(out: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) {
     const N: usize = 64;
@@ -804,7 +747,6 @@ mod tests {
     use super::*;
     use crate::jpeg::test_util::{jpeg, pattern};
 
-    /// Mean absolute difference per channel.
     fn mad(a: &RgbImage, b: &RgbImage) -> f64 {
         assert_eq!(a.dimensions(), b.dimensions());
         let s: u64 =
@@ -834,7 +776,6 @@ mod tests {
                 let ours = decode_reduced(&data, denom).unwrap();
                 let theirs = reference(&data, w, h, denom);
                 let d = mad(&ours, &theirs);
-                // Same IDCTs (`image` encodes 4:4:4): only rounding differs.
                 assert!(d < 1.5, "{w}x{h} 1/{denom}: mean abs diff {d}");
             }
         }
@@ -843,7 +784,6 @@ mod tests {
     #[test]
     fn grayscale_and_restart_markers() {
         let img = pattern(300, 200);
-        // 4:4:4 + restart markers every 3 MCUs (jpeg-encoder).
         let mut out = Vec::new();
         let mut enc = jpeg_encoder::Encoder::new(&mut out, 80);
         enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
@@ -853,7 +793,6 @@ mod tests {
             let ours = decode_reduced(&out, d).unwrap();
             assert!(mad(&ours, &reference(&out, 300, 200, d)) < 1.5);
         }
-        // Grayscale.
         let gray = image::DynamicImage::ImageRgb8(img).into_luma8();
         let mut g = Vec::new();
         jpeg_encoder::Encoder::new(&mut g, 85).encode(gray.as_raw(), 300, 200, jpeg_encoder::ColorType::Luma).unwrap();
@@ -882,7 +821,6 @@ mod tests {
         assert!(decode_reduced(&data, 3).is_err());
     }
 
-    /// Ground truth for a 1/d reduction: full decode, then d×d box average.
     fn truth(data: &[u8], d: u32) -> RgbImage {
         let mut dec = jpeg_decoder::Decoder::new(data);
         let px = dec.decode().unwrap();
@@ -907,8 +845,6 @@ mod tests {
 
     #[test]
     fn subsampled_chroma_is_faithful() {
-        // On 4:2:0 / 4:2:2 input our output is at least as close to the true
-        // reduction as jpeg-decoder's (whose reduced chroma is smeared).
         let img = pattern(320, 240);
         for sf in [jpeg_encoder::SamplingFactor::F_2_2, jpeg_encoder::SamplingFactor::F_2_1] {
             let mut out = Vec::new();
@@ -919,7 +855,6 @@ mod tests {
                 let t = truth(&out, d);
                 let ours = mad(&decode_reduced(&out, d).unwrap(), &t);
                 let theirs = mad(&reference(&out, 320, 240, d), &t);
-                // At 1/8 a 4:2:0 chroma DC spans 16×16 px: both are equally coarse.
                 let bound = if d == 8 { f64::MAX } else { 8.0 };
                 assert!(
                     ours <= theirs + 0.5 && ours < bound,

@@ -1,21 +1,6 @@
-//! Natural-language search queries → English CLIP prompts.
-//!
-//! The CLIP text tower only understands English, while photographers type
-//! "mariée bouquet" or "erster Tanz". A compact built-in glossary of the
-//! vocabulary of weddings, events and portraits (French, Spanish, German,
-//! Italian), with colours, clothing and places, translates the known words
-//! and phrases; unknown words (names, English terms) pass through unchanged.
-//! Matching ignores case and accents. Colours are also matched inflected
-//! ("bleues", "rotes") and placed before their noun, as CLIP reads them best:
-//! "haut rouge" and "rotes Kleid" become "red top" and "red dress".
-//!
-//! A multilingual text encoder aligned with CLIP would remove the need for
-//! this glossary (v2); the glossary costs nothing and covers the frequent
-//! queries.
+//! The CLIP text tower only understands English: known words are translated, the others pass through.
 
-/// Phrases first (longest match wins), then single words.
 const GLOSSARY: &[(&str, &str)] = &[
-    // ---- multi-word phrases -------------------------------------------
     ("premiere danse", "first dance"),
     ("ouverture de bal", "first dance"),
     ("coucher de soleil", "sunset"),
@@ -54,7 +39,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("abito da sposa", "wedding dress"),
     ("occhiali da sole", "sunglasses"),
     ("tramonto", "sunset"),
-    // ---- people ---------------------------------------------------------
     ("mariee", "bride"),
     ("marie", "groom"),
     ("maries", "bride and groom"),
@@ -103,7 +87,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("bambini", "children"),
     ("famiglia", "family"),
     ("ospiti", "guests"),
-    // ---- things ---------------------------------------------------------
     ("bouquet", "bouquet of flowers"),
     ("fleurs", "flowers"),
     ("fleur", "flower"),
@@ -140,7 +123,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("anello", "ring"),
     ("torta", "cake"),
     ("macchina", "car"),
-    // ---- clothing -------------------------------------------------------
     ("robe", "dress"),
     ("voile", "veil"),
     ("costume", "suit"),
@@ -198,7 +180,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("farfallino", "bow tie"),
     ("occhiali", "glasses"),
     ("scarpe", "shoes"),
-    // ---- colours (also inflected, see `inflected_colour`) ---------------
     ("rouge", "red"),
     ("bleu", "blue"),
     ("vert", "green"),
@@ -261,7 +242,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("marrone", "brown"),
     ("oro", "gold"),
     ("argento", "silver"),
-    // ---- places ---------------------------------------------------------
     ("eglise", "church"),
     ("plage", "beach"),
     ("mer", "sea"),
@@ -328,7 +308,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("citta", "city"),
     ("ristorante", "restaurant"),
     ("palco", "stage"),
-    // ---- moments & actions ------------------------------------------------
     ("ceremonie", "ceremony"),
     ("cortege", "wedding procession"),
     ("danse", "dancing"),
@@ -372,7 +351,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("abbraccio", "hug"),
     ("sorriso", "smiling"),
     ("risata", "laughing"),
-    // ---- light & style ----------------------------------------------------
     ("nuit", "night"),
     ("soleil", "sun"),
     ("pluie", "rain"),
@@ -386,7 +364,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("schnee", "snow"),
     ("notte", "night"),
     ("neve", "snow"),
-    // ---- Korean (wedding, doljanchi / 1st birthday, family events) --------
     ("신부대기실", "bride in bridal waiting room"),
     ("신부 대기실", "bride in bridal waiting room"),
     ("신부 입장", "bride walking down the aisle"),
@@ -519,7 +496,6 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("밤", "night"),
     ("비", "rain"),
     ("눈", "snow"),
-    // Korean colours (placed before their noun)
     ("빨간", "red"),
     ("빨강", "red"),
     ("빨간색", "red"),
@@ -555,22 +531,17 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("베이지", "beige"),
 ];
 
-/// French/Spanish/German/Italian little words that carry no meaning for CLIP.
 const STOP_WORDS: &[&str] = &[
     "le", "la", "les", "l", "un", "une", "des", "de", "du", "d", "et", "avec", "sur", "dans", "en", "au", "aux", "el",
     "los", "las", "una", "y", "con", "del", "der", "die", "das", "ein", "eine", "und", "mit", "im", "il", "lo", "gli",
     "e", "con", "nel", "della", "dei",
 ];
 
-/// English colours of the prompt ("rose" and "beige" are also French): each
-/// goes right before its noun.
 const COLOURS: &[&str] = &[
     "red", "blue", "green", "yellow", "black", "white", "pink", "rose", "purple", "orange", "gray", "grey", "brown",
     "gold", "silver", "beige",
 ];
 
-/// German and Korean colours come before their noun ("rotes Kleid", "빨간 한복");
-/// French, Spanish and Italian ones after it ("robe rouge").
 const COLOURS_BEFORE: &[&str] = &[
     "rot",
     "blau",
@@ -617,8 +588,6 @@ const COLOURS_BEFORE: &[&str] = &[
     "베이지",
 ];
 
-/// Strip common trailing Korean postpositions (조사) so "신부가" or "부케를"
-/// resolves to "신부" / "부케" in the glossary.
 fn korean_stem(word: &str) -> Option<(&'static str, &'static str)> {
     const PARTICLES: &[&str] =
         &["에서", "으로", "이랑", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "랑", "로"];
@@ -655,13 +624,9 @@ fn fold(s: &str) -> String {
     out
 }
 
-/// Keys that are also first names or English words once accents are folded
-/// ("Marie", "scene"): they only match when the photographer typed the
-/// accent ("marié", "scène").
+/// Also a first name or an English word without its accent ("Marie", "scene").
 const ACCENT_REQUIRED: &[&str] = &["marie", "maries", "scene"];
 
-/// Glossary entry of an inflected colour: "bleues" → "bleu", "rotes" → "rot",
-/// "rojas" → "roja".
 fn inflected_colour(word: &str) -> Option<(&'static str, &'static str)> {
     ["s", "e", "es", "en", "er", "em"].iter().find_map(|end| {
         let stem = word.strip_suffix(end)?;
@@ -669,11 +634,9 @@ fn inflected_colour(word: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// Items of the prompt, each colour joined to its noun.
 #[derive(Default)]
 struct Items {
     list: Vec<String>,
-    /// A colour waiting for the word after it.
     colour: Option<String>,
 }
 
@@ -682,7 +645,6 @@ impl Items {
         let is_colour = |s: &str| COLOURS.contains(&s);
         if is_colour(&item) {
             match self.list.last_mut() {
-                // "haut rouge" → "red top".
                 Some(noun) if !colour_first && self.colour.is_none() && !is_colour(noun) => {
                     *noun = format!("{item} {noun}")
                 }
@@ -692,7 +654,6 @@ impl Items {
                 }
             }
         } else {
-            // "rotes Kleid" → "red dress".
             let item = match self.colour.take() {
                 Some(colour) => format!("{colour} {item}"),
                 None => item,
@@ -707,8 +668,6 @@ impl Items {
     }
 }
 
-/// English prompt for CLIP. Returns the query unchanged when nothing was
-/// recognised (already English, or names).
 pub fn to_clip_prompt(query: &str) -> String {
     let folded = fold(query);
     let words: Vec<&str> = folded.split_whitespace().collect();
@@ -717,13 +676,11 @@ pub fn to_clip_prompt(query: &str) -> String {
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect();
-    // Typed with an accent: folding changed the word.
     let accented = |i: usize| originals.get(i).is_some_and(|w| w.as_str() != words[i]);
     let mut items = Items::default();
     let mut translated = false;
     let mut i = 0;
     'outer: while i < words.len() {
-        // Longest glossary phrase starting at i (up to 4 words).
         for n in (1..=4.min(words.len() - i)).rev() {
             let phrase = words[i..i + n].join(" ");
             if n == 1 && ACCENT_REQUIRED.contains(&phrase.as_str()) && !accented(i) {

@@ -1,7 +1,4 @@
-//! Whole-workflow test of the engine on a synthetic shoot, without models:
-//! open → analyse → recompute → marks → export (XMP, copy, move, list) →
-//! reopen. Runs in CI on every platform.
-
+use cull_engine::commands::{dispatch, Host};
 use cull_engine::cull_types::{CullSettings, Flag, Precision, Sensitivity};
 use cull_engine::view::{
     CopySelectedOptions, ExportOptions, MarkPatch, MoveRejectedOptions, PerDecision, XmpExportOptions,
@@ -9,6 +6,7 @@ use cull_engine::view::{
 use cull_engine::{Engine, EngineConfig, EventSink};
 use image::{Rgb, RgbImage};
 use parking_lot::Mutex;
+use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -21,7 +19,6 @@ impl EventSink for Recorder {
     }
 }
 
-/// Textured, sharp scene (seeded so frames differ).
 fn scene(seed: u32, w: u32, h: u32) -> RgbImage {
     RgbImage::from_fn(w, h, |x, y| {
         let v = ((x / 7 + y / 5 + seed) % 2) * 160 + ((x * 31 + y * 17 + seed * 13) % 60);
@@ -29,7 +26,6 @@ fn scene(seed: u32, w: u32, h: u32) -> RgbImage {
     })
 }
 
-/// Sharp concentric rings: unlike `scene`, never similar to the others.
 fn rings(w: u32, h: u32) -> RgbImage {
     RgbImage::from_fn(w, h, |x, y| {
         let (dx, dy) = (x as i64 - w as i64 / 3, y as i64 - h as i64 / 2);
@@ -43,7 +39,6 @@ fn save(img: &RgbImage, path: &Path) {
     std::fs::write(path, cull_engine::cull_decode::encode_jpeg(img, 90)).unwrap();
 }
 
-/// A JPEG rated in the camera: `xmp:Rating` in an XMP packet (APP1).
 fn save_rated(img: &RgbImage, path: &Path, rating: i8) {
     let jpeg = cull_engine::cull_decode::encode_jpeg(img, 90);
     let packet = format!(
@@ -57,7 +52,6 @@ fn save_rated(img: &RgbImage, path: &Path, rating: i8) {
     std::fs::write(path, file).unwrap();
 }
 
-/// Keeps the photos sent with `analysis-photo`.
 #[derive(Default)]
 struct PhotoEvents(Mutex<Vec<serde_json::Value>>);
 
@@ -77,13 +71,10 @@ fn full_workflow_without_models() {
     for i in 0..4 {
         save(&scene(i * 7, 1200, 800), &shoot.join(format!("IMG_{i:04}.jpg")));
     }
-    // An exact copy, a blurred frame and a black frame.
     std::fs::copy(shoot.join("IMG_0000.jpg"), shoot.join("IMG_0000-copy.jpg")).unwrap();
     let blurred = image::imageops::blur(&scene(99, 1200, 800), 3.0);
     save(&blurred, &shoot.join("IMG_0100.jpg"));
     save(&RgbImage::from_pixel(1200, 800, Rgb([3, 3, 3])), &shoot.join("IMG_0101.jpg"));
-    // RAW + JPEG pair: the RAW is unreadable here, the analysis falls back
-    // to its JPEG twin; the XMP goes next to the RAW.
     std::fs::write(shoot.join("IMG_0200.dng"), b"II*\0not a real raw").unwrap();
     save(&rings(1200, 800), &shoot.join("IMG_0200.jpg"));
     std::fs::write(shoot.join("notes.txt"), b"not a photo").unwrap();
@@ -109,7 +100,6 @@ fn full_workflow_without_models() {
     let names: Vec<String> = events.0.lock().clone();
     assert!(names.iter().any(|n| n == "analysis-photo"));
     assert_eq!(names.last().map(String::as_str), Some("analysis-done"));
-    // Detailed local statistics are always available in selo.
     let stats = engine.stats_overview().unwrap();
     assert_eq!((stats.photos, stats.shoots, stats.detail.is_some()), (8, 1, true));
 
@@ -127,19 +117,15 @@ fn full_workflow_without_models() {
         "{blur:?}"
     );
     assert!(reasons("IMG_0101.jpg").contains(&Reason::Underexposed), "{:?}", reasons("IMG_0101.jpg"));
-    // The exact copy and its original form one group: only one is kept.
     let copy = by_name("IMG_0000-copy.jpg").assessment.unwrap();
     let orig = by_name("IMG_0000.jpg").assessment.unwrap();
     assert!(copy.group_id.is_some() && copy.group_id == orig.group_id);
     assert_ne!(copy.verdict == Verdict::Keep, orig.verdict == Verdict::Keep);
 
-    // Re-running is incremental: nothing left to analyse.
     let again = engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
     assert_eq!(again.analyzed, 8);
     assert_eq!(engine.get_project(&project.id).unwrap().project.precision, Some(Precision::Standard));
 
-    // Maximum precision without the pack: the analysis runs in Standard,
-    // the setting stays, the pack is absent and resumable from nothing.
     let patch = cull_engine::settings::SettingsPatch { precision: Some(Precision::Maximum), ..Default::default() };
     assert_eq!(engine.set_settings(patch).unwrap().precision, Precision::Maximum);
     let pack = engine.model_pack();
@@ -150,12 +136,10 @@ fn full_workflow_without_models() {
     assert!(!engine.maximum_ready());
     assert_eq!(engine.remove_model_pack().unwrap().state, cull_engine::modelpack::ModelPackState::Absent);
 
-    // Sensitivity changes are instant and persisted.
     let strict = CullSettings { sensitivity: Sensitivity::Strict, ..CullSettings::default() };
     let rec = engine.recompute(&project.id, strict.clone()).unwrap();
     assert_eq!(rec.project.settings.sensitivity, Sensitivity::Strict);
 
-    // The photographer's flag wins over the AI.
     let blurred_id = by_name("IMG_0100.jpg").id;
     let views = engine
         .set_marks(
@@ -174,7 +158,6 @@ fn full_workflow_without_models() {
         )
         .unwrap();
 
-    // Export everything, the selection into the shoot folder itself.
     let dest = shoot.join("Selection");
     let report = engine
         .export_project(
@@ -208,24 +191,19 @@ fn full_workflow_without_models() {
         )
         .unwrap();
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    // One sidecar: next to the RAW only, never next to the JPEGs.
     assert_eq!(report.xmp_written, 1);
     assert!(!shoot.join("IMG_0100.xmp").exists() && !dest.join("IMG_0100.xmp").exists());
     assert!(report.copied >= 2 && report.moved >= 1);
 
-    // The picked pair carries the user's 5 stars, copied with both files.
     let xmp = std::fs::read_to_string(dest.join("IMG_0200.xmp")).unwrap();
     assert!(xmp.contains("Rating") && xmp.contains('5'), "{xmp}");
     assert!(dest.join("IMG_0200.dng").exists() && dest.join("IMG_0200.jpg").exists());
     assert!(dest.join("IMG_0100.jpg").exists());
-    // Rejects moved next to their folder, originals never deleted.
     let rejects = shoot.join("_Rejets Pelli");
     assert!(rejects.join("IMG_0101.jpg").exists());
     let list = std::fs::read_to_string(report.file_list_path.unwrap()).unwrap();
     assert!(list.contains("IMG_0100"));
 
-    // Reopening the folder keeps marks and imports neither the rejects (as
-    // new photos) nor the copy of the selection.
     let before = engine.get_project(&project.id).unwrap().photos.len();
     let reopened = engine.open_folder(&shoot, true).unwrap();
     assert_eq!(reopened.id, project.id);
@@ -235,8 +213,6 @@ fn full_workflow_without_models() {
     let picked = data.photos.iter().find(|p| p.id == blurred_id).unwrap();
     assert_eq!(picked.mark.rating, 4);
 
-    // The rejects moved away are still listed, with their analysis, and can
-    // be rescued; also when the folder's marker got lost (NAS sync).
     let moved = |data: &cull_engine::view::ProjectData| {
         let p = data.photos.iter().find(|p| p.file_name == "IMG_0101.jpg").expect("moved reject listed").clone();
         assert!(p.assessment.is_some());
@@ -253,7 +229,6 @@ fn full_workflow_without_models() {
     let rescued = engine.set_marks(&project.id, std::slice::from_ref(&id), pick).unwrap();
     assert_eq!(rescued[0].decision, cull_engine::cull_types::FinalDecision::Selected);
 
-    // Deleted from the rejects folder, the photo leaves the list.
     std::fs::remove_file(rejects.join("IMG_0101.jpg")).unwrap();
     engine.open_folder(&shoot, true).unwrap();
     let data = engine.get_project(&project.id).unwrap();
@@ -287,12 +262,10 @@ fn new_projects_start_from_the_default_criteria() {
     let project = engine.open_folder(&shoot, true).unwrap();
     assert_eq!(project.settings, artistic);
 
-    // Not analysed yet: the project follows the defaults when they change.
     let strict = CullSettings { sensitivity: Sensitivity::Strict, ..artistic.clone() };
     engine.set_settings(SettingsPatch { cull: Some(strict.clone()), ..Default::default() }).unwrap();
     assert_eq!(engine.open_folder(&shoot, true).unwrap().settings, strict);
 
-    // Once analysed, its own criteria stay.
     let own = CullSettings { detect_exact_duplicates: false, group_similar: false, ..CullSettings::default() };
     engine.analyze_blocking(&project.id, own.clone()).unwrap();
     engine.set_settings(SettingsPatch { cull: Some(CullSettings::default()), ..Default::default() }).unwrap();
@@ -300,18 +273,15 @@ fn new_projects_start_from_the_default_criteria() {
     assert_eq!(reopened.settings, own);
     let data = engine.get_project(&project.id).unwrap();
     assert!(data.photos.iter().all(|p| !p.assessment.as_ref().unwrap().reasons.contains(&Reason::ExactDuplicate)));
-    // Grouping off: the copies are still stacked, and neither is set aside.
     let assessment = |name: &str| data.photos.iter().find(|p| p.file_name == name).unwrap().assessment.clone().unwrap();
     let (orig, copy) = (assessment("IMG_0001.jpg"), assessment("IMG_0001-copy.jpg"));
     assert!(orig.group_id.is_some() && orig.group_id == copy.group_id, "{:?}", data.groups);
     assert!(data.photos.iter().all(|p| !p.assessment.as_ref().unwrap().reasons.contains(&Reason::Duplicate)));
-    // Exact copies detected again after a recompute.
     let data = engine.recompute(&project.id, CullSettings::default()).unwrap();
     let copies =
         data.photos.iter().filter(|p| p.assessment.as_ref().unwrap().reasons.contains(&Reason::ExactDuplicate));
     assert_eq!(copies.count(), 1);
 
-    // The defaults survive a restart.
     engine.set_settings(SettingsPatch { cull: Some(strict.clone()), ..Default::default() }).unwrap();
     drop(engine);
     assert_eq!(Engine::open(config()).unwrap().get_settings().cull, strict);
@@ -341,7 +311,6 @@ fn an_empty_reopening_keeps_the_project() {
     let pick = MarkPatch { flag: Some(Flag::Pick), rating: Some(5), ..Default::default() };
     engine.set_marks(&project.id, std::slice::from_ref(&id), pick).unwrap();
 
-    // Without its sub-folders, the folder has no photo: nothing is removed.
     let err = engine.open_folder(&shoot, false).unwrap_err();
     assert_eq!(err.code(), "noPhotos");
     assert_eq!(engine.list_projects().unwrap().len(), 1);
@@ -350,7 +319,6 @@ fn an_empty_reopening_keeps_the_project() {
     let data = engine.get_project(&project.id).unwrap();
     assert_eq!(data.photos[0].mark.rating, 5);
 
-    // A folder never opened and empty creates nothing.
     std::fs::create_dir_all(tmp.path().join("Empty")).unwrap();
     assert_eq!(engine.open_folder(&tmp.path().join("Empty"), true).unwrap_err().code(), "noPhotos");
     assert_eq!(engine.list_projects().unwrap().len(), 1);
@@ -367,8 +335,6 @@ fn an_unreadable_file_keeps_its_previous_analysis() {
     let project = engine.open_folder(&shoot, true).unwrap();
     assert_eq!(engine.analyze_blocking(&project.id, CullSettings::default()).unwrap().analyzed, 2);
 
-    // The file can no longer be read (same size and date: nothing to
-    // re-analyse) and its thumbnail is gone.
     let path = shoot.join("IMG_0001.jpg");
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
     let len = std::fs::metadata(&path).unwrap().len() as usize;
@@ -394,7 +360,6 @@ fn camera_ratings_become_the_photographers_marks() {
     save_rated(&scene(40, 600, 400), &shoot.join("IMG_0003.jpg"), 0);
     save_rated(&scene(80, 600, 400), &shoot.join("IMG_0004.jpg"), 2);
     save(&scene(120, 600, 400), &shoot.join("IMG_0005.jpg"));
-    // A RAW + JPEG pair (the RAW unreadable: its JPEG twin is analysed).
     std::fs::write(shoot.join("IMG_0006.dng"), b"II*\0not a real raw").unwrap();
     save_rated(&scene(160, 600, 400), &shoot.join("IMG_0006.jpg"), 3);
     let events = Arc::new(PhotoEvents::default());
@@ -412,7 +377,6 @@ fn camera_ratings_become_the_photographers_marks() {
     let id = |name: &str| photos(&engine).into_iter().find(|p| p.file_name == name).unwrap().id;
     let mark = |engine: &Engine, name: &str| photos(engine).into_iter().find(|p| p.file_name == name).unwrap().mark;
 
-    // Marked before its analysis: the photographer's choice stays.
     let blue = MarkPatch { label: Some(ColorLabel::Blue), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0004.jpg")], blue).unwrap();
     engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
@@ -423,14 +387,12 @@ fn camera_ratings_become_the_photographers_marks() {
     assert_eq!(mark(&engine, "IMG_0003.jpg"), UserMark::default());
     assert_eq!(mark(&engine, "IMG_0004.jpg"), UserMark { label: ColorLabel::Blue, ..UserMark::default() });
     assert_eq!(mark(&engine, "IMG_0005.jpg"), UserMark::default());
-    // Stars leave the decision to the AI; a reject in the camera is a reject.
     for p in photos(&engine) {
         let ai = p.assessment.as_ref().map(|a| a.verdict);
         assert_eq!(p.decision, final_decision(ai, &p.mark), "{}", p.file_name);
     }
     let rejected = photos(&engine).into_iter().find(|p| p.file_name == "IMG_0002.jpg").unwrap();
     assert_eq!(rejected.decision, FinalDecision::Rejected);
-    // Exported as the photographer's stars, whatever the decision maps to.
     assert_eq!(mark(&engine, "IMG_0006.dng").rating, 3);
     let xmp_only = ExportOptions {
         xmp: XmpExportOptions {
@@ -457,12 +419,9 @@ fn camera_ratings_become_the_photographers_marks() {
     assert_eq!(engine.export_project(&project.id, &xmp_only).unwrap().xmp_written, 1);
     let xmp = std::fs::read_to_string(shoot.join("IMG_0006.xmp")).unwrap();
     assert!(xmp.contains("xmp:Rating=\"3\"") && !xmp.contains("Rating=\"5\""), "{xmp}");
-    // The grid gets them while the analysis runs.
     let sent = events.0.lock().iter().rev().find(|v| v["id"] == id("IMG_0001.jpg").as_str()).cloned().unwrap();
     assert_eq!(sent["mark"]["rating"], 4, "{sent}");
 
-    // The photographer removes the stars: they never come back, through a
-    // reopening, a new analysis of the photo or a restart.
     let unrated = MarkPatch { rating: Some(0), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0001.jpg")], unrated).unwrap();
     engine.open_folder(&shoot, true).unwrap();
@@ -482,12 +441,10 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     let tmp = tempfile::tempdir().unwrap();
     let shoot = tmp.path().join("Shoot");
     std::fs::create_dir_all(&shoot).unwrap();
-    // Three RAW + JPEG pairs (the RAWs unreadable: their twins are analysed).
     for (i, img) in [scene(1, 600, 400), rings(600, 400), scene(50, 600, 400)].iter().enumerate() {
         std::fs::write(shoot.join(format!("IMG_030{i}.dng")), b"II*\0not a real raw").unwrap();
         save(img, &shoot.join(format!("IMG_030{i}.jpg")));
     }
-    // The third already has Lightroom's sidecar: a custom label, rejected.
     let lightroom = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"\n    xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"\n   xmp:Label=\"Client pick\"\n   xmpDM:pick=\"-1\"\n   xmpDM:good=\"false\"/>\n </rdf:RDF>\n</x:xmpmeta>\n";
     std::fs::write(shoot.join("IMG_0302.xmp"), lightroom).unwrap();
 
@@ -522,7 +479,6 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     };
     let read = |name: &str| std::fs::read_to_string(shoot.join(name)).unwrap();
 
-    // No language in the options: the app's, English.
     export(&options);
     let picked = read("IMG_0300.xmp");
     for part in
@@ -537,20 +493,16 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     {
         assert!(rejected.contains(part), "{part}: {rejected}");
     }
-    // The photographer's own flag in Pelli wins over Lightroom's; their
-    // label from Lightroom stays.
     let third = read("IMG_0302.xmp");
     assert!(third.contains("xmp:Label=\"Client pick\"") && third.contains("xmpDM:pick=\"1\""), "{third}");
     assert_eq!(third.matches("xmlns:xmpDM").count(), 1, "{third}");
 
-    // Another language: Pelli's names are replaced, the photographer's stay.
     options.xmp.label_language = Some(LabelLanguage::De);
     export(&options);
     assert!(read("IMG_0300.xmp").contains("xmp:Label=\"Grün\""));
     assert!(read("IMG_0301.xmp").contains("xmp:Label=\"Rot\""));
     assert!(read("IMG_0302.xmp").contains("xmp:Label=\"Client pick\""));
 
-    // Unflagged in Pelli: the decision is the AI's again, and so is the flag.
     let unflag = MarkPatch { flag: Some(Flag::None), ..Default::default() };
     engine.set_marks(&project.id, &[id("IMG_0300.dng")], unflag).unwrap();
     export(&options);
@@ -566,4 +518,58 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     let name = label.name_in(LabelLanguage::De).unwrap();
     assert!(after.contains(&format!("xmp:Label=\"{name}\"")), "{after}");
     assert!(!after.contains("pelli:Flag"), "{after}");
+}
+
+struct NoHost;
+
+impl Host for NoHost {
+    fn pick_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn reveal(&self, _path: &Path) -> cull_engine::Result<()> {
+        Ok(())
+    }
+    fn open_external(&self, _url: &str) -> cull_engine::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn choices_survive_a_restart_and_removing_the_project_keeps_the_photos() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shoot = tmp.path().join("Wedding");
+    std::fs::create_dir_all(&shoot).unwrap();
+    for seed in 1..=3 {
+        save(&scene(seed, 600, 400), &shoot.join(format!("IMG_000{seed}.jpg")));
+    }
+    let call = |engine: &Arc<Engine>, command: &str, args: serde_json::Value| {
+        dispatch(engine, &NoHost, command, &args).unwrap_or_else(|e| panic!("{command}: {e}"))
+    };
+
+    let engine = engine_in(tmp.path());
+    let project = call(&engine, "open_folder", json!({ "path": shoot, "recursive": true }));
+    let id = &project["id"];
+    let meta = json!({ "targetCount": 2, "eventType": "wedding", "reviewerA": "신부", "reviewerB": "신랑" });
+    call(&engine, "update_project_meta", json!({ "projectId": id, "patch": meta }));
+    engine.analyze_blocking(id.as_str().unwrap(), CullSettings::default()).unwrap();
+    let photo = call(&engine, "get_project", json!({ "projectId": id }))["photos"][0]["id"].clone();
+    let patch = json!({ "flag": "reject", "retouchNote": "배경 사람 지우기", "voteA": "pick", "voteB": "veto" });
+    call(&engine, "set_marks", json!({ "projectId": id, "photoIds": [photo], "patch": patch }));
+    drop(engine);
+
+    let engine = engine_in(tmp.path());
+    let data = call(&engine, "get_project", json!({ "projectId": id }));
+    for (key, value) in meta.as_object().unwrap() {
+        assert_eq!(&data["project"][key], value, "{key}");
+    }
+    let saved = data["photos"].as_array().unwrap().iter().find(|p| p["id"] == photo).unwrap();
+    assert_eq!(saved["decision"], "rejected");
+    assert_eq!(saved["status"], "analyzed");
+    for (key, value) in patch.as_object().unwrap() {
+        assert_eq!(&saved["mark"][key], value, "{key}");
+    }
+
+    call(&engine, "remove_project", json!({ "projectId": id }));
+    assert_eq!(call(&engine, "list_projects", json!({})), json!([]));
+    assert_eq!(std::fs::read_dir(&shoot).unwrap().count(), 3, "the photos are never touched");
 }

@@ -4,9 +4,8 @@ import { cn } from '@/lib/cn'
 import { formatPercent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 
-/** Square crop region around a face, in normalised image coordinates. */
 export function faceRegion(bbox: NormRect, aspect: number, padding = 1.8): NormRect {
-  const sidePx = Math.max(bbox.w * aspect, bbox.h) * padding // in image-height units
+  const sidePx = Math.max(bbox.w * aspect, bbox.h) * padding
   const w = Math.min(1, sidePx / aspect)
   const h = Math.min(1, sidePx)
   const cx = bbox.x + bbox.w / 2
@@ -29,10 +28,6 @@ export function cropStyle(src: string, r: NormRect) {
   }
 }
 
-/**
- * Close-ups of every detected face (cropped from the large preview) with the
- * eye state and focus of each, like Narrative's close-ups panel.
- */
 export function CloseUps({
   faces,
   src,

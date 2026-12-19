@@ -1,58 +1,15 @@
-//! Groups of similar shots and scenes.
-//!
-//! # Groups
-//!
-//! 1. Exact copies (identical pHash *and* dHash, flat frames excepted, and
-//!    the same focus score and mean luma within 0.02 / 0.01 — a blurred or
-//!    re-exposed frame of a static scene keeps the hashes but is not a copy)
-//!    are collapsed onto one representative (the earliest timed copy).
-//! 2. Photos are walked in capture order, those without capture time after
-//!    them in the order given (natural file-name order, which is shooting
-//!    order). Each joins the most alike of the `RECENT_SETUPS` last groups,
-//!    or starts a new one. To join, a photo must come
-//!    * from the same camera: different serial numbers never group; when a
-//!      serial is missing, different make/model never do;
-//!    * soon enough: at most `group_window_s` (`SETUP_MIN_WINDOW_MS` at least)
-//!      after the group's last photo and `MAX_SETUP_SPAN_MS` after its first;
-//!      without capture time, `SETUP_UNTIMED_GAP` and
-//!      `MAX_SETUP_UNTIMED_SPAN` positions;
-//!    * and look alike: embedding cosine with the group's centroid, and with
-//!      its first photo so that a group cannot drift
-//!      (`setup_cosine_thresholds`); pHash distance to the first photo ≤
-//!      `PHASH_SIMILAR_MAX` without comparable embeddings.
-//!
-//!    Poses do not split a group: at an event, forty shots of a family in
-//!    front of one backdrop are one choice to make.
-//! 3. Copies rejoin their representative's group. A set of copies whose
-//!    representative stayed alone becomes an `Exact` group.
-//! 4. Kind: `Exact` when every member is a copy of the same image, `Burst`
-//!    when every member has a capture time and consecutive members are at
-//!    most `BURST_GAP_MS` apart, otherwise `Similar`. Members are ordered
-//!    best first (score, then time, then id); groups are ordered by their
-//!    first capture time (groups without time last), then by input position,
-//!    and numbered from 1.
-//!
-//! Groups are built whatever `settings.group_similar` says: it only decides
-//! whether `assess_with_target` sets the members after the best aside, and
-//! the review stacks them either way. When `settings.detect_exact_duplicates`
-//! is off there is no `Exact` group: a set of copies is a `Burst` or
-//! `Similar` group like any near-identical shots.
-
 use crate::hash::{exact_copy_sets, hamming, CopyKey};
 use crate::score::{rank_cmp, ranking_scores};
 use crate::{EmbeddingSpace, PhotoFacts};
 use cull_types::{CullSettings, GroupKind, Scene, SimilarGroup};
 use std::collections::HashMap;
 
-/// pHash Hamming distance at or below which two shots are similar.
 pub(crate) const PHASH_SIMILAR_MAX: u32 = 10;
-/// Consecutive members at most this far apart make a `Burst`.
 pub(crate) const BURST_GAP_MS: i64 = 2_000;
 fn norm(v: &[f32]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
-/// Same camera body as far as we can tell.
 fn same_camera(a: &PhotoFacts<'_>, b: &PhotoFacts<'_>) -> bool {
     fn clean(s: &Option<String>) -> Option<&str> {
         s.as_deref().map(str::trim).filter(|s| !s.is_empty())
@@ -69,22 +26,13 @@ fn same_camera(a: &PhotoFacts<'_>, b: &PhotoFacts<'_>) -> bool {
     }
 }
 
-/// Maximum gap (ms) between consecutive shots of one setup (e.g. posing in
-/// front of a hanok gate for a few minutes).
 const SETUP_MIN_WINDOW_MS: i64 = 180 * 1000;
-/// Maximum total duration (ms) of one setup group (15 minutes).
 const MAX_SETUP_SPAN_MS: i64 = 15 * 60 * 1000;
-/// For untimed photos (EXIF timestamps stripped by studio export), how far
-/// apart in file order consecutive shots of the same setup may sit, and max span.
 const SETUP_UNTIMED_GAP: usize = 20;
 const MAX_SETUP_UNTIMED_SPAN: usize = 150;
-/// Number of recent active setup clusters checked so alternating angles
-/// (wide <-> close-up) stay cleanly separated without fragmenting.
 const RECENT_SETUPS: usize = 4;
 
-/// Cosine thresholds for setup-level grouping (`(centroid_min, anchor_min)`).
-/// Calibrated on real event shoots: DINOv2 separates same setup (~0.91–0.99)
-/// from different scenes (~0.10–0.45) cleanly at ~0.80.
+/// Measured on event shoots with DINOv2: 0.91-0.99 within a set-up, 0.10-0.45 between scenes.
 fn setup_cosine_thresholds(space: EmbeddingSpace, user: f32) -> (f32, f32) {
     let min = match space {
         EmbeddingSpace::DinoV2 => (0.80 + 1.5 * (user - 0.90)).clamp(0.65, 0.95),
@@ -158,11 +106,6 @@ impl SetupCluster {
     }
 }
 
-/// Group photos of the same setup/composition (selo event-culling grouping).
-///
-/// Running-centroid embedding similarity, without single-face pose splitting: multi-person event photos taken at
-/// the same backdrop (even 40–60 shots over a few minutes, with or without
-/// EXIF timestamps) collapse cleanly into one stack.
 pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<SimilarGroup> {
     let n = photos.len();
     if n < 2 {
@@ -172,7 +115,6 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
     let time = |i: usize| photos[i].exif.captured_at_ms;
     let order_key = |i: usize| (time(i).is_none(), time(i).unwrap_or(0), photos[i].id);
 
-    // 1. Exact copies → representative.
     let keys: Vec<CopyKey> = photos
         .iter()
         .map(|p| CopyKey {
@@ -195,8 +137,6 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
     let norms: Vec<f32> = photos.iter().map(|p| p.embedding.map(norm).unwrap_or(0.0)).collect();
     let window_ms = ((settings.group_window_s.max(0.0) as f64 * 1000.0).min(1e15) as i64).max(SETUP_MIN_WINDOW_MS);
 
-    // Walk representatives in capture order (untimed photos preserve input order,
-    // which the engine keeps in natural file-name order).
     let mut order: Vec<usize> = (0..n).filter(|&i| rep[i] == i).collect();
     let mut timed: Vec<usize> = order.iter().copied().filter(|&i| time(i).is_some()).collect();
     timed.sort_by_key(|&i| order_key(i));
@@ -219,7 +159,6 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
             if !same_camera(&photos[cl.anchor], photo) {
                 continue;
             }
-            // Time / position window checks.
             match (cl.last_time, p_time) {
                 (Some(lt), Some(pt)) => {
                     if pt.saturating_sub(lt) > window_ms {
@@ -241,8 +180,6 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
                 _ => continue,
             }
 
-            // Visual similarity check: embedding centroid + anchor anti-drift,
-            // falling back to pHash when embeddings are absent.
             let score = match (&cl.centroid, cl.space, photo.embedding) {
                 (Some(c), Some(sp), Some(emb)) if sp == photo.embedding_space && p_norm > 0.0 => {
                     let (cos_min, anchor_min) = setup_cosine_thresholds(sp, settings.similarity_threshold);
@@ -282,7 +219,6 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
         }
     }
 
-    // Re-attach exact copies to their representative's cluster.
     let mut by_cluster: HashMap<usize, Vec<usize>> = HashMap::new();
     for (i, &r) in rep.iter().enumerate() {
         if let Some(c) = cluster_of[r] {
@@ -366,9 +302,6 @@ pub(crate) fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
     scenes
 }
 
-/// Split the shoot into scenes: by EXIF capture-time gaps when timestamps are
-/// available, or by visual scene transitions (embedding window similarity
-/// drops) when timestamps were stripped by studio JPEG export.
 pub(crate) fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<Scene> {
     if photos.is_empty() {
         return Vec::new();
@@ -387,7 +320,6 @@ pub(crate) fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSett
             label: None,
         }];
     }
-    // Find visual chapter boundaries where sliding-window mean embeddings shift.
     let win = (n / 40).clamp(3, 8);
     let min_chapter = (n / 10).max(12);
     let max_chapters = 7usize;
@@ -428,7 +360,6 @@ pub(crate) fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSett
             }
         }
     }
-    // Pick strongest non-overlapping boundaries (lowest similarity first).
     dips.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut cuts: Vec<usize> = Vec::new();
     for (idx, _) in dips {
@@ -441,7 +372,6 @@ pub(crate) fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSett
     }
     cuts.sort_unstable();
 
-    // Fallback: if embeddings were missing or uniform on a large shoot, split into 4 segments.
     if cuts.is_empty() && n >= 40 {
         for k in 1..4 {
             cuts.push((n * k) / 4);

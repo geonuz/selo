@@ -1,10 +1,3 @@
-//! Export of the cull: XMP sidecars, copy of the selection, move of the
-//! rejects, file-name list. Originals are never modified or deleted.
-//!
-//! The folders the export fills (rejects folders, a copy destination that
-//! was new or empty) get [`cull_decode::EXPORT_MARKER`], so the scan never
-//! imports their photos again.
-
 mod documents;
 mod files;
 mod zip;
@@ -21,15 +14,10 @@ use cull_types::{
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Name of the selection list written at the project root.
 pub const FILE_LIST_NAME: &str = "selo-selection.txt";
-/// Name of the retouching order CSV written at the project root.
 pub const RETOUCH_CSV_NAME: &str = "selo-retouch-order.csv";
-/// Name of the printable HTML contact sheet written at the project root.
 pub const CONTACT_SHEET_NAME: &str = "selo-contact-sheet.html";
-/// Name of the ZIP archive containing the chosen photos.
 pub const ZIP_ARCHIVE_NAME: &str = "selo-selected.zip";
-/// A photo to deliver: its decision, mark, assessment and thumbnail.
 type Item = (PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>);
 
 fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -> bool {
@@ -72,11 +60,7 @@ impl Engine {
             report.errors.push(ExportError { photo_id: id.to_string(), message: e });
         };
 
-        // 1. XMP sidecars, next to RAW files only: Lightroom Classic and Bridge
-        //    read a JPEG's ratings inside the file and ignore a sidecar, so a
-        //    JPEG shoot would only get thousands of useless `.xmp` files (the
-        //    selection list covers it). A RAW + JPEG pair has the RAW as
-        //    primary: its sidecar is the one Lightroom reads.
+        // RAW only: Lightroom and Bridge ignore a JPEG's sidecar.
         if opts.xmp.enabled {
             let label_language = opts
                 .xmp
@@ -119,11 +103,9 @@ impl Engine {
             }
             self.replace_assets_batch(project_id, updated_assets)?;
         }
-        // Build O(1) lookup map after XMP sidecar updates.
         let mut asset_map: HashMap<String, PhotoAsset> =
             state.lock().assets.iter().map(|a| (a.id.clone(), a.clone())).collect();
 
-        // 2. Copy the selection.
         if opts.copy_selected.enabled {
             let dest = opts
                 .copy_selected
@@ -151,7 +133,6 @@ impl Engine {
             }
         }
 
-        // 3. Move the rejects into a sub-folder next to them.
         if opts.move_rejected.enabled {
             let name = sanitize_folder_name(&opts.move_rejected.folder_name);
             let mut moved_assets: Vec<PhotoAsset> = Vec::new();
@@ -169,7 +150,6 @@ impl Engine {
             self.replace_assets_batch(project_id, moved_assets)?;
         }
 
-        // 4. File-name list for studios or Lightroom's filter ("Filename contains").
         let is_ko = self.language() == "ko";
         let delivered: Vec<&Item> = items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
 
@@ -182,7 +162,6 @@ impl Engine {
             }
         }
 
-        // 5. Retouching Order CSV (UTF-8 BOM so Excel opens Korean cleanly).
         if opts.retouch_csv {
             let path = project.root_path.join(RETOUCH_CSV_NAME);
             let csv = build_retouch_csv(&delivered, is_ko);
@@ -192,7 +171,6 @@ impl Engine {
             }
         }
 
-        // 6. Self-contained printable HTML Contact Sheet (print-to-PDF ready).
         if opts.contact_sheet {
             let path = project.root_path.join(CONTACT_SHEET_NAME);
             let html = build_contact_sheet(&project.name, project.target_count, &delivered, is_ko);
@@ -202,7 +180,6 @@ impl Engine {
             }
         }
 
-        // 7. ZIP archive of selected files (STORED method, single-pass streaming + ZIP64).
         if opts.zip_selected.enabled {
             let dest_dir = opts
                 .zip_selected
@@ -228,7 +205,6 @@ impl Engine {
         Ok(report)
     }
 
-    /// Update a batch of assets (new paths) in one SQLite transaction and in loaded state.
     pub(crate) fn replace_assets_batch(&self, project_id: &str, assets: Vec<PhotoAsset>) -> Result<()> {
         if assets.is_empty() {
             return Ok(());
@@ -287,15 +263,12 @@ mod tests {
         assert!(csv_en.contains("FileName,Path,Stage"));
         assert!(csv_en.contains(",Final,"));
 
-        // Formula-like retouch notes are neutralized for Excel.
         assert_eq!(csv_escape("-5kg 팔뚝 정리"), "'-5kg 팔뚝 정리");
         assert_eq!(csv_escape("+밝게, 피부"), "\"'+밝게, 피부\"");
 
-        // Rejected photos never match any delivery scope even if stage was set earlier.
         assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::FinalOnly));
         assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::ShortlistAndFinal));
 
-        // Known IEEE CRC-32 test vector: "123456789" -> 0xCBF43926.
         assert_eq!(!crc32_update(0xFFFF_FFFF, b"123456789"), 0xCBF4_3926);
 
         let html = build_contact_sheet("본식 스냅", Some(50), &list, true);

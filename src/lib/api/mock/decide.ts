@@ -2,21 +2,10 @@ import type { Assessment, CullSettings, GroupKind, Reason, Scene, Sensitivity, S
 import { clamp } from '@/lib/procedural/random'
 import type { MockRecord } from './shoot'
 
-/**
- * Decision rules of the mock engine. They imitate the real engine: technical
- * defects reject, borderline cases go to review, bursts and similar shots are
- * always grouped (stacked in the grid) and, with `groupSimilar`, keep only
- * their best `keepPerGroup` frames, a detection turned off never gives its
- * reason, and artistic blur only rejects a photo with nothing sharp in it
- * (clearly soft ones go to review, the subject's focus is not judged).
- */
-
 interface Thresholds {
   blur: number
-  /** frame focus below which a photo is unusable whatever the settings */
   blurObvious: number
   motion: number
-  /** motion beyond which a photo is unusable whatever the settings */
   motionObvious: number
   subject: number
   eyes: number
@@ -49,9 +38,7 @@ export interface GroupInfo {
   rank: number
   size: number
   kind: GroupKind
-  /** number of better-ranked members that are kept */
   keptBefore: number
-  /** score of the last kept member (close calls go to review) */
   lastKeptScore: number | null
   isExactCopy: boolean
 }
@@ -59,9 +46,7 @@ export interface GroupInfo {
 interface Technical {
   score: number
   reasons: Reason[]
-  /** a reason that rejects on its own */
   blocking: boolean
-  /** borderline: let the photographer decide */
   borderline: boolean
   breakdown: Assessment['breakdown']
 }
@@ -86,14 +71,11 @@ export function technical(record: MockRecord, settings: CullSettings, uniqueness
     }
   }
 
-  // Each softness is attributed to one cause, then kept only if its detection is on.
   const wanted = (reason: Reason) => (reason === 'blurry' ? settings.detectBlur : reason === 'motionBlur' ? settings.detectMotionBlur : settings.detectSubjectFocus)
   const motionFactor = 1 - Math.max(0, m.motion - 0.2) * 0.8
   const sharpness = settings.detectBlur || settings.detectMotionBlur || settings.detectSubjectFocus
   const blurry = m.focus < t.blur + t.margin
   if (sharpness && settings.artisticBlur) {
-    // Artistic blur: rejected only when nothing is sharp, to review when
-    // clearly soft, mild softness and the subject's focus not judged.
     const add = (reason: Reason, obvious: boolean) => {
       reasons.push(reason)
       if (obvious) blocking = true
@@ -112,14 +94,10 @@ export function technical(record: MockRecord, settings: CullSettings, uniqueness
     }
     if (m.subjectFocus !== null && m.focus >= t.blur && wanted('subjectOutOfFocus')) flag('subjectOutOfFocus', m.subjectFocus, t.subject, true)
   }
-  // Like the engine: closed eyes on a portrait are only flagged on Strict
-  // (a laugh, a kiss, a look down close them on purpose).
   if (settings.detectEyesClosed && m.eyes !== null && settings.sensitivity === 'strict') {
     flag('eyesClosed', m.eyes, t.eyes, true, true)
   }
   const bias = m.exposureBias
-  // A visibly dark (bright) photo is judged by the under (over) detection;
-  // a well exposed one by either.
   const exposureOn =
     Math.abs(bias) < 0.15 ? settings.detectUnderexposed || settings.detectOverexposed : bias < 0 ? settings.detectUnderexposed : settings.detectOverexposed
   if (exposureOn) {
@@ -130,13 +108,11 @@ export function technical(record: MockRecord, settings: CullSettings, uniqueness
       else borderline = true
     }
   }
-  // The aesthetic only ranks (10% of the score): no `lowAesthetic` any more.
 
   const focusEff = Math.min(m.focus, m.subjectFocus ?? m.focus) * (settings.detectMotionBlur ? motionFactor : 1)
   const exposureQ = clamp(1 - Math.abs(m.exposureBias) * 1.05)
   const eyesQ = m.eyes === null ? null : clamp(m.eyes * 1.05)
   const weights = eyesQ === null ? { f: 0.55, e: 0.25, y: 0, a: 0.1, u: 0.1 } : { f: 0.5, e: 0.2, y: 0.15, a: 0.1, u: 0.05 }
-  // A detection turned off leaves the score, like in the engine.
   const parts: [number, number][] = [
     [sharpness ? weights.f : 0, focusEff],
     [exposureOn ? weights.e : 0, exposureQ],
@@ -165,7 +141,6 @@ function sortReasons(reasons: Reason[]): Reason[] {
   return [...new Set(reasons)].sort((a, b) => REASON_ORDER.indexOf(a) - REASON_ORDER.indexOf(b))
 }
 
-/** Verdict of a photo once its group (if any) is known. */
 export function assess(record: MockRecord, settings: CullSettings, group: GroupInfo | null): Assessment {
   const uniqueness = group ? clamp(1 - record.momentSim * 0.55 - Math.min(group.size, 6) * 0.03) : 1
   const tech = technical(record, settings, uniqueness)
@@ -175,7 +150,7 @@ export function assess(record: MockRecord, settings: CullSettings, group: GroupI
 
   if (tech.blocking) {
     verdict = 'reject'
-  } else if (group && group.isExactCopy) {
+  } else if (group?.isExactCopy) {
     reasons.push('exactDuplicate')
     verdict = 'reject'
   } else if (group && group.size > 1 && settings.groupSimilar) {
@@ -183,8 +158,6 @@ export function assess(record: MockRecord, settings: CullSettings, group: GroupI
       verdict = tech.borderline ? 'maybe' : 'keep'
     } else {
       reasons.push('duplicate')
-      // A close call with the kept frame: the photographer decides. Only a
-      // burst (one moment) rejects; a series of poses goes to review.
       const closeCall =
         group.keptBefore === settings.keepPerGroup &&
         group.lastKeptScore !== null &&
@@ -207,11 +180,6 @@ export function assess(record: MockRecord, settings: CullSettings, group: GroupI
   }
 }
 
-/**
- * Similar-shots groups over consecutive frames (time window + similarity),
- * whatever `groupSimilar` says: it only decides whether the frames after the
- * best ones are set aside as duplicates (`assess`).
- */
 export function buildGroups(records: MockRecord[], settings: CullSettings): SimilarGroup[] {
   const chains: MockRecord[][] = []
   let chain: MockRecord[] = []
@@ -240,7 +208,6 @@ export function buildGroups(records: MockRecord[], settings: CullSettings): Simi
       const scored = members
         .map((r) => ({ r, s: technical(r, settings, 0.5).score - (r.exactOf ? 0.5 : 0) }))
         .sort((a, b) => b.s - a.s)
-      // Copies are an exact group only while their detection is on.
       const allExact = settings.detectExactDuplicates && members.length === 2 && members.some((r) => r.exactOf)
       const maxGap = members.reduce((gap, r, i) => (i ? Math.max(gap, r.capturedAt - members[i - 1].capturedAt) : 0), 0)
       const kind: GroupKind = allExact ? 'exact' : maxGap <= 2500 ? 'burst' : 'similar'
@@ -268,9 +235,7 @@ export function groupInfos(groups: SimilarGroup[], records: Map<string, MockReco
   return infos
 }
 
-export interface SceneLabeler {
-  (kind: MockRecord['sceneKind']): string
-}
+export type SceneLabeler = (kind: MockRecord['sceneKind']) => string
 
 export function buildScenes(records: MockRecord[], settings: CullSettings, label: SceneLabeler): Scene[] {
   const scenes: Scene[] = []
@@ -295,7 +260,6 @@ export function buildScenes(records: MockRecord[], settings: CullSettings, label
     current.push(r)
   }
   flush()
-  // Same label twice (e.g. a short gap split the cocktail): number them.
   const seen = new Map<string, number>()
   scenes.forEach((s) => {
     const n = (seen.get(s.label ?? '') ?? 0) + 1

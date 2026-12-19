@@ -26,11 +26,6 @@ function clampMenuCenter(x: number, y: number): { centerX: number; centerY: numb
   }
 }
 
-/**
- * Isolated controller for the 4-way cross radial menu (keyboard `1`–`4` hold or
- * pane badge press-and-hold). Keeping pointer-move state here ensures CompareView's
- * 4 high-res panes and dock thumbnails never re-render while dragging.
- */
 export function CompareRadialOverlay({
   pageIds,
   startPointerRef,
@@ -147,7 +142,7 @@ export function CompareRadialOverlay({
 
     const onKeyUp = (e: KeyboardEvent) => {
       const cur = sessionRef.current
-      if (!cur || cur.trigger !== 'key') return
+      if (cur?.trigger !== 'key') return
       const digit = digitFromEvent(e)
       if (digit === cur.digit) {
         e.preventDefault()

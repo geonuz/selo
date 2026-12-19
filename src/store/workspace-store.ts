@@ -4,23 +4,16 @@ import type { FinalDecision } from '@/lib/contract'
 export type WorkspaceMode = 'grid' | 'loupe' | 'compare'
 export type CompareMode = 'burst' | 'promote' | 'trim'
 
-/** Normalised zoom state shared by the loupe and the compare panes. */
 export interface ZoomState {
   active: boolean
-  /** point of the image kept at the centre of the view, 0..1 */
   x: number
   y: number
-  /**
-   * Zoom multiplier relative to the default click-zoom (100%) scale.
-   * 1 = default click zoom (100%), <1 = intermediate between fit and 100%, up to 4 = 400%.
-   */
   level?: number
 }
 
 export const COMPARE_PAGE_SIZE = 4
 export const MAX_ZOOM_LEVEL = 4
 
-/** Keyboard 1–4 rotation order requested by user: 제외 -> 보류 -> 후보 -> 선택. */
 export const COMPARE_ROTATION: readonly FinalDecision[] = ['rejected', 'toReview', 'alternative', 'selected']
 
 export function nextRotatedDecision(current: FinalDecision): FinalDecision {
@@ -30,26 +23,17 @@ export function nextRotatedDecision(current: FinalDecision): FinalDecision {
 
 interface WorkspaceState {
   mode: WorkspaceMode
-  /** where the compare view was opened from: closing it goes back there */
   compareFrom: 'grid' | 'loupe'
-  /** burst = similar-shots compare; promote = Alternative -> Selected curate; trim = over-quota Selected refine */
   compareMode: CompareMode
-  /** full source pool before optional re-compare narrowing */
   compareFullIds: string[]
-  /** active round pool shown in the compare grid */
   compareIds: string[]
   comparePage: number
   compareRound: number
-  /** per-photo draft overrides (only modified photos live here; nothing persisted until Apply) */
   draftDecisions: Record<string, FinalDecision>
-  /** currently inspected category bucket in the bottom dock (used by the Re-compare button) */
   activeDraftBucket: FinalDecision
-  /** shows confirmation dialog when leaving compare with unapplied draft edits */
   compareExitPrompt: boolean
-  /** Opens the Group Photo Face Audit modal inside Loupe. */
   faceAuditOpen: boolean
   zoom: ZoomState
-  /** the loupe's photo alone, the window in full screen (F); only in the loupe */
   fullscreen: boolean
   searchFocusTick: number
   openLoupe: () => void
@@ -66,9 +50,7 @@ interface WorkspaceState {
   setFaceAuditOpen: (open: boolean) => void
   setZoom: (zoom: Partial<ZoomState>) => void
   resetZoom: () => void
-  /** F: enters full screen (opening the loupe from the grid) or leaves it */
   toggleFullscreen: () => void
-  /** leaves full screen (Esc, or the window left it: the green button) */
   exitFullscreen: () => void
   requestSearchFocus: () => void
   reset: () => void
@@ -98,8 +80,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   openLoupe: () => set({ mode: 'loupe', zoom: NO_ZOOM }),
 
-  // Compare opened from the loupe goes back to it (same photo); anything else to the grid.
-  // Closing compare discards any unapplied draft changes.
   closeOverlay: () => {
     const { mode, compareFrom } = get()
     set({

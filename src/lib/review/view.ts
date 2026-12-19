@@ -2,9 +2,7 @@ import type { PhotoView, Reason, SimilarGroup } from '@/lib/contract'
 
 export type FilterTab = 'selected' | 'alternative' | 'toReview' | 'rejected' | 'all' | 'duplicates'
 export type SortKey = 'date' | 'score' | 'name' | 'relevance'
-/** 3-stage selection funnel filter: all photos -> 1st pass shortlist -> final picks. */
 export type FunnelFilter = 'all' | 'shortlist' | 'final'
-/** 2-person joint selection consensus filter. */
 export type ConsensusFilter = 'all' | 'bothPick' | 'onePick' | 'vetoed'
 
 export const TABS: FilterTab[] = ['selected', 'alternative', 'toReview', 'rejected', 'all', 'duplicates']
@@ -34,12 +32,10 @@ export interface ViewFilters {
 
 export interface ReviewData {
   photos: Readonly<Record<string, PhotoView>>
-  /** photo ids in capture order */
   dateOrder: readonly string[]
   groups: Readonly<Record<number, SimilarGroup>>
 }
 
-/** Search hits by photo id (cosine score), null when no search is active. */
 export type SearchHits = Readonly<Record<string, number>> | null
 
 export const DEFAULT_FILTERS: ViewFilters = {
@@ -65,7 +61,6 @@ function hasReason(photo: PhotoView, reason: Reason): boolean {
   return reasons.includes(reason)
 }
 
-/** Sidebar + search + funnel scope (everything but the decision tab). */
 export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits): boolean {
   if (hits && hits[photo.id] === undefined) return false
   if (filters.sceneId !== null && photo.sceneId !== filters.sceneId) return false
@@ -102,7 +97,6 @@ export function computeConsensusCounts(photos: Readonly<Record<string, PhotoView
     if (b !== 'none') votedB += 1
     if (a === 'pick' && b === 'pick') {
       bothPick += 1
-      // Allow mutual human picks to promote into Final Selection (`selected`); skip explicit manual rejects.
       if (p.mark.flag !== 'reject' && p.decision !== 'selected') promotableMutual += 1
     } else if (a === 'pick' || b === 'pick') {
       onePick += 1
@@ -139,7 +133,6 @@ export function computeStageCounts(photos: Readonly<Record<string, PhotoView>>):
   return { selected, shortlist, final, noted }
 }
 
-/** Decision tab; photos still waiting for the analysis only show in "all". */
 export function inTab(photo: PhotoView, tab: FilterTab): boolean {
   if (tab === 'all') return true
   if (photo.status !== 'analyzed') return false
@@ -147,12 +140,10 @@ export function inTab(photo: PhotoView, tab: FilterTab): boolean {
   return photo.decision === tab
 }
 
-/** The sort actually applied: relevance without a search falls back to the date. */
 export function effectiveSort(sort: SortKey, hits: SearchHits): SortKey {
   return sort === 'relevance' && !hits ? 'date' : sort
 }
 
-/** Index of each photo in capture order, cached per `dateOrder` array. */
 const dateIndexes = new WeakMap<readonly string[], Map<string, number>>()
 
 export function dateIndex(dateOrder: readonly string[]): Map<string, number> {
@@ -167,11 +158,6 @@ export function dateIndex(dateOrder: readonly string[]): Map<string, number> {
 const byName = (photos: ReviewData['photos']) => (a: string, b: string) =>
   (photos[a]?.fileName ?? '').localeCompare(photos[b]?.fileName ?? '', undefined, { numeric: true })
 
-/**
- * Frames of a burst in the order of the grid's sort: capture order by date,
- * best first by score or relevance (the engine's order), file name by name.
- * Position is not rank: the best is always `group.photoIds[0]`.
- */
 export function groupOrder(group: SimilarGroup, sort: SortKey, data: ReviewData): string[] {
   if (sort === 'score' || sort === 'relevance') return group.photoIds
   if (sort === 'name') return [...group.photoIds].sort(byName(data.photos))
@@ -179,26 +165,18 @@ export function groupOrder(group: SimilarGroup, sort: SortKey, data: ReviewData)
   return [...group.photoIds].sort((a, b) => (index.get(a) ?? Infinity) - (index.get(b) ?? Infinity))
 }
 
-/** The best frame of its burst (the engine ranks the members, best first). */
 export function isBest(group: SimilarGroup | undefined, id: string): boolean {
   return group !== undefined && group.photoIds.length > 1 && group.photoIds[0] === id
 }
 
-/** Place of a frame in its burst, in the grid's order (0-based; -1 when it is in none). */
 export function framePosition(group: SimilarGroup | undefined, id: string, sort: SortKey, hits: SearchHits, data: ReviewData): number {
   return group ? groupOrder(group, effectiveSort(sort, hits), data).indexOf(id) : -1
 }
 
-/** True when the group shows as one closed stack (only in "all" tab when stacking is on and not unfolded). */
 export function isStackClosed(groupId: number, filters: ViewFilters): boolean {
   return filters.tab === 'all' && filters.stackGroups && !filters.expanded[groupId]
 }
 
-/**
- * Frames one goes through in a burst (⌥← ⌥→), and what an unfolded burst
- * shows: every member within the scope (search, moment, camera, reason),
- * whatever its decision, in the grid's order. Pending photos only in "all".
- */
 export function burstFrames(group: SimilarGroup, data: ReviewData, filters: ViewFilters, hits: SearchHits): string[] {
   return groupOrder(group, effectiveSort(filters.sort, hits), data).filter((id) => {
     const p = data.photos[id]
@@ -206,10 +184,6 @@ export function burstFrames(group: SimilarGroup, data: ReviewData, filters: View
   })
 }
 
-/**
- * The photo a closed stack shows: the photographer's own kept photo, else
- * the best selected member, else the best member, among those in the tab.
- */
 export function stackCover(group: SimilarGroup, photos: ReviewData['photos'], passes: (id: string) => boolean): string | undefined {
   const members = group.photoIds.filter(passes)
   return (
@@ -230,13 +204,6 @@ export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits, subse
   return ids.sort((a, b) => score(b) - score(a))
 }
 
-/**
- * Ids shown in the grid.
- * - In the "all" tab, groups are stacked behind their cover (`stackCover`) unless expanded.
- * - In specific decision tabs (`selected`, `alternative`, `toReview`, `rejected`),
- *   every matching photo is displayed individually so tab counts match grid cards 1:1
- *   while each card retains its similar-group badge to open side-by-side compare.
- */
 export function computeVisible(data: ReviewData, filters: ViewFilters, hits: SearchHits): string[] {
   if (filters.tab === 'duplicates') return computeGroupRows(data, filters, hits).flatMap((row) => row.ids)
 
@@ -245,7 +212,6 @@ export function computeVisible(data: ReviewData, filters: ViewFilters, hits: Sea
     return p !== undefined && inTab(p, filters.tab) && inScope(p, filters, hits)
   }
 
-  // Filter first so small tabs (e.g. 50 selected photos) only sort 50 items instead of 5,000.
   const matching: string[] = []
   for (const id of data.dateOrder) {
     if (passes(id)) matching.push(id)
@@ -274,11 +240,9 @@ export function computeVisible(data: ReviewData, filters: ViewFilters, hits: Sea
 
 export interface GroupRow {
   group: SimilarGroup
-  /** members in scope, in the grid's order (`groupOrder`) */
   ids: string[]
 }
 
-/** Rows of the "Doublons" view, in capture order of their first frame. */
 export function computeGroupRows(data: ReviewData, filters: ViewFilters, hits: SearchHits): GroupRow[] {
   const rows: GroupRow[] = []
   const seen = new Set<number>()
@@ -319,10 +283,6 @@ export function computeTabCounts(data: ReviewData, filters: ViewFilters, hits: S
   return counts
 }
 
-/**
- * Single-pass derivation of tab counts, stage counts, joint consensus counts,
- * and active-tab reason chips without allocating `Object.values(photos)`.
- */
 export function computeAllCounts(
   data: ReviewData,
   filters: ViewFilters,

@@ -19,12 +19,6 @@ import { ProjectCard } from './ProjectCard'
 
 type HomeView = 'home' | 'all' | 'stats'
 
-/**
- * Home: one big drop target and the recent shoots underneath; "See all"
- * turns it into the full list of projects (the orb shrinks to the top, the
- * recent cards glide into the grid), and back. "Statistics", in the window
- * bar once a shoot is sorted, shows the figures of every shoot.
- */
 export function HomeScreen() {
   const t = useT()
   const openFolder = useAppStore((s) => s.openFolder)
@@ -35,8 +29,6 @@ export function HomeScreen() {
   const returning = useRef(false)
   const sorted = useAppStore((s) => s.projects.some((p) => p.analyzedAt !== null))
 
-  // On launch and after the welcome tour, the home arrives: the orb comes
-  // from afar with a soft sound, the rest follows once it has landed.
   const [intro] = useState(() => useAppStore.getState().homeIntro)
   const played = useRef(false)
   useEffect(() => {
@@ -47,8 +39,6 @@ export function HomeScreen() {
   }, [intro])
 
   const show = (next: HomeView) => {
-    // Back from the full list, the orb and the cards glide home; from the
-    // statistics, the home arrives again.
     returning.current = next === 'home' && view === 'all'
     setView(next)
   }
@@ -56,7 +46,6 @@ export function HomeScreen() {
   return (
     <div className="relative flex h-full flex-col overflow-hidden text-white animate-fade-in">
       <Backdrop />
-      {/* Whole-window glow while a folder is dragged over. */}
       <div aria-hidden className={`pointer-events-none absolute inset-3 z-30 rounded-[28px] ring-2 ring-[#dfa24e]/60 transition-opacity duration-300 ${over ? 'opacity-100' : 'opacity-0'}`} />
 
       <WindowBar>
@@ -90,7 +79,6 @@ export function HomeScreen() {
 
 const QUICK = { duration: 0.14, ease: 'easeIn' } as const
 
-/** The way to the statistics, in the window bar: lit while they are shown. */
 function StatsButton({ active, onPress }: { active: boolean; onPress: () => void }) {
   const t = useT()
   return (
@@ -99,7 +87,6 @@ function StatsButton({ active, onPress }: { active: boolean; onPress: () => void
       onClick={onPress}
       aria-pressed={active}
       className={cn(
-        // 32 px tall, with a 40 px hit area.
         'focus-ring relative mr-1 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-[background-color,color,scale,box-shadow] duration-200 ease-out after:absolute after:-inset-1 after:content-[""] active:scale-[0.96]',
         active ? 'bg-white/[0.1] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)]' : 'text-white/60 hover:bg-white/[0.06] hover:text-white',
       )}
@@ -113,14 +100,12 @@ function StatsButton({ active, onPress }: { active: boolean; onPress: () => void
 function HomeContent({ over, intro, returning, onSeeAll }: { over: boolean; intro: boolean; returning: boolean; onSeeAll: () => void }) {
   const t = useT()
   const projects = useAppStore((s) => s.projects)
-  // Five cards need 1,152 px; a narrow window shows four, never a scrolling row.
   const shown = useMediaQuery('(min-width: 1160px)') ? RECENT_COUNT : RECENT_COUNT_NARROW
   const recent = projects.slice(0, shown)
   const more = hasMoreProjects(projects, shown)
   const after = intro ? ARRIVAL_S : 0
 
   return (
-    // Stays fully drawn while it leaves: its parts fade on their own, the shared orb and cards glide.
     <motion.div className="absolute inset-0 flex flex-col" exit={{ opacity: 1, transition: { duration: 0.32 } }}>
       <main className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-8">
         <DropZone over={over} intro={intro} returning={returning} />
@@ -149,7 +134,6 @@ function HomeContent({ over, intro, returning, onSeeAll }: { over: boolean; intr
               </button>
             )}
           </motion.div>
-          {/* No overflow clipping: the cards glide in from the full list, above this row. */}
           <div className="mx-auto flex max-w-full justify-center gap-3 px-8 pb-2 pt-1">
             {recent.map((p, i) => (
               <ProjectCard key={p.id} project={p} index={i} delay={after} appear={returning ? 'none' : 'rise'} exitFade />

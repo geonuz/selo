@@ -2,7 +2,6 @@ import { cn } from '@/lib/cn'
 
 const QUOTA_PRESETS = [30, 50, 60, 80, 100] as const
 
-/** Usual numbers of photos to retouch, as chips filling the target input. */
 export function QuotaPresets({ value, onPick }: { value: string; onPick: (value: string) => void }) {
   return QUOTA_PRESETS.map((n) => (
     <button

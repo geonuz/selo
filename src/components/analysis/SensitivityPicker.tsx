@@ -4,7 +4,6 @@ import { useT } from '@/lib/i18n'
 
 export const SENSITIVITIES: Sensitivity[] = ['strict', 'balanced', 'lenient']
 
-/** Stricte / Équilibrée / Souple with the explanation of the active choice. */
 export function SensitivityPicker({ value, onChange, size = 'md' }: { value: Sensitivity; onChange: (value: Sensitivity) => void; size?: 'sm' | 'md' }) {
   const t = useT()
   return (

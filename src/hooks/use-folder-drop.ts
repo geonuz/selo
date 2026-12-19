@@ -3,10 +3,6 @@ import { currentTransport } from '@/lib/api'
 
 const MOCK_ROOT = '/Users/camille/Photos/2026'
 
-/**
- * Folder drag & drop: Tauri webview events on desktop (real paths), HTML5
- * drag events in the browser (mock/bridge: the folder name only).
- */
 export function useFolderDrop(onDrop: (path: string) => void, enabled = true): { over: boolean } {
   const [over, setOver] = useState(false)
   const handler = useRef(onDrop)

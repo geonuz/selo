@@ -5,7 +5,6 @@ import { InstantLogo } from '@/components/ui/Logo'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
 
-/** Splash while the engine starts, or the fatal error when it cannot. */
 export function BootScreen() {
   const t = useT()
   const phase = useAppStore((s) => s.phase)

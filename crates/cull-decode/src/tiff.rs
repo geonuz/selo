@@ -1,17 +1,7 @@
-//! Minimal lazy TIFF reader.
-//!
-//! Every RAW format except CR3/RAF is a TIFF container, and the EXIF block of
-//! JPEG/PNG/HEIF/CR3/RAF files is a TIFF stream too. This reader only fetches
-//! what it is asked for (an IFD, one tag value) through a [`ByteSource`], so a
-//! 60 MB RAW is inspected with a few kilobytes of I/O. All sizes and offsets
-//! read from the file are checked; nothing here panics on hostile input.
-
 use crate::fault::{FResult, Fault};
 use crate::source::ByteSource;
 
-/// Largest number of entries accepted in one IFD (real files: < 300).
 const MAX_ENTRIES: u16 = 4096;
-/// Largest tag value fetched into memory (XMP packets are the biggest).
 pub(crate) const MAX_VALUE: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,13 +25,11 @@ impl Endian {
         }
     }
 
-    /// `u16` at `i` in `b`, `None` when out of bounds.
     pub(crate) fn u16_at(self, b: &[u8], i: usize) -> Option<u16> {
         let s = b.get(i..i.checked_add(2)?)?;
         Some(self.u16([s[0], s[1]]))
     }
 
-    /// `u32` at `i` in `b`, `None` when out of bounds.
     pub(crate) fn u32_at(self, b: &[u8], i: usize) -> Option<u32> {
         let s = b.get(i..i.checked_add(4)?)?;
         Some(self.u32([s[0], s[1], s[2], s[3]]))
@@ -55,7 +43,6 @@ impl Endian {
     }
 }
 
-/// TIFF field types we decode.
 pub(crate) mod ty {
     pub const BYTE: u16 = 1;
     pub const ASCII: u16 = 2;
@@ -78,25 +65,21 @@ fn type_size(typ: u16) -> Option<u64> {
         ty::SHORT | ty::SSHORT => 2,
         ty::LONG | ty::SLONG | ty::FLOAT | ty::IFD => 4,
         ty::RATIONAL | ty::SRATIONAL | ty::DOUBLE => 8,
-        16..=18 => 8, // BigTIFF LONG8 / SLONG8 / IFD8
+        16..=18 => 8,
         _ => return None,
     })
 }
 
-/// One IFD entry.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Entry {
     pub tag: u16,
     pub typ: u16,
     pub count: u32,
-    /// The 4-byte value/offset field, in file byte order.
     raw: [u8; 4],
-    /// Absolute position of `raw` in the source.
     raw_pos: u64,
 }
 
 impl Entry {
-    /// Size of the value in bytes, `None` for unknown types or overflow.
     pub(crate) fn byte_len(&self) -> Option<u64> {
         type_size(self.typ)?.checked_mul(self.count as u64)
     }
@@ -105,7 +88,6 @@ impl Entry {
 #[derive(Debug, Clone)]
 pub(crate) struct Ifd {
     pub entries: Vec<Entry>,
-    /// Offset of the next IFD in the chain (0 = end).
     pub next: u32,
 }
 
@@ -115,15 +97,12 @@ impl Ifd {
     }
 }
 
-/// A TIFF stream located at `base` in a source; all offsets inside it are
-/// relative to `base`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tiff {
     pub base: u64,
     pub endian: Endian,
-    /// TIFF magic number: 42 (TIFF), 0x4F52/0x5352 (Olympus ORF), 0x55 (RW2).
+    /// 42 (TIFF), 0x4F52/0x5352 (Olympus ORF), 0x55 (RW2).
     pub magic: u16,
-    /// Offset of IFD0.
     pub ifd0: u32,
 }
 
@@ -132,7 +111,6 @@ pub(crate) const MAGIC_RW2: u16 = 0x55;
 pub(crate) const MAGIC_ORF: u16 = 0x4F52;
 pub(crate) const MAGIC_ORF_S: u16 = 0x5352;
 
-/// `Some(endian, magic)` if `head` starts like a (possibly vendor) TIFF.
 pub(crate) fn sniff(head: &[u8]) -> Option<(Endian, u16)> {
     let endian = match head.get(0..2)? {
         b"II" => Endian::Little,
@@ -147,7 +125,6 @@ pub(crate) fn sniff(head: &[u8]) -> Option<(Endian, u16)> {
 }
 
 impl Tiff {
-    /// Parses the TIFF header at `base`.
     pub(crate) fn parse(src: &mut dyn ByteSource, base: u64) -> FResult<Tiff> {
         let head = src.read_at(base, 8).map_err(|_| Fault::corrupt("truncated TIFF header"))?;
         let (endian, magic) = sniff(&head).ok_or_else(|| Fault::corrupt("not a TIFF stream"))?;
@@ -155,13 +132,10 @@ impl Tiff {
         Ok(Tiff { base, endian, magic, ifd0 })
     }
 
-    /// A TIFF-like structure whose IFD offsets are relative to `base` but
-    /// that has no header of its own (MakerNotes).
     pub(crate) fn headerless(base: u64, endian: Endian) -> Tiff {
         Tiff { base, endian, magic: MAGIC_TIFF, ifd0: 0 }
     }
 
-    /// Absolute position of a relative offset.
     pub(crate) fn abs(&self, offset: u32) -> u64 {
         self.base + offset as u64
     }
@@ -176,7 +150,6 @@ impl Tiff {
             return Err(Fault::corrupt(format!("implausible IFD entry count {count}")));
         }
         let table_len = count as usize * 12;
-        // The next-IFD pointer may be missing at the very end of a file.
         let table = src.read_upto(pos + 2, table_len + 4)?;
         if table.len() < table_len {
             return Err(Fault::corrupt("truncated IFD"));
@@ -195,7 +168,6 @@ impl Tiff {
         Ok(Ifd { entries, next })
     }
 
-    /// Absolute position of the value of `e` (inline values live in the entry).
     pub(crate) fn value_pos(&self, e: &Entry) -> u64 {
         match e.byte_len() {
             Some(n) if n <= 4 => e.raw_pos,
@@ -203,7 +175,6 @@ impl Tiff {
         }
     }
 
-    /// Raw value bytes, at most `limit` of them.
     pub(crate) fn bytes(&self, src: &mut dyn ByteSource, e: &Entry, limit: usize) -> FResult<Vec<u8>> {
         let n = e.byte_len().ok_or_else(|| Fault::corrupt(format!("tag {:#x}: bad type", e.tag)))?;
         if n <= 4 {
@@ -213,7 +184,6 @@ impl Tiff {
         src.read_at(self.abs(self.endian.u32(e.raw)), n)
     }
 
-    /// Unsigned integer values (BYTE/SHORT/LONG/IFD and signed variants).
     pub(crate) fn uints(&self, src: &mut dyn ByteSource, e: &Entry) -> FResult<Vec<u32>> {
         let b = self.bytes(src, e, MAX_VALUE)?;
         let en = self.endian;
@@ -225,7 +195,6 @@ impl Tiff {
         })
     }
 
-    /// First unsigned integer value.
     pub(crate) fn uint(&self, src: &mut dyn ByteSource, e: &Entry) -> Option<u32> {
         let inline = e.count >= 1 && e.byte_len().is_some_and(|n| n <= 4);
         if inline {
@@ -239,7 +208,6 @@ impl Tiff {
         self.uints(src, e).ok()?.first().copied()
     }
 
-    /// Numeric values as `f64` (rationals, integers, floats).
     pub(crate) fn numbers(&self, src: &mut dyn ByteSource, e: &Entry) -> FResult<Vec<f64>> {
         let en = self.endian;
         Ok(match e.typ {
@@ -289,8 +257,6 @@ impl Tiff {
         self.numbers(src, e).ok()?.first().copied().filter(|v| v.is_finite())
     }
 
-    /// Text value (ASCII/UNDEFINED/BYTE): up to the first NUL, trimmed,
-    /// `None` when empty.
     pub(crate) fn string(&self, src: &mut dyn ByteSource, e: &Entry) -> Option<String> {
         if !matches!(e.typ, ty::ASCII | ty::UNDEFINED | ty::BYTE) {
             return None;
@@ -300,12 +266,11 @@ impl Tiff {
     }
 }
 
-/// Text up to the first NUL, whitespace-trimmed; `None` when empty.
 pub(crate) fn clean_string(b: &[u8]) -> Option<String> {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     let s = match std::str::from_utf8(&b[..end]) {
         Ok(s) => s.to_string(),
-        Err(_) => b[..end].iter().map(|&c| c as char).collect(), // Latin-1
+        Err(_) => b[..end].iter().map(|&c| c as char).collect(),
     };
     let s = s.trim();
     (!s.is_empty()).then(|| s.to_string())
@@ -317,8 +282,6 @@ fn arr2(b: &[u8]) -> [u8; 2] {
 
 #[cfg(test)]
 pub(crate) mod build {
-    //! A tiny TIFF writer for synthetic test fixtures.
-
     pub(crate) enum Val {
         Short(Vec<u16>),
         Long(Vec<u32>),
@@ -331,17 +294,12 @@ pub(crate) mod build {
         pub entries: Vec<(u16, Val)>,
     }
 
-    /// Lays out IFDs one after another (little-endian), each pointing to the
-    /// next when `chain` is set. Pointer values (offsets to IFDs or blobs)
-    /// must be patched by the caller using the returned IFD offsets, so the
-    /// helper also accepts `Long` placeholders. Returns (bytes, ifd offsets).
     pub(crate) fn tiff_le(magic: u16, ifds: &[IfdSpec], chain: bool) -> (Vec<u8>, Vec<u32>) {
         let mut out = Vec::new();
         out.extend_from_slice(b"II");
         out.extend_from_slice(&magic.to_le_bytes());
         out.extend_from_slice(&8u32.to_le_bytes());
         let mut offsets = Vec::new();
-        // First pass: compute IFD sizes.
         let mut pos = 8u32;
         let mut layout = Vec::new();
         for ifd in ifds {
@@ -447,7 +405,6 @@ mod tests {
         assert!(t.read_ifd(&mut src, t.ifd0).is_err());
         let mut src = MemSource::new(b"XX*\0");
         assert!(Tiff::parse(&mut src, 0).is_err());
-        // An entry whose out-of-line value points past the end.
         let mut b = b"II*\0\x08\0\0\0\x01\0\x0f\x01\x02\0\x10\0\0\0\xff\xff\0\0\0\0\0\0".to_vec();
         b.truncate(26);
         let mut src = MemSource::new(&b);

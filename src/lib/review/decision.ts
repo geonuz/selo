@@ -1,7 +1,6 @@
 import type { DecisionCounts, FinalDecision, Flag, PhotoView, ProjectSummary, UserMark, Verdict } from '@/lib/contract'
 import type { Translate } from '@/lib/i18n'
 
-/** The user flag that puts a photo in a category. */
 export const DECISION_TO_FLAG: Record<FinalDecision, Exclude<Flag, 'none'>> = {
   selected: 'pick',
   alternative: 'alternative',
@@ -9,7 +8,6 @@ export const DECISION_TO_FLAG: Record<FinalDecision, Exclude<Flag, 'none'>> = {
   rejected: 'reject',
 }
 
-/** The category the AI's verdict stands for. */
 export const VERDICT_TO_DECISION: Record<Verdict, FinalDecision> = {
   keep: 'selected',
   alternate: 'alternative',
@@ -17,7 +15,6 @@ export const VERDICT_TO_DECISION: Record<Verdict, FinalDecision> = {
   reject: 'rejected',
 }
 
-/** Mirror of `cull_types::final_decision`: the photographer's flag wins. */
 export function finalDecision(verdict: Verdict | null | undefined, mark: UserMark): FinalDecision {
   if (mark.flag === 'pick') return 'selected'
   if (mark.flag === 'alternative') return 'alternative'
@@ -26,11 +23,6 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
   return verdict ? VERDICT_TO_DECISION[verdict] : 'toReview'
 }
 
-/**
- * Computes the next user `Flag` when toggling a photo into or out of a target category.
- * Clicking an already-active category moves the photo out of it (restoring AI verdict when
- * different, or stepping down to a sensible neighbouring bucket so the toggle always reacts).
- */
 export function toggledFlagForDecision(
   photo: PhotoView,
   target: FinalDecision,
@@ -38,7 +30,6 @@ export function toggledFlagForDecision(
   const ai = photo.assessment?.verdict
   const active = photo.decision === target
   if (!active) return DECISION_TO_FLAG[target]
-  // Already in `target`: toggle out.
   if (target === 'selected') {
     return ai === 'keep' ? 'alternative' : 'none'
   }
@@ -78,14 +69,6 @@ export interface MarkChange {
   patch: Partial<UserMark>
 }
 
-/**
- * "Choose this one" (S, and the compare view's Choose): keeps `winner` and
- * rejects what competes with it. `seen` are the photos shown next to it (a
- * compare page): all of them are rejected. Of `pool` (the rest of its burst,
- * or of the comparison), only the photos selected right now are rejected, by
- * the AI or by the photographer: to-review photos nobody looked at don't move.
- * One list of changes, so one undo puts everything back.
- */
 export function chooseChanges(photos: Readonly<Record<string, PhotoView>>, winner: string, { seen = [], pool = [] }: { seen?: readonly string[]; pool?: readonly string[] }): MarkChange[] {
   const rejected = new Set<string>()
   const consider = (id: string, always: boolean) => {
@@ -100,7 +83,6 @@ export function chooseChanges(photos: Readonly<Record<string, PhotoView>>, winne
   return changes
 }
 
-/** Resolves reviewer A & B display names using custom names or localized defaults. */
 export function resolveReviewerNames(
   project: Pick<ProjectSummary, 'reviewerA' | 'reviewerB'> | null,
   t: Translate,

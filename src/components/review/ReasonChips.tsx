@@ -7,10 +7,6 @@ import { reasonRetouchability } from '@/lib/retouch'
 import { REASONS } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 
-/**
- * Why photos are in this tab ("12 Floues · 5 Yeux fermés"), as filters. Only
- * on the "to review" and "rejected" tabs, only when there is a reason.
- */
 export function ReasonChips() {
   const t = useT()
   const tab = useReviewStore((s) => s.filters.tab)

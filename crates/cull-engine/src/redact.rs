@@ -1,11 +1,7 @@
-//! Text safe to keep in a log file or show in copied diagnostics:
-//! strips local user home folders and URL query strings.
-
 use std::path::PathBuf;
 
 const REDACTED: &str = "<redacted>";
 
-/// `text` without user folder names or URL query strings.
 pub fn redact(text: &str) -> String {
     let out = redact_home(text);
     let out = redact_user_folders(&out);

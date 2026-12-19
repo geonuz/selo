@@ -78,7 +78,6 @@ describe('cancelAnalysis navigation', () => {
       counts: { selected: 30, alternative: 8, toReview: 1, rejected: 1 },
       moves: [{ id: 'p1', thumbUrl: 'thumb://p1', from: 'selected', to: 'alternative' }],
     })
-    // Subsequent photo batch should not inflate authoritative counts.
     useAnalysisStore.getState().onPhotos('proj-1', [
       {
         id: 'p2',

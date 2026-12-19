@@ -11,7 +11,6 @@ describe('workspace store', () => {
     expect(useWorkspaceStore.getState().mode).toBe('compare')
     useWorkspaceStore.getState().closeOverlay()
     expect(useWorkspaceStore.getState().mode).toBe('loupe')
-    // Then the loupe closes to the grid, as always.
     useWorkspaceStore.getState().closeOverlay()
     expect(useWorkspaceStore.getState().mode).toBe('grid')
   })
@@ -55,7 +54,6 @@ describe('workspace store', () => {
     useWorkspaceStore.getState().toggleFullscreen()
     useWorkspaceStore.getState().closeOverlay()
     expect(useWorkspaceStore.getState()).toMatchObject({ mode: 'grid', fullscreen: false })
-    // Not from the compare view.
     useWorkspaceStore.getState().openCompare(['a', 'b'])
     useWorkspaceStore.getState().toggleFullscreen()
     expect(useWorkspaceStore.getState()).toMatchObject({ mode: 'compare', fullscreen: false })

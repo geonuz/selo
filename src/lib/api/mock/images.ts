@@ -11,11 +11,6 @@ interface Job {
   resolve: (url: string | null) => void
 }
 
-/**
- * Procedural previews of the mock engine, encoded as JPEG object URLs.
- * Thumbnails are rendered through a time-sliced queue so the UI stays
- * responsive while a few thousand of them are generated.
- */
 export class MockImages {
   readonly enabled: boolean
   private readonly thumbs = new Map<string, string>()
@@ -23,7 +18,6 @@ export class MockImages {
   private readonly large = new Map<string, string>()
   private queue: Job[] = []
   private running = false
-  /** large previews in progress: the thumbnail queue yields to them */
   private largeBusy = 0
 
   constructor(enabled = canRender()) {
@@ -34,7 +28,6 @@ export class MockImages {
     return this.thumbs.get(key) ?? null
   }
 
-  /** Queues a thumbnail (deduplicated); resolves to null without canvas. */
   thumb(key: string, shot: Shot, urgent = false): Promise<string | null> {
     const hit = this.thumbs.get(key)
     if (hit) return Promise.resolve(hit)

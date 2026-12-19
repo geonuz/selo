@@ -1,24 +1,5 @@
-//! Calibration table and benchmarks for cull-analysis.
-//!
-//! ```sh
-//! scripts/fetch-calibration-photos.sh            # once, into samples/photos
+//! scripts/fetch-calibration-photos.sh, then:
 //! cargo run --release -p cull-analysis --example calibrate [photos_dir] [--verbose]
-//! ```
-//!
-//! Prints:
-//! 1. focus/exposure on synthetic scenes and their degraded variants;
-//! 2. for every real photo: the original and generated variants (Gaussian
-//!    blur, motion blur, noise, ±EV, near-duplicate crop, recompression) with
-//!    focus score, edge width, motion, exposure score, stops off, verdict and
-//!    reasons (`--verbose` for every row, summary otherwise);
-//! 3. the separation (AUC) of sharp vs blurred photos for the edge-width
-//!    score and the classic energies (variance of Laplacian, Tenengrad,
-//!    modified Laplacian), across different photos;
-//! 4. face focus on hand-placed faces: the eyes at a fixed scale
-//!    (`eye_sharpness`) against the face region at native scale
-//!    (`region_sharpness`), sharp, blurred, face-only blurred, half size;
-//! 5. timings (release build): compute_metrics on a 3000×2000 preview,
-//!    the face measures, grouping and verdicts on 5 000 photos.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -32,7 +13,6 @@ use std::time::Instant;
 
 struct Variant {
     name: &'static str,
-    /// Expected class: Some(true) sharp, Some(false) blurred, None not a focus case.
     sharp: Option<bool>,
     img: RgbImage,
 }
@@ -40,7 +20,6 @@ struct Variant {
 fn variants(img: &RgbImage, seed: u64) -> Vec<Variant> {
     use common::*;
     let (w, h) = img.dimensions();
-    // Blur radii are expressed at the 1024 px working scale.
     let k = w.max(h) as f32 / 1024.0;
     let angle = (seed % 180) as f32;
     vec![
@@ -160,11 +139,7 @@ fn main() {
         }
     }
 
-    // Verdicts: each variant judged as a single (no grouping) on Balanced,
-    // and the blur/exposure verdicts on the three sensitivities.
     let exif = ExifInfo::default();
-    // Hashes cleared: variants of one photo hash alike, and this table is
-    // about defects, not duplicates.
     let unhashed: Vec<TechnicalMetrics> = rows
         .iter()
         .map(|r| {
@@ -229,7 +204,6 @@ fn main() {
         );
     }
 
-    // Per-variant summary over real photos.
     let real: Vec<usize> = (0..rows.len()).filter(|&i| !rows[i].photo.starts_with("synthetic")).collect();
     if !real.is_empty() {
         println!(
@@ -268,7 +242,6 @@ fn main() {
                 pct(1, Verdict::Maybe),
             );
         }
-        // pHash / dHash distance of each variant to its original.
         println!("\npHash / dHash Hamming distance to the original (median, max) over real photos:");
         let names: Vec<&str> = variants(&RgbImage::new(4, 4), 0).iter().map(|v| v.name).collect();
         for name in names.iter().skip(1) {
@@ -309,7 +282,6 @@ fn main() {
             cross[cross.len() / 20],
             cross[cross.len() / 2]
         );
-        // Originals flagged: list them (to look at by eye).
         for &i in &real {
             if rows[i].variant == "original" && verdicts[1][i].verdict != Verdict::Keep {
                 println!(
@@ -320,7 +292,6 @@ fn main() {
         }
     }
 
-    // Measure benchmark: AUC sharp vs blurred across photos.
     let pick = |f: &dyn Fn(&Row) -> f32, class: bool| -> Vec<f32> {
         real.iter().map(|&i| &rows[i]).filter(|r| r.sharp == Some(class)).map(f).collect()
     };
@@ -354,11 +325,6 @@ fn main() {
     bench(&sources);
 }
 
-/// Faces placed by hand on some calibration photos (normalised x, y, w, h;
-/// approximate; eyes assumed at 32% / 68% of the width, 38% of the height):
-/// eye focus and region focus on the original, on whole-frame blur, with
-/// only the face blurred (missed focus, background sharp), and on the
-/// original at half size (the eye focus must not move, the region did).
 const FACES: &[(&str, [f32; 4])] = &[
     ("portrait-bokeh-56mm-a", [0.25, 0.30, 0.55, 0.38]),
     ("portrait-bokeh-56mm-b", [0.27, 0.25, 0.50, 0.35]),
@@ -367,7 +333,6 @@ const FACES: &[(&str, [f32; 4])] = &[
     ("wedding-family-group", [0.18, 0.19, 0.05, 0.09]),
 ];
 
-/// A hand-placed face (see `FACES`).
 fn hand_face(r: &[f32; 4]) -> cull_types::FaceObservation {
     use cull_types::{NormPoint, NormRect};
     let eye = |fx: f32| NormPoint { x: r[0] + fx * r[2], y: r[1] + 0.38 * r[3] };
@@ -401,7 +366,6 @@ fn faces(sources: &[(String, RgbImage)]) {
         let k = w.max(h) as f32 / 1024.0;
         let rect = NormRect { x: r[0], y: r[1], w: r[2], h: r[3] };
         let face = hand_face(r);
-        // Face-only blur: blurred copy pasted inside the (slightly enlarged) box.
         let blurred = common::gaussian_blur(img, 2.5 * k);
         let mut missed = img.clone();
         let (x0, y0) = (((r[0] - 0.02) * w as f32).max(0.0) as u32, ((r[1] - 0.02) * h as f32).max(0.0) as u32);
@@ -471,7 +435,6 @@ fn bench(sources: &[(String, RgbImage)]) {
     }
     println!("  eye_sharpness + skin_exposure, 300×300 face: {:.3} ms", t.elapsed().as_secs_f64() * 1000.0 / 200.0);
 
-    // 5 000-photo synthetic wedding for the verdicts and groups.
     let n = 5000;
     let mut rng = common::Rng::new(42);
     let metrics: Vec<TechnicalMetrics> = (0..n)

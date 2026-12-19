@@ -1,13 +1,6 @@
 import { clamp, createRng, type Rng } from './random'
 import type { DetailKind, Person, SceneKind, Shot } from './types'
 
-/**
- * Canvas renderer of procedural shots. Backdrops are painted at low
- * resolution and upscaled (cheap, natural-looking depth of field); people and
- * details are painted sharp at full resolution, then defects (focus miss,
- * motion, exposure) and a light grade (vignette, grain) are applied.
- */
-
 type Ctx = CanvasRenderingContext2D
 
 interface Surface {
@@ -41,16 +34,11 @@ function surface(name: string, w: number, h: number): Surface {
   return s
 }
 
-// ---------------------------------------------------------------------------
-// Colour helpers
-// ---------------------------------------------------------------------------
-
 function hexToRgb(hex: string): [number, number, number] {
   const v = parseInt(hex.slice(1), 16)
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-/** Lighten (amount > 0) or darken (amount < 0) a hex colour. */
 function shade(hex: string, amount: number): string {
   const [r, g, b] = hexToRgb(hex)
   const t = amount < 0 ? 0 : 255
@@ -99,16 +87,9 @@ function catenary(ctx: Ctx, w: number, y: number, sag: number, rng: Rng, r: numb
   }
 }
 
-// ---------------------------------------------------------------------------
-// Backdrops (painted small: soft = 1/5 res, mid = 1/2.5 res)
-// ---------------------------------------------------------------------------
-
 interface Backdrop {
-  /** blurred far plane */
   soft(ctx: Ctx, w: number, h: number, rng: Rng): void
-  /** closer elements, less blurred */
   mid?(ctx: Ctx, w: number, h: number, rng: Rng): void
-  /** key light horizontal position, 0 (left) … 1 (right) */
   light(rng: Rng): number
   grade: string
   gradeAlpha: number
@@ -388,7 +369,6 @@ const BACKDROPS: Record<SceneKind, Backdrop> = {
   },
 }
 
-/** Backdrops of detail shots (rings on silk, bouquet on a table…). */
 function detailBackdrop(detail: DetailKind, ctx: Ctx, w: number, h: number, rng: Rng): void {
   switch (detail) {
     case 'rings': {
@@ -468,10 +448,6 @@ function renderBackdrop(shot: Shot, w: number, h: number): HTMLCanvasElement {
   return out
 }
 
-// ---------------------------------------------------------------------------
-// People
-// ---------------------------------------------------------------------------
-
 function headPath(ctx: Ctx, cx: number, cy: number, rx: number, ry: number): void {
   ctx.beginPath()
   ctx.moveTo(cx, cy - ry)
@@ -499,7 +475,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
   const neckY = cy + ry * 0.7
   const shoulderY = cy + headH * 0.98
 
-  // Veil and long hair sit behind the body.
   if (p.veil) {
     const g = ctx.createLinearGradient(0, cy - ry, 0, bottom)
     g.addColorStop(0, 'rgba(255,255,255,0.5)')
@@ -522,7 +497,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     ctx.fill()
   }
 
-  // Body: shoulders, waist, then a flared skirt or straight jacket.
   const suit = p.role === 'groom' || p.role === 'officiant' || (p.role !== 'bride' && p.hairStyle !== 'long' && isSuit(p.outfit))
   const dress = !suit
   const waistY = shoulderY + headH * 1.85
@@ -549,7 +523,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
   }
 
   if (dress) {
-    // Skin of shoulders, then a sweetheart/V neckline dress.
     bodyPath()
     ctx.fillStyle = sideGradient(p.skin, 0.12)
     ctx.fill()
@@ -580,7 +553,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     bodyPath()
     ctx.fillStyle = sideGradient(p.outfit, 0.2)
     ctx.fill()
-    // Shirt, lapels, tie
     ctx.fillStyle = '#f3f2ee'
     ctx.beginPath()
     ctx.moveTo(cx - headW * 0.26, neckY)
@@ -614,7 +586,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     }
   }
 
-  // Arms hang along the torso; the bride holds her bouquet instead.
   const holdsBouquet = p.role === 'bride' && p.outfit !== '#efd9cf' && (kind === 'ceremony' || kind === 'couple' || kind === 'groups')
   if (!holdsBouquet && headH > 6) {
     const armColor = dress ? shade(p.skin, -0.04) : shade(p.outfit, -0.1)
@@ -647,11 +618,9 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     }
   }
 
-  // Neck
   ctx.fillStyle = shade(p.skin, -0.1)
   ctx.fillRect(cx - headW * 0.2, cy + ry * 0.4, headW * 0.4, neckY - cy - ry * 0.3 + headH * 0.06)
 
-  // Head
   headPath(ctx, cx, cy, rx, ry)
   const hg = ctx.createRadialGradient(cx + lightDir * rx * 0.35, cy - ry * 0.3, ry * 0.1, cx, cy, ry * 1.2)
   hg.addColorStop(0, shade(p.skin, 0.1))
@@ -660,7 +629,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
   ctx.fillStyle = hg
   ctx.fill()
 
-  // Hair cap
   const tx = p.turn * rx * 0.25
   if (p.hairStyle !== 'bald') {
     ctx.fillStyle = p.hair
@@ -683,7 +651,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     ctx.stroke()
   }
 
-  // Face
   if (headH >= 9) {
     const fx = cx + p.turn * rx * 0.3
     const ey = cy - ry * 0.02
@@ -757,10 +724,6 @@ function drawPerson(ctx: Ctx, p: Person, w: number, h: number, light: number, ki
     ctx.restore()
   }
 }
-
-// ---------------------------------------------------------------------------
-// Details
-// ---------------------------------------------------------------------------
 
 function drawDetail(ctx: Ctx, detail: DetailKind, w: number, h: number, rng: Rng): void {
   switch (detail) {
@@ -961,10 +924,6 @@ function drawDetail(ctx: Ctx, detail: DetailKind, w: number, h: number, rng: Rng
   }
 }
 
-// ---------------------------------------------------------------------------
-// Grain
-// ---------------------------------------------------------------------------
-
 let grainTile: HTMLCanvasElement | null = null
 
 function grain(): HTMLCanvasElement {
@@ -989,17 +948,12 @@ function grain(): HTMLCanvasElement {
   return c
 }
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
 export function shotSize(shot: Shot, longEdge: number): { width: number; height: number } {
   return shot.aspect >= 1
     ? { width: longEdge, height: Math.round(longEdge / shot.aspect) }
     : { width: Math.round(longEdge * shot.aspect), height: longEdge }
 }
 
-/** Renders `shot` at `longEdge` pixels into `target` (or a new canvas). */
 export function renderShot(shot: Shot, longEdge: number, target?: HTMLCanvasElement): HTMLCanvasElement {
   const { width: w, height: h } = shotSize(shot, longEdge)
   const out = target ?? document.createElement('canvas')
@@ -1037,7 +991,6 @@ export function renderShot(shot: Shot, longEdge: number, target?: HTMLCanvasElem
     }
   }
 
-  // Focus miss: downscale / upscale the whole frame.
   if (shot.defocus > 0.05) {
     const f = 1 + shot.defocus * 11
     const small = surface('defocus', Math.max(4, Math.round(w / f)), Math.max(4, Math.round(h / f)))
@@ -1046,7 +999,6 @@ export function renderShot(shot: Shot, longEdge: number, target?: HTMLCanvasElem
     ctx.drawImage(small.canvas, 0, 0, w, h)
   }
 
-  // Motion blur: running average of shifted copies.
   if (shot.motion > 0.05) {
     const copy = surface('motion', w, h)
     copy.ctx.drawImage(out, 0, 0)
@@ -1062,7 +1014,6 @@ export function renderShot(shot: Shot, longEdge: number, target?: HTMLCanvasElem
     ctx.globalAlpha = 1
   }
 
-  // Grade
   ctx.globalCompositeOperation = 'soft-light'
   ctx.fillStyle = rgba(backdrop.grade, backdrop.gradeAlpha * 3)
   ctx.fillRect(0, 0, w, h)
@@ -1099,7 +1050,6 @@ export function renderShot(shot: Shot, longEdge: number, target?: HTMLCanvasElem
   return out
 }
 
-/** Renders and encodes to a JPEG object URL. */
 export function renderShotUrl(shot: Shot, longEdge: number, quality = 0.84): Promise<string> {
   const canvas = renderShot(shot, longEdge)
   return new Promise((resolve, reject) => {

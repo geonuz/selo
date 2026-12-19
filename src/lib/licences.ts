@@ -1,27 +1,23 @@
-/**
- * Third-party models and software shipped with Pelli Instant (About page).
- * Keep the model entries in sync with `models/manifest.json`.
- */
 export interface Licence {
   name: string
   author: string
   licence: string
   url: string
   kind: 'model' | 'software' | 'font' | 'photos'
+  models?: string[]
 }
 
 export const LICENCES: Licence[] = [
-  { kind: 'model', name: 'YuNet face detector', author: 'OpenCV Zoo', licence: 'MIT', url: 'https://github.com/opencv/opencv_zoo' },
-  { kind: 'model', name: 'MediaPipe Face Mesh V2 (eye state)', author: 'Google, ONNX conversion by PINTO0309', licence: 'Apache-2.0', url: 'https://github.com/google-ai-edge/mediapipe' },
-  { kind: 'model', name: 'MediaPipe Face Blendshapes V2 (eyes and expression)', author: 'Google, ONNX conversion by Pelli', licence: 'Apache-2.0', url: 'https://github.com/google-ai-edge/mediapipe' },
-  { kind: 'model', name: 'CLIP ViT-B/32', author: 'OpenAI, ONNX by Xenova', licence: 'MIT', url: 'https://github.com/openai/CLIP' },
+  { kind: 'model', name: 'YuNet face detector', author: 'OpenCV Zoo', licence: 'MIT', url: 'https://github.com/opencv/opencv_zoo', models: ['yunet'] },
+  { kind: 'model', name: 'MediaPipe Face Mesh V2 (eye state)', author: 'Google, ONNX conversion by PINTO0309', licence: 'Apache-2.0', url: 'https://github.com/google-ai-edge/mediapipe', models: ['face-mesh'] },
+  { kind: 'model', name: 'MediaPipe Face Blendshapes V2 (eyes and expression)', author: 'Google, ONNX mirrored by fernandotonon', licence: 'Apache-2.0', url: 'https://github.com/google-ai-edge/mediapipe', models: ['face-blendshapes'] },
+  { kind: 'model', name: 'CLIP ViT-B/32', author: 'OpenAI, ONNX by Xenova', licence: 'MIT', url: 'https://github.com/openai/CLIP', models: ['clip-vision', 'clip-vision-fp16', 'clip-text'] },
   { kind: 'model', name: 'LAION Aesthetic Predictor', author: 'LAION', licence: 'MIT', url: 'https://github.com/LAION-AI/aesthetic-predictor' },
-  // Maximum precision pack (downloaded on request).
-  { kind: 'model', name: 'CLIP ViT-L/14 (Maximum precision)', author: 'OpenAI, ONNX by Xenova', licence: 'MIT', url: 'https://github.com/openai/CLIP' },
+  { kind: 'model', name: 'CLIP ViT-L/14 (Maximum precision)', author: 'OpenAI, ONNX by Xenova', licence: 'MIT', url: 'https://github.com/openai/CLIP', models: ['clip-l14-vision-int8', 'clip-l14-text'] },
   { kind: 'model', name: 'LAION-Aesthetics Predictor V2 (Maximum precision)', author: 'Christoph Schuhmann (LAION)', licence: 'Apache-2.0', url: 'https://github.com/christophschuhmann/improved-aesthetic-predictor' },
-  { kind: 'model', name: 'DINOv2 ViT-B/14 (Maximum precision)', author: 'Meta AI, ONNX by onnx-community', licence: 'Apache-2.0', url: 'https://github.com/facebookresearch/dinov2' },
-  { kind: 'model', name: 'RF-DETR-Seg Small (Maximum precision)', author: 'Roboflow, ONNX conversion by Pelli', licence: 'Apache-2.0', url: 'https://github.com/roboflow/rf-detr' },
-  { kind: 'model', name: 'RetinaFace ResNet-50 (Maximum precision)', author: 'biubug6, ONNX conversion by Pelli', licence: 'MIT', url: 'https://github.com/biubug6/Pytorch_Retinaface' },
+  { kind: 'model', name: 'DINOv2 ViT-B/14 (Maximum precision)', author: 'Meta AI, ONNX by onnx-community', licence: 'Apache-2.0', url: 'https://github.com/facebookresearch/dinov2', models: ['dinov2-b14-fp32'] },
+  { kind: 'model', name: 'RF-DETR-Seg Small (Maximum precision)', author: 'Roboflow, ONNX conversion by Pelli', licence: 'Apache-2.0', url: 'https://github.com/roboflow/rf-detr', models: ['rfdetr-seg-s'] },
+  { kind: 'model', name: 'RetinaFace ResNet-50 (Maximum precision)', author: 'biubug6, ONNX conversion by Pelli', licence: 'MIT', url: 'https://github.com/biubug6/Pytorch_Retinaface', models: ['retinaface-r50'] },
   { kind: 'software', name: 'ONNX Runtime', author: 'Microsoft', licence: 'MIT', url: 'https://github.com/microsoft/onnxruntime' },
   { kind: 'software', name: 'ort', author: 'pyke.io', licence: 'MIT / Apache-2.0', url: 'https://ort.pyke.io' },
   { kind: 'software', name: 'jpeg-encoder', author: 'Volker Ströbel. This software is based in part on the work of the Independent JPEG Group', licence: 'MIT / Apache-2.0, IJG', url: 'https://github.com/vstroebel/jpeg-encoder' },

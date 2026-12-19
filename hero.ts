@@ -1,10 +1,5 @@
 import { heroui } from '@heroui/react'
 
-// selo Warm Editorial Darkroom theme:
-// - Photos are judged on screen, so the `default` scale, backgrounds and
-//   contents remain strictly neutral greys (no color cast biasing skin tones).
-// - Brand accents use Burnished Champagne Gold (#dfa24e / #f0ca8e).
-
 const neutralDark = {
   50: '#181818',
   100: '#242424',

@@ -1,33 +1,3 @@
-//! Pelli Instant engine.
-//!
-//! Owns the library (SQLite), the preview cache, the analysis pipeline and
-//! the decisions. Hosts (the Tauri desktop shell, the `pelli-cull` CLI and its
-//! HTTP dev bridge) call [`Engine`] methods — one per command of
-//! `src/lib/contract.ts` — and receive events through an [`EventSink`].
-//!
-//! Threading: every method is blocking and thread-safe; long jobs (analysis,
-//! upload) run on their own threads and report through events.
-//!
-//! # Free, unlimited, no account
-//!
-//! Everything runs on the photographer's computer, and sorting needs no
-//! account and counts nothing. **Pelli Instant Plus** ([`plus`]: a licence
-//! bought for this device, or a Pelli Pro/Ultra account) unlocks the Maximum
-//! pack ([`modelpack`]), AI search and the detailed statistics ([`stats`]),
-//! computed on this computer like everything else. The optional Pelli account
-//! ([`account`]) also sends photos to a Pelli gallery ([`upload`]).
-//! Anonymous usage statistics go to Pelli unless turned off ([`telemetry`]).
-//!
-//! The hosts call [`Engine::start_services`] once the engine is open
-//! (telemetry, the daily licence check); the CLI's batch analysis does not,
-//! so it never talks to Pelli.
-//!
-//! A release build talks to the Pelli chosen when it was compiled
-//! (`PELLI_API_URL`, default `https://app.pelli.io`) and ignores
-//! `PELLI_API_URL` at run time; only debug builds (`pnpm tauri dev`, `pnpm
-//! app:fake-pelli`) can be pointed at another Pelli, such as
-//! `scripts/fake-pelli.mjs`, without rebuilding ([`pelli::api_url`]).
-
 pub mod commands;
 pub mod export;
 pub mod modelpack;
@@ -58,10 +28,6 @@ pub use cull_analysis;
 pub use cull_decode;
 pub use cull_ml;
 pub use cull_types;
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -95,10 +61,8 @@ pub enum EngineError {
     Cancelled,
     #[error("natural-language search needs the CLIP models")]
     SearchUnavailable,
-    /// Not enough free disk space for the Maximum pack.
     #[error("not enough disk space: {needed} bytes needed, {free} free")]
     DiskFull { needed: u64, free: u64 },
-    /// Structured command/host error (`invalidArgument`, `unsupported`, `internal`…).
     #[error("{code}: {message}")]
     Remote { code: String, message: String },
 }
@@ -108,15 +72,12 @@ impl EngineError {
         EngineError::Io { path: path.display().to_string(), source }
     }
 
-    /// Stable machine code for the UI (`ErrorCode` in the contract).
     pub fn code(&self) -> &str {
         use std::io::ErrorKind;
         fn io_code(e: &std::io::Error) -> &'static str {
             match e.kind() {
                 ErrorKind::PermissionDenied => "permissionDenied",
                 ErrorKind::NotFound => "notFound",
-                // A full disk (or a full quota) anywhere: previews, the
-                // library, an export, a download. The window says so.
                 ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "diskFull",
                 _ => "internal",
             }
@@ -148,35 +109,21 @@ impl EngineError {
 
 pub type Result<T> = std::result::Result<T, EngineError>;
 
-// ---------------------------------------------------------------------------
-// Host integration
-// ---------------------------------------------------------------------------
-
-/// Receives engine events (names and payloads of `CullEvents` in the
-/// contract). Implementations must be cheap and non-blocking.
 pub trait EventSink: Send + Sync {
     fn emit(&self, event: &str, payload: serde_json::Value);
 }
 
-/// Sink that drops everything (CLI batch mode, tests).
 pub struct NullSink;
 impl EventSink for NullSink {
     fn emit(&self, _: &str, _: serde_json::Value) {}
 }
 
-/// Turns a cache/original file path into a URL the UI can load
-/// (Tauri asset protocol, HTTP bridge…).
 pub type UrlMapper = Arc<dyn Fn(&Path) -> String + Send + Sync>;
 
 pub struct EngineConfig {
-    /// Library database and settings.
     pub data_dir: PathBuf,
-    /// Thumbnails and previews (safe to delete).
     pub cache_dir: PathBuf,
-    /// ONNX models (see `models/manifest.json`).
     pub models_dir: PathBuf,
-    /// Folder of the optional Maximum pack; `None` = `<data_dir>/models/maximum`
-    /// (the CLI points it at a prepared folder for benchmarks).
     pub pack_dir: Option<PathBuf>,
     pub url_mapper: UrlMapper,
     pub events: Arc<dyn EventSink>,
@@ -190,8 +137,6 @@ fn sha1_hex(s: &str) -> String {
     sha1_smol::Sha1::from(s).digest().to_string()
 }
 
-/// Known photos the scan no longer sees because the export moved them, and
-/// whose file is still where it was moved to.
 fn moved_photos(root: &Path, recursive: bool, scanned: &[PhotoAsset], known: Vec<PhotoAsset>) -> Vec<PhotoAsset> {
     let seen: HashSet<&str> = scanned.iter().map(|a| a.id.as_str()).collect();
     // One listing per folder: much faster on a NAS than one query per photo.
@@ -213,8 +158,6 @@ fn moved_photos(root: &Path, recursive: bool, scanned: &[PhotoAsset], known: Vec
         .collect()
 }
 
-/// "NIKON CORPORATION" + "NIKON D750" → "NIKON D750"; "Canon" + "Canon EOS R5"
-/// → "Canon EOS R5"; "SONY" + "ILCE-7M3" → "SONY ILCE-7M3".
 pub fn camera_name(make: Option<&str>, model: Option<&str>) -> Option<String> {
     let make = make.map(str::trim).filter(|s| !s.is_empty());
     let model = model.map(str::trim).filter(|s| !s.is_empty());
@@ -233,16 +176,9 @@ pub fn camera_name(make: Option<&str>, model: Option<&str>) -> Option<String> {
     }
 }
 
-/// Thumbnail long edge (grid cards up to ~360 px wide on Retina).
 pub const THUMB_EDGE: u32 = 480;
-/// Minimum long edge decoded for the analysis.
 pub const ANALYSIS_EDGE: u32 = 1440;
 
-// ---------------------------------------------------------------------------
-// In-memory state of an open project
-// ---------------------------------------------------------------------------
-
-/// SHA-256 (hex) of bytes, for tests.
 #[cfg(test)]
 pub(crate) fn sha256_hex_for_tests(data: &[u8]) -> String {
     let dir = tempfile::tempdir().unwrap();
@@ -291,8 +227,6 @@ pub(crate) struct ProjectState {
 }
 
 impl ProjectState {
-    /// Re-run setup grouping, visual/time scenes and 4-tier quota-aware decisions
-    /// directly borrowing cached measures (zero embedding clones).
     pub(crate) fn decide(&mut self, settings: &CullSettings, target_count: Option<u32>) {
         let default_exif = ExifInfo::default();
         let facts: Vec<cull_analysis::PhotoFacts<'_>> = self
@@ -357,8 +291,6 @@ impl ProjectState {
     pub(crate) fn counts(&self) -> DecisionCounts {
         let mut c = DecisionCounts::default();
         for a in &self.assets {
-            // Only count photos that have both measurements and an AI assessment
-            // so pending / freshly-flushed pre-decide photos don't briefly spike `toReview`.
             let Some(assessment) = self.assessments.get(&a.id) else {
                 continue;
             };
@@ -372,10 +304,6 @@ impl ProjectState {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Engine
-// ---------------------------------------------------------------------------
-
 struct OwnedRunning(Arc<Engine>, String);
 
 impl Drop for OwnedRunning {
@@ -384,7 +312,6 @@ impl Drop for OwnedRunning {
     }
 }
 
-/// Counts a job that runs on its caller's thread (an export) until dropped.
 pub(crate) struct Counted<'a>(&'a AtomicUsize);
 
 impl<'a> Counted<'a> {
@@ -413,12 +340,15 @@ pub struct Engine {
     cache_bytes: Mutex<Option<u64>>,
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub(crate) settings: RwLock<settings::AppSettings>,
-    /// Exports under way ([`Counted`]).
     pub(crate) exports: AtomicUsize,
     pub(crate) pack: modelpack::PackManager,
-    /// Analysis worker threads forced by the host (CLI benchmarks), instead
-    /// of the count derived from the settings.
     worker_override: RwLock<Option<usize>>,
+}
+
+pub(crate) fn log_failure(what: &str, result: Result<()>) {
+    if let Err(e) = result {
+        log::warn!("{what}: {e}");
+    }
 }
 
 impl Engine {
@@ -453,8 +383,6 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Opens the engine immediately and loads ONNX models on a background thread
-    /// so the desktop window appears without waiting for DirectML / SHA-256 init.
     pub fn open_deferred(config: EngineConfig) -> Result<Arc<Engine>> {
         let engine = Self::open_base(config, false)?;
         let bg = engine.clone();
@@ -488,7 +416,6 @@ impl Engine {
         *self.cache_bytes.lock() = None;
     }
 
-    /// ONNX Runtime options from the settings.
     pub(crate) fn ml_options(&self) -> cull_ml::RuntimeOptions {
         let acceleration = if self.settings.read().acceleration == settings::AccelerationSetting::Cpu {
             cull_ml::Acceleration::CpuOnly
@@ -497,7 +424,7 @@ impl Engine {
         };
         cull_ml::RuntimeOptions {
             acceleration,
-            // Never write next to the models (they may be in a signed bundle).
+            // The models may sit in a read-only or signed folder.
             checksum_cache_dir: Some(self.config.data_dir.clone()),
             accelerator_cache_dir: Some(self.config.cache_dir.join("ml-compiled")),
             memory_bytes: system::total_memory_bytes(),
@@ -505,20 +432,14 @@ impl Engine {
         }
     }
 
-    /// Analysis worker threads: the host's override, else from the settings.
     pub fn worker_threads(&self) -> usize {
         self.worker_override.read().unwrap_or_else(|| self.settings.read().worker_threads()).clamp(1, 64)
     }
 
-    /// Force the number of analysis worker threads (`None`: from the
-    /// settings). Not stored: for benchmarks.
     pub fn set_worker_threads(&self, n: Option<usize>) {
         *self.worker_override.write() = n.filter(|&n| n > 0);
     }
 
-    /// (Re)load the ONNX models with the current acceleration settings.
-    /// Failures are kept and reported by [`Engine::models_status`]; the
-    /// engine keeps working without ML (technical measures only).
     pub fn reload_models(&self) {
         let opts = self.ml_options();
         self.release_maximum_models();
@@ -527,8 +448,6 @@ impl Engine {
                 let m = Arc::new(m);
                 *self.models.write() = Some(m.clone());
                 *self.models_error.write() = None;
-                // Create the sessions of the analysis workers now, in the
-                // background, so the first analysis does not wait for them.
                 let workers = self.worker_threads();
                 let precision = self.settings.read().precision;
                 let spawned = std::thread::Builder::new()
@@ -551,7 +470,6 @@ impl Engine {
         self.models.read().clone()
     }
 
-    /// `(capabilities, load error)` (non-blocking while background startup loads).
     pub fn models_status(&self) -> (cull_ml::Capabilities, Option<String>) {
         let caps = self.models.read().as_ref().map(|m| m.capabilities()).unwrap_or_default();
         (caps, self.models_error.read().clone())
@@ -573,17 +491,11 @@ impl Engine {
         self.config.cache_dir.join(project_id)
     }
 
-    // -- projects ----------------------------------------------------------
-
     pub fn list_projects(&self) -> Result<Vec<ProjectSummary>> {
         let rows = self.store.lock().projects()?;
         rows.iter().map(|p| self.summary(p)).collect()
     }
 
-    /// Scan a folder and create (or reopen) its project. A folder without
-    /// photo is `NoPhotos` and changes nothing: a project opened before
-    /// (its folder now empty, unmounted or scanned without its subfolders)
-    /// keeps its photos, marks and analyses.
     pub fn open_folder(&self, path: &Path, recursive: bool) -> Result<ProjectSummary> {
         let root = std::fs::canonicalize(path).map_err(|_| EngineError::FolderNotFound(path.display().to_string()))?;
         if !root.is_dir() {
@@ -633,8 +545,6 @@ impl Engine {
         self.states.lock().remove(&id);
         self.state_lru.lock().retain(|k| k != &id);
         let state = self.state(&id)?;
-        // A project that never got a photo analysed is still a new one: it
-        // follows the current defaults (they may have changed since).
         let untouched = row.analyzed_at.is_none() && state.lock().analyses.is_empty() && !self.is_running(&id);
         drop(state);
         if untouched && row.settings != defaults {
@@ -644,17 +554,12 @@ impl Engine {
         self.summary(&row)
     }
 
-    /// Scan a project folder, with the rejects the export moved away: they sit
-    /// in folders the scan skips, and stay in the project so that they can
-    /// still be rescued.
     pub(crate) fn scan_project(&self, project_id: &str, root: &Path, recursive: bool) -> Result<Vec<PhotoAsset>> {
         let opts = cull_decode::ScanOptions { recursive, ..Default::default() };
         let mut assets = cull_decode::scan_folder(root, &opts)?;
         let known = self.store.lock().known_photos(project_id)?;
         let moved = moved_photos(root, recursive, &assets, known);
         if !moved.is_empty() {
-            // Scanned where it was moved to (folder marker lost), a photo
-            // would come back as a new one, without its marks.
             let paths: HashSet<&Path> = moved.iter().map(|a| a.primary.path.as_path()).collect();
             assets.retain(|a| !paths.contains(a.primary.path.as_path()));
             assets.extend(moved);
@@ -695,7 +600,6 @@ impl Engine {
         }
     }
 
-    /// Loaded state of a project (built from the database on first access, bounded by LRU).
     pub(crate) fn state(&self, project_id: &str) -> Result<Arc<Mutex<ProjectState>>> {
         let existing = self.states.lock().get(project_id).cloned();
         if let Some(s) = existing {
@@ -715,11 +619,15 @@ impl Engine {
         };
         state.decide(&row.settings, row.target_count);
         let cached = state.cached_summary();
-        let _ = self.store.lock().save_project_summary(project_id, Some(&cached));
+        self.cache_summary(project_id, &cached);
         let state = Arc::new(Mutex::new(state));
         self.states.lock().insert(project_id.to_string(), state.clone());
         self.touch_state_lru(project_id);
         Ok(state)
+    }
+
+    fn cache_summary(&self, project_id: &str, summary: &CachedSummary) {
+        log_failure("project summary not cached", self.store.lock().save_project_summary(project_id, Some(summary)));
     }
 
     fn summary_from_cached(&self, p: &ProjectRow, c: &CachedSummary) -> ProjectSummary {
@@ -751,21 +659,18 @@ impl Engine {
         let existing = self.states.lock().get(&p.id).cloned();
         if let Some(state) = existing {
             let cached = state.lock().cached_summary();
-            let _ = self.store.lock().save_project_summary(&p.id, Some(&cached));
+            self.cache_summary(&p.id, &cached);
             return Ok(self.summary_from_cached(p, &cached));
         }
         if let Some(cached) = &p.summary {
             return Ok(self.summary_from_cached(p, cached));
         }
-        // One-time backfill for legacy projects without `summary_json`.
         let state = self.state(&p.id)?;
         let cached = state.lock().cached_summary();
-        let _ = self.store.lock().save_project_summary(&p.id, Some(&cached));
+        self.cache_summary(&p.id, &cached);
         Ok(self.summary_from_cached(p, &cached))
     }
 
-    /// Update project-level goal metadata (target quota, reserve count, event preset,
-    /// reviewer names, and custom chapter/scene labels).
     pub fn update_project_meta(&self, project_id: &str, patch: ProjectMetaPatch) -> Result<ProjectSummary> {
         let mut row = self.project_row(project_id)?;
         let target_changed = patch.target_count.is_some();
@@ -885,9 +790,6 @@ impl Engine {
         }
     }
 
-    // -- decisions ---------------------------------------------------------
-
-    /// Re-run decisions with new settings (instant: cached measures).
     pub fn recompute(&self, project_id: &str, settings: CullSettings) -> Result<ProjectData> {
         let mut row = self.project_row(project_id)?;
         row.settings = settings.clone();
@@ -923,31 +825,22 @@ impl Engine {
         let cached = st.cached_summary();
         let views = positions.into_iter().map(|i| self.photo_view(&st, &st.assets[i])).collect();
         drop(st);
-        let _ = self.store.lock().save_project_summary(project_id, Some(&cached));
+        self.cache_summary(project_id, &cached);
         Ok(views)
     }
-
-    // -- analysis ----------------------------------------------------------
 
     pub fn is_running(&self, project_id: &str) -> bool {
         self.running.lock().contains_key(project_id)
     }
 
-    /// A job is under way: an analysis, an export, or the Maximum pack
-    /// (download or preparation).
     pub fn busy(&self) -> bool {
         !self.running.lock().is_empty() || self.exports.load(Ordering::SeqCst) > 0 || self.pack.is_busy()
     }
 
-    /// Start (or resume) the analysis of a project in the background.
-    /// Photos already analysed with the same file and models are skipped.
     pub fn start_analysis(self: &Arc<Self>, project_id: &str, settings: CullSettings) -> Result<()> {
         self.start_analysis_with_options(project_id, settings, false)
     }
 
-    /// Start the analysis of a project in the background. When `fresh` is true,
-    /// cached AI analyses are cleared first so every photo is re-analysed from 0%
-    /// (user marks, ratings, notes and votes are preserved).
     pub fn start_analysis_with_options(
         self: &Arc<Self>,
         project_id: &str,
@@ -1007,8 +900,6 @@ impl Engine {
         }
     }
 
-    /// Blocking variant for the CLI and tests (developer tools): Maximum
-    /// precision whenever the pack is ready, no telemetry.
     pub fn analyze_blocking(self: &Arc<Self>, project_id: &str, settings: CullSettings) -> Result<AnalysisSummary> {
         let mut row = self.project_row(project_id)?;
         row.settings = settings;
@@ -1017,11 +908,6 @@ impl Engine {
         job.run()
     }
 
-    // -- previews & search -------------------------------------------------
-
-    /// Path of a full-quality JPEG of the photo for the loupe: the original
-    /// JPEG when there is one, else the RAW's embedded JPEG (extracted once
-    /// into the cache).
     pub fn large_preview_path(&self, project_id: &str, photo_id: &str) -> Result<PathBuf> {
         let state = self.state(project_id)?;
         let asset = state
@@ -1040,13 +926,10 @@ impl Engine {
         }
         let bytes = match cull_decode::best_jpeg_bytes(&asset.primary) {
             Ok(b) => b,
-            Err(e) => {
-                // RAW without usable preview: fall back to its JPEG twin.
-                match asset.companions.iter().find(|c| c.kind == FileKind::Jpeg) {
-                    Some(twin) => return Ok(twin.path.clone()),
-                    None => return Err(e.into()),
-                }
-            }
+            Err(e) => match asset.companions.iter().find(|c| c.kind == FileKind::Jpeg) {
+                Some(twin) => return Ok(twin.path.clone()),
+                None => return Err(e.into()),
+            },
         };
         pipeline::write_atomic(&cached, &bytes)?;
         self.invalidate_cache_size();
@@ -1057,11 +940,6 @@ impl Engine {
         Ok(self.url_for(&self.large_preview_path(project_id, photo_id)?))
     }
 
-    /// Natural-language search over CLIP embeddings, best first (Plus
-    /// only). The query is embedded by the text tower of the CLIP model that
-    /// analysed the project (ViT-B/32 in Standard precision, ViT-L/14 in
-    /// Maximum: their embeddings are not comparable), and only photos
-    /// analysed by that model are ranked.
     pub fn search(&self, project_id: &str, query: &str) -> Result<Vec<SearchHit>> {
         let prompt = query::to_clip_prompt(query);
         let maximum = self.project_row(project_id)?.precision == Some(cull_types::Precision::Maximum);
@@ -1093,16 +971,13 @@ impl Engine {
             })
             .collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        // CLIP similarities of matching photos sit ~0.05 above the rest:
-        // keep a band below the best hit instead of an absolute threshold.
+        // Matching photos sit ~0.05 above the rest: a band below the best hit, not an absolute threshold.
         if let Some(best) = hits.first().map(|h| h.score) {
             hits.retain(|h| h.score >= best - 0.06);
         }
         hits.truncate(500);
         Ok(hits)
     }
-
-    // -- cache -------------------------------------------------------------
 
     pub fn cache_size(&self) -> u64 {
         if let Some(cached) = *self.cache_bytes.lock() {
@@ -1123,8 +998,6 @@ impl Engine {
         total
     }
 
-    /// Delete every cached preview. Analyses are kept; thumbnails are
-    /// regenerated by the next analysis run (cheap: decode only).
     pub fn clear_cache(&self) -> Result<()> {
         if !self.running.lock().is_empty() {
             return Err(EngineError::AlreadyRunning);

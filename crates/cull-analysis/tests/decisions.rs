@@ -1,5 +1,3 @@
-//! Shoot-level decisions: groups, scenes, scores and verdicts.
-
 mod common;
 
 use common::Rng;
@@ -66,7 +64,6 @@ impl P {
     }
 }
 
-/// A face the mesh recognised, looking at the camera.
 fn face(area: f32, sharpness: f32, eyes_open: f32) -> FaceObservation {
     let side = area.sqrt();
     FaceObservation {
@@ -93,7 +90,6 @@ fn settings(s: Sensitivity) -> CullSettings {
     CullSettings { sensitivity: s, ..Default::default() }
 }
 
-/// The verdicts without a target count.
 fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], settings: &CullSettings) -> Vec<Assessment> {
     assess_with_target(photos, groups, &[], settings, None)
 }
@@ -106,7 +102,6 @@ fn run(ps: &[P], s: Sensitivity) -> (Vec<SimilarGroup>, Vec<Assessment>) {
     (g, a)
 }
 
-/// Unrelated scenes, each with its own random hash.
 fn filler(n: usize, start_s: f64, seed: u64) -> Vec<P> {
     let mut rng = Rng::new(seed);
     (0..n)
@@ -123,7 +118,7 @@ fn burst_keeps_the_best_and_ranks_best_first() {
         P::new("b1", Some(100.0), 0.70, base),
         P::new("b2", Some(100.3), 0.97, base ^ 0b1),
         P::new("b3", Some(100.6), 0.80, base ^ 0b110),
-        P::new("b4", Some(100.9), 0.05, base ^ 0b1000), // blurry
+        P::new("b4", Some(100.9), 0.05, base ^ 0b1000),
         P::new("b5", Some(101.2), 0.75, base ^ 0b10000),
     ];
     ps.extend(filler(30, 1000.0, 1));
@@ -142,7 +137,6 @@ fn burst_keeps_the_best_and_ranks_best_first() {
     assert_eq!(a[3].verdict, Verdict::Reject);
     assert!(a[3].reasons.contains(&Reason::Blurry));
     assert!(a[0].score < a[1].score && a[3].score < a[0].score);
-    // Uniqueness: burst members vs singles.
     assert!(a[1].breakdown.uniqueness < 0.5 && a[10].breakdown.uniqueness == 1.0);
 }
 
@@ -170,7 +164,6 @@ fn close_second_is_an_alternative_and_keep_per_group_is_honoured() {
 #[test]
 fn grouping_respects_cameras_windows_and_max_span() {
     let base = 0x1234_5678_9ABC_DEF0u64;
-    // Two bodies shooting the same moment: never grouped together.
     let ps = vec![
         P::new("a1", Some(0.0), 0.9, base).serial("A"),
         P::new("b1", Some(0.2), 0.9, base ^ 1).serial("B"),
@@ -184,10 +177,8 @@ fn grouping_respects_cameras_windows_and_max_span() {
             grp.photo_ids.iter().all(|id| id.starts_with('a')) || grp.photo_ids.iter().all(|id| id.starts_with('b'))
         );
     }
-    // Similar shots further apart than the window do not group.
     let ps = vec![P::new("x", Some(0.0), 0.9, base), P::new("y", Some(200.0), 0.9, base ^ 1)];
     assert!(group_setups(&facts(&ps), &CullSettings::default()).is_empty());
-    // A chain of similar portraits every 30 s for 20 minutes: groups ≤ 15 min.
     let ps: Vec<P> =
         (0..40).map(|i| P::new(&format!("c{i:02}"), Some(30.0 * i as f64), 0.9, base ^ i as u64)).collect();
     let g = group_setups(&facts(&ps), &CullSettings::default());
@@ -203,7 +194,6 @@ fn grouping_respects_cameras_windows_and_max_span() {
     }
     let ids: Vec<u32> = g.iter().map(|g| g.id).collect();
     assert_eq!(ids, (1..=g.len() as u32).collect::<Vec<_>>(), "ids from 1, in time order");
-    // Different pHash (distance > 10) within the window: not similar.
     let ps = vec![P::new("p", Some(0.0), 0.9, 0), P::new("q", Some(1.0), 0.9, 0xFFF)];
     assert!(group_setups(&facts(&ps), &CullSettings::default()).is_empty());
 }
@@ -215,11 +205,11 @@ fn embeddings_decide_similarity_when_present() {
         v.iter().map(|x| x / n).collect::<Vec<f32>>()
     };
     let mut a = P::new("a", Some(0.0), 0.9, 1);
-    let mut b = P::new("b", Some(2.0), 0.9, u64::MAX); // hashes far apart
-    let mut c = P::new("c", Some(4.0), 0.5, 1); // same hash as a (not a copy: other focus)
+    let mut b = P::new("b", Some(2.0), 0.9, u64::MAX);
+    let mut c = P::new("c", Some(4.0), 0.5, 1);
     a.embedding = Some(unit([1.0, 0.1, 0.0, 0.0]));
-    b.embedding = Some(unit([1.0, 0.12, 0.02, 0.0])); // cos ≈ 0.999
-    c.embedding = Some(unit([0.0, 0.0, 1.0, 0.0])); // cos 0
+    b.embedding = Some(unit([1.0, 0.12, 0.02, 0.0]));
+    c.embedding = Some(unit([0.0, 0.0, 1.0, 0.0]));
     let g = group_setups(&facts(&[a, b, c]), &CullSettings::default());
     assert_eq!(g.len(), 1);
     let mut ids = g[0].photo_ids.clone();
@@ -232,7 +222,6 @@ fn exact_copies_group_whatever_the_time_and_untimed_photos() {
     let h = 0xDEAD_BEEF_0BAD_F00Du64;
     let mut ps =
         vec![P::new("orig", Some(0.0), 0.9, h), P::new("copy", Some(7200.0), 0.9, h), P::new("nodate", None, 0.9, h)];
-    // Same hashes but a different focus: a blurred frame of a static scene is not a copy.
     ps.push(P::new("blurred-same-scene", Some(3600.0), 0.3, h));
     ps.extend(filler(10, 100.0, 3));
     let (g, a) = run(&ps, Sensitivity::Balanced);
@@ -244,7 +233,6 @@ fn exact_copies_group_whatever_the_time_and_untimed_photos() {
     assert_eq!(copies, 2);
     assert_eq!(a[..3].iter().filter(|x| x.verdict == Verdict::Keep).count(), 1);
     assert!(!a[3].reasons.contains(&Reason::ExactDuplicate));
-    // Grouping off: the same groups, and copies are still rejected.
     let st = CullSettings { group_similar: false, ..Default::default() };
     assert_eq!(group_setups(&facts(&ps), &st), g);
     let a = assess(&facts(&ps), &g, &st);
@@ -258,27 +246,24 @@ fn grouping_off_stacks_bursts_without_rejecting() {
         P::new("b1", Some(100.0), 0.70, base),
         P::new("b2", Some(100.3), 0.97, base ^ 0b1),
         P::new("b3", Some(100.6), 0.80, base ^ 0b110),
-        P::new("b4", Some(100.9), 0.05, base ^ 0b1000), // blurry
+        P::new("b4", Some(100.9), 0.05, base ^ 0b1000),
     ];
     ps.extend(filler(20, 1000.0, 5));
     let f = facts(&ps);
     let on = CullSettings::default();
     let off = CullSettings { group_similar: false, ..Default::default() };
-    // The same burst either way: the review stacks it, best first.
     let g = group_setups(&f, &off);
     assert_eq!(g, group_setups(&f, &on));
     assert_eq!((g.len(), g[0].kind, g[0].photo_ids[0].as_str()), (1, GroupKind::Burst, "b2"));
     let a = assess(&f, &g, &off);
     assert!(a[..4].iter().all(|x| x.group_id == Some(1)), "{a:?}");
     assert_eq!(a[1].group_rank, 0);
-    // Off: every photo is judged as a single, none is a duplicate.
     let singles = assess(&f, &[], &off);
     for (x, single) in a.iter().zip(&singles) {
         assert_eq!((x.verdict, &x.reasons, x.score), (single.verdict, &single.reasons, single.score));
     }
     assert!(a.iter().all(|x| !x.reasons.contains(&Reason::Duplicate)));
     assert_eq!((a[2].verdict, a[3].verdict), (Verdict::Keep, Verdict::Reject));
-    // On: the frames after the best one are duplicates.
     let a = assess(&f, &g, &on);
     assert!([0, 2].iter().all(|&i| a[i].reasons.contains(&Reason::Duplicate)), "{a:?}");
 }
@@ -327,7 +312,6 @@ fn blur_thresholds_follow_sensitivity() {
 
 #[test]
 fn focus_is_judged_against_the_shoot() {
-    // A dim reception shot with a soft lens: every frame around 0.35.
     let mut rng = Rng::new(4);
     let mut ps: Vec<P> = (0..60)
         .map(|i| P::new(&format!("s{i}"), Some(60.0 * i as f64), rng.range(0.32, 0.45), rng.next_u64()))
@@ -361,8 +345,6 @@ fn motion_blur_and_exposure_defects() {
 
 #[test]
 fn closed_eyes_and_subject_focus() {
-    // Portrait, main face eyes closed: only Strict flags (and rejects) a
-    // unique moment; a laugh, a kiss, a prayer close the eyes on purpose.
     let blink = P::new("e", Some(0.0), 0.95, 7).face(0.04, 0.9, 0.05);
     let a = verdict_of(blink.clone(), Sensitivity::Strict);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Reject, vec![Reason::EyesClosed]));
@@ -372,7 +354,6 @@ fn closed_eyes_and_subject_focus() {
         assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]), "{s:?}");
     }
 
-    // Group photo: 1 of 8 faces blinking is soft on Balanced, 3 of 8 block.
     let mut group = P::new("g", Some(0.0), 0.95, 7);
     for k in 0..8 {
         group.faces.push(face(0.004, 0.8, if k == 0 { 0.05 } else { 0.95 }));
@@ -388,14 +369,11 @@ fn closed_eyes_and_subject_focus() {
     let a = verdict_of(group, Sensitivity::Balanced);
     assert_eq!((a.verdict, a.reasons), (Verdict::Maybe, vec![Reason::EyesClosed]));
 
-    // Background sharp, face soft.
     let missed = P::new("f", Some(0.0), 0.95, 7).face(0.03, 0.08, 0.9);
     let a = verdict_of(missed, Sensitivity::Balanced);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Reject, vec![Reason::SubjectOutOfFocus]));
-    // Tiny faces never reject on their focus.
     let small = P::new("s", Some(0.0), 0.95, 7).face(0.002, 0.05, 0.9);
     assert_ne!(verdict_of(small, Sensitivity::Balanced).verdict, Verdict::Reject);
-    // Eye detection disabled.
     let blink = P::new("e", Some(0.0), 0.95, 7).face(0.04, 0.9, 0.05);
     let mut ps = filler(10, 1000.0, 5);
     ps.insert(0, blink);
@@ -406,7 +384,6 @@ fn closed_eyes_and_subject_focus() {
 
 #[test]
 fn eyes_are_read_on_the_less_open_eye_unless_the_head_turns_or_looks_down() {
-    // A laugh: one eye misread as open must not hide the closed one.
     let mut laugh = face(0.04, 0.9, 0.95);
     laugh.right_eye_open = Some(0.05);
     let a = verdict_of(P::new("l", Some(0.0), 0.95, 7).face(0.04, 0.9, 0.95), Sensitivity::Strict);
@@ -416,8 +393,6 @@ fn eyes_are_read_on_the_less_open_eye_unless_the_head_turns_or_looks_down() {
     let a = verdict_of(p, Sensitivity::Strict);
     assert_eq!(a.reasons, vec![Reason::EyesClosed]);
     assert!(a.breakdown.eyes.unwrap() < 0.1);
-    // Head turned 40° or looking down: the far eye / lowered lids read
-    // closed, the other eye decides.
     for pose in [HeadPose { yaw: 40.0, ..Default::default() }, HeadPose { pitch: 20.0, ..Default::default() }] {
         let mut turned = laugh.clone();
         turned.pose = Some(pose);
@@ -426,8 +401,6 @@ fn eyes_are_read_on_the_less_open_eye_unless_the_head_turns_or_looks_down() {
         let a = verdict_of(p, Sensitivity::Strict);
         assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]), "{pose:?}");
     }
-    // The eye probabilities decide, not the raw blendshapes (cull-ml folds
-    // blink, squint and smile into them): a laugh with blink 0.5 is open.
     let mut x = face(0.04, 0.9, 0.95);
     x.expression = Some(cull_types::FaceExpression {
         eye_blink_right: Some(0.5),
@@ -441,8 +414,6 @@ fn eyes_are_read_on_the_less_open_eye_unless_the_head_turns_or_looks_down() {
 
 #[test]
 fn the_subject_is_a_confident_face_the_mesh_recognises() {
-    // A bicycle part boxed at 0.75, or at 0.95 but not a face for the mesh:
-    // not a subject, nothing judged on its "focus".
     for fake in [
         FaceObservation { confidence: 0.75, ..face(0.05, 0.05, 0.9) },
         FaceObservation { mesh_presence: Some(0.1), ..face(0.05, 0.05, 0.9) },
@@ -452,7 +423,6 @@ fn the_subject_is_a_confident_face_the_mesh_recognises() {
         let a = verdict_of(p, Sensitivity::Balanced);
         assert_eq!((a.verdict, a.reasons.clone(), a.breakdown.eyes), (Verdict::Keep, vec![], None), "{fake:?}");
     }
-    // Shoots analysed without the mesh: the confidence alone decides.
     let mut ps = filler(40, 10_000.0, 9);
     let mut p = P::new("old", Some(0.0), 0.95, 7);
     p.faces.push(FaceObservation { mesh_presence: None, ..face(0.05, 0.05, 0.9) });
@@ -462,11 +432,9 @@ fn the_subject_is_a_confident_face_the_mesh_recognises() {
 
 #[test]
 fn no_subject_out_of_focus_when_another_face_is_sharp_or_the_head_is_away() {
-    // Blurred figure in the foreground, the subject sharp behind it.
     let mut p = P::new("fg", Some(0.0), 0.95, 7).face(0.06, 0.1, 0.9);
     p.faces.push(FaceObservation { bbox: NormRect { x: 0.7, y: 0.2, w: 0.08, h: 0.08 }, ..face(0.006, 0.9, 0.9) });
     assert_eq!(verdict_of(p, Sensitivity::Balanced).verdict, Verdict::Keep);
-    // Head bent over the work, turned in profile, strongly tilted.
     for pose in [
         HeadPose { pitch: 35.0, ..Default::default() },
         HeadPose { yaw: -70.0, ..Default::default() },
@@ -476,8 +444,6 @@ fn no_subject_out_of_focus_when_another_face_is_sharp_or_the_head_is_away() {
         p.faces.push(FaceObservation { pose: Some(pose), ..face(0.05, 0.1, 0.9) });
         assert_eq!(verdict_of(p, Sensitivity::Balanced).verdict, Verdict::Keep, "{pose:?}");
     }
-    // A soft face of 1% of the frame (a figure behind the subject seen from
-    // the back?) only goes to review; from 1.2% it is rejected.
     let a = verdict_of(P::new("mid", Some(0.0), 0.95, 7).face(0.01, 0.1, 0.9), Sensitivity::Balanced);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Maybe, vec![Reason::SubjectOutOfFocus]));
     let a = verdict_of(P::new("big", Some(0.0), 0.95, 7).face(0.02, 0.1, 0.9), Sensitivity::Balanced);
@@ -486,8 +452,6 @@ fn no_subject_out_of_focus_when_another_face_is_sharp_or_the_head_is_away() {
 
 #[test]
 fn portraits_are_exposed_on_the_face_skin() {
-    // Backlit portrait on a blown sky: the frame reads 2.5 stops over, the
-    // face is well exposed. Kept.
     let mut backlit = P::new("backlit", Some(0.0), 0.95, 7).face(0.03, 0.9, 0.95);
     backlit.metrics.exposure.score = 0.15;
     backlit.metrics.exposure.mean_luma = 0.8;
@@ -497,14 +461,11 @@ fn portraits_are_exposed_on_the_face_skin() {
     let a = verdict_of(backlit.clone(), Sensitivity::Balanced);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]));
     assert!(a.breakdown.exposure > 0.9);
-    // Low-key: a dark workshop, a lit face.
     let mut lowkey = P::new("lowkey", Some(0.0), 0.95, 7).face(0.03, 0.9, 0.95);
     lowkey.metrics.exposure.score = 0.3;
     lowkey.metrics.exposure.mean_luma = 0.12;
     lowkey.faces[0].skin_luma = Some(0.5);
     assert_eq!(verdict_of(lowkey, Sensitivity::Balanced).verdict, Verdict::Keep);
-    // Silhouette: a black face on a fine sky. To review: rejecting needs the
-    // frame to agree.
     let mut dark = P::new("dark", Some(0.0), 0.95, 7).face(0.03, 0.9, 0.95);
     dark.faces[0].skin_luma = Some(0.04);
     let a = verdict_of(dark.clone(), Sensitivity::Balanced);
@@ -513,15 +474,12 @@ fn portraits_are_exposed_on_the_face_skin() {
     both.metrics.exposure.score = 0.05;
     both.metrics.exposure.mean_luma = 0.05;
     assert_eq!(verdict_of(both, Sensitivity::Balanced).verdict, Verdict::Reject);
-    // Unless the mesh is unsure of the face (a camera held in front of it).
     dark.faces[0].mesh_presence = Some(0.6);
     assert_eq!(verdict_of(dark, Sensitivity::Balanced).verdict, Verdict::Keep);
 }
 
 #[test]
 fn a_setup_keeps_its_best_shot_burst_or_series() {
-    // The same five frames, 0.5 s apart (one burst) or 8 s apart (a series of
-    // poses of one set-up): the clearly weaker ones are duplicates.
     let base = 0x5A5A_1234_8765_4321u64;
     for (gap, kind) in [(0.5, GroupKind::Burst), (8.0, GroupKind::Similar)] {
         let mut ps: Vec<P> = [0.95f32, 0.70, 0.72, 0.68, 0.71]
@@ -545,7 +503,6 @@ fn a_setup_spans_poses_but_not_a_drifting_scene() {
         let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
         v.iter().map(|x| x / n).collect::<Vec<f32>>()
     };
-    // Each frame looks like the previous one, the last no longer like the first.
     let mut ps: Vec<P> = (0..4).map(|k| P::new(&format!("c{k}"), Some(k as f64), 0.9, 0xABCD ^ k as u64)).collect();
     for (p, drift) in ps.iter_mut().zip([0.0, 0.33, 0.72, 1.1]) {
         p.embedding = Some(unit([1.0, drift, 0.0, 0.0]));
@@ -554,7 +511,6 @@ fn a_setup_spans_poses_but_not_a_drifting_scene() {
     assert_eq!(g.len(), 1, "{g:?}");
     assert!(g[0].photo_ids.len() == 3 && !g[0].photo_ids.contains(&"c3".to_string()), "{g:?}");
 
-    // Another pose, a laugh, a turned head, the face hidden: same set-up.
     let posed = |id: &str, t: f64, f: Option<FaceObservation>| {
         let mut p = P::new(id, Some(t), 0.9, 0x7777 ^ (1 << (t * 10.0) as u64));
         p.embedding = Some(unit([1.0, 0.1, 0.0, 0.0]));
@@ -590,7 +546,6 @@ fn blink_in_a_burst_loses_to_the_open_eyes_frame() {
 
 #[test]
 fn sharp_main_face_overrides_frame_level_blur_and_motion() {
-    // Long hair / textured wall: frame-level motion high, face tack sharp.
     let mut hair = P::new("hair", Some(0.0), 0.52, 7).face(0.18, 0.93, 0.98);
     hair.metrics.sharpness.motion_blur = 0.7;
     for s in [Sensitivity::Strict, Sensitivity::Balanced, Sensitivity::Lenient] {
@@ -598,16 +553,12 @@ fn sharp_main_face_overrides_frame_level_blur_and_motion() {
         assert!(!a.reasons.contains(&Reason::MotionBlur) && !a.reasons.contains(&Reason::Blurry), "{s:?}: {a:?}");
         assert_eq!(a.verdict, Verdict::Keep, "{s:?}");
     }
-    // Same frame, face soft: the frame-level measures stand.
     let mut shaken = P::new("shaken", Some(0.0), 0.52, 7).face(0.18, 0.3, 0.98);
     shaken.metrics.sharpness.motion_blur = 0.7;
     assert!(verdict_of(shaken, Sensitivity::Balanced).reasons.contains(&Reason::MotionBlur));
-    // A big blurred background head detected with low confidence is not the
-    // main face: the confident, sharp subject is.
     let mut bg = P::new("bg", Some(0.0), 0.9, 7).face(0.05, 0.9, 0.95);
     bg.faces.push(FaceObservation { confidence: 0.6, ..face(0.12, 0.1, 0.9) });
     assert_eq!(verdict_of(bg, Sensitivity::Balanced).verdict, Verdict::Keep);
-    // A small face does not override.
     let mut small = P::new("small", Some(0.0), 0.05, 7).face(0.003, 0.95, 0.98);
     small.metrics.sharpness.motion_blur = 0.0;
     assert_eq!(verdict_of(small, Sensitivity::Balanced).reasons, vec![Reason::Blurry]);
@@ -629,24 +580,19 @@ fn each_detection_can_be_turned_off_on_its_own() {
         edit(&mut s);
         s
     };
-    // Creative motion blur: with its detection off, the softness motion
-    // caused is not called "blurry" instead.
     let mut shaken = P::new("m", Some(0.0), 0.25, 7);
     shaken.metrics.sharpness.motion_blur = 0.95;
     assert_eq!(verdict_with(shaken.clone(), &all).reasons, vec![Reason::MotionBlur]);
     let no_motion = off(|s| s.detect_motion_blur = false);
     assert_eq!(verdict_with(shaken, &no_motion).verdict, Verdict::Keep);
-    // Missed focus still rejects without motion detection, not without its own.
     let blurry = P::new("b", Some(0.0), 0.05, 7);
     assert_eq!(verdict_with(blurry.clone(), &no_motion).reasons, vec![Reason::Blurry]);
     let no_blur = off(|s| s.detect_blur = false);
     let a = verdict_with(blurry, &no_blur);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]), "a blurry frame is not a subject defect");
-    // Subject out of focus.
     let missed = P::new("f", Some(0.0), 0.95, 7).face(0.03, 0.06, 0.9);
     assert_eq!(verdict_with(missed.clone(), &no_blur).reasons, vec![Reason::SubjectOutOfFocus]);
     assert_eq!(verdict_with(missed, &off(|s| s.detect_subject_focus = false)).verdict, Verdict::Keep);
-    // Exposure, one direction at a time.
     let mut dark = P::new("d", Some(0.0), 0.9, 7);
     dark.metrics.exposure.score = 0.05;
     dark.metrics.exposure.mean_luma = 0.04;
@@ -667,28 +613,21 @@ fn each_detection_can_be_turned_off_on_its_own() {
 fn artistic_blur_only_rejects_frames_with_nothing_sharp() {
     let artistic = CullSettings { artistic_blur: true, ..Default::default() };
     let balanced = CullSettings::default();
-    // Small sharp subject on bokeh: the frame reads clearly soft. To review,
-    // not rejected.
     let bokeh = P::new("dof", Some(0.0), 0.28, 7).face(0.02, 0.62, 0.95);
     assert_eq!(verdict_with(bokeh.clone(), &balanced).verdict, Verdict::Reject);
     let a = verdict_with(bokeh.clone(), &artistic);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Maybe, vec![Reason::Blurry]), "{a:?}");
-    // The score does not change: the option only shapes the verdict.
     assert_eq!(a.score, verdict_with(bokeh, &balanced).score);
-    // Mildly soft: not flagged at all.
     let mild = P::new("mild", Some(0.0), 0.45, 7);
     assert_eq!(verdict_with(mild.clone(), &balanced).reasons, vec![Reason::Blurry]);
     let a = verdict_with(mild, &artistic);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]));
-    // Nothing sharp at all: still rejected.
     let lost = P::new("lost", Some(0.0), 0.03, 7).face(0.03, 0.05, 0.9);
     assert_eq!(verdict_with(lost, &artistic).reasons, vec![Reason::Blurry]);
-    // The face measure decides nothing: no "subject out of focus".
     let face = P::new("face", Some(0.0), 0.95, 7).face(0.03, 0.05, 0.9);
     assert_eq!(verdict_with(face.clone(), &balanced).reasons, vec![Reason::SubjectOutOfFocus]);
     let a = verdict_with(face, &artistic);
     assert_eq!((a.verdict, a.reasons.clone()), (Verdict::Keep, vec![]));
-    // Motion blur follows the same rule.
     let mut pan = P::new("pan", Some(0.0), 0.8, 7);
     pan.metrics.sharpness.motion_blur = 0.7;
     assert_eq!(verdict_with(pan.clone(), &balanced).verdict, Verdict::Reject);
@@ -697,7 +636,6 @@ fn artistic_blur_only_rejects_frames_with_nothing_sharp() {
     assert_eq!(verdict_with(pan.clone(), &artistic).verdict, Verdict::Keep);
     pan.metrics.sharpness.motion_blur = 0.97;
     assert_eq!(verdict_with(pan, &artistic).reasons, vec![Reason::MotionBlur]);
-    // A sharp main face overrides the frame as without the option.
     let mut hair = P::new("hair", Some(0.0), 0.52, 7).face(0.18, 0.93, 0.98);
     hair.metrics.sharpness.motion_blur = 0.95;
     assert_eq!(verdict_with(hair, &artistic).verdict, Verdict::Keep);
@@ -710,7 +648,6 @@ fn exact_copies_can_be_left_to_the_photographer() {
         vec![P::new("orig", Some(0.0), 0.9, h), P::new("copy", Some(7200.0), 0.9, h), P::new("nodate", None, 0.9, h)];
     ps.extend(filler(10, 100.0, 4));
     let f = facts(&ps);
-    // Grouping on: copies are similar shots, the extra ones go to review.
     let st = CullSettings { detect_exact_duplicates: false, ..Default::default() };
     let g = group_setups(&f, &st);
     assert!(g.iter().all(|g| g.kind != GroupKind::Exact), "{g:?}");
@@ -718,7 +655,6 @@ fn exact_copies_can_be_left_to_the_photographer() {
     assert!(a.iter().all(|x| !x.reasons.contains(&Reason::ExactDuplicate)));
     assert_eq!(a[..3].iter().filter(|x| x.verdict == Verdict::Keep).count(), 1);
     assert!(a[..3].iter().all(|x| x.verdict != Verdict::Reject), "{a:?}");
-    // Grouping off too: every copy is kept, still stacked together.
     let st = CullSettings { detect_exact_duplicates: false, group_similar: false, ..Default::default() };
     let g = group_setups(&f, &st);
     assert_eq!(g.len(), 1, "{g:?}");
@@ -730,7 +666,6 @@ fn exact_copies_can_be_left_to_the_photographer() {
 fn photos_without_capture_time_group_with_their_neighbours() {
     let mut rng = Rng::new(21);
     let mut ps = Vec::new();
-    // Pairs exported without EXIF, in file-name order: a, b near-identical.
     for k in 0..5 {
         let h = rng.next_u64();
         ps.push(P::new(&format!("{k}_a"), None, 0.9, h));
@@ -745,14 +680,11 @@ fn photos_without_capture_time_group_with_their_neighbours() {
     }
     let a = assess(&facts(&ps), &g, &CullSettings::default());
     assert_eq!(a.iter().filter(|x| x.verdict == Verdict::Keep).count(), 5);
-    // Similar shots far apart in the file order do not group, nor do two
-    // bodies, and a long run of similar files is cut.
     let h = rng.next_u64();
     let mut far = vec![P::new("x", None, 0.9, h)];
     far.extend((0..10).map(|i| P::new(&format!("f{i}"), None, 0.9, rng.next_u64())));
     far.push(P::new("y", None, 0.8, h ^ 1));
     assert!(group_setups(&facts(&far), &CullSettings::default()).is_empty());
-    // Embeddings alike: one set-up, whatever the layout hash says.
     let mut arch_a = P::new("arch_a", None, 0.9, h);
     let mut arch_b = P::new("arch_b", None, 0.8, !h);
     arch_a.embedding = Some(vec![0.6, 0.8, 0.0]);
@@ -775,17 +707,16 @@ fn aesthetic_is_relative_to_the_shoot_and_only_ranks() {
     let mut ps: Vec<P> = (0..80)
         .map(|i| {
             let mut p = P::new(&format!("p{i}"), Some(60.0 * i as f64), 0.95, rng.next_u64());
-            p.aesthetic = Some(6.5 + 0.4 * rng.normal()); // a great shoot
+            p.aesthetic = Some(6.5 + 0.4 * rng.normal());
             p
         })
         .collect();
-    ps[0].aesthetic = Some(5.0); // poor for this shoot, average in absolute terms
+    ps[0].aesthetic = Some(5.0);
     for s in [Sensitivity::Strict, Sensitivity::Balanced, Sensitivity::Lenient] {
         let (_, a) = run(&ps, s);
         assert_eq!((a[0].verdict, a[0].reasons.clone()), (Verdict::Keep, vec![]), "{s:?}: never flagged");
         let best = a.iter().map(|x| x.breakdown.aesthetic.unwrap()).fold(0.0, f32::max);
         assert!(best > 0.85 && a[0].breakdown.aesthetic.unwrap() < 0.1);
-        // It weighs 10% of the score at most: from worst to best ≤ 10 points.
         let top = a.iter().map(|x| x.score).fold(0.0, f32::max);
         assert!(a[0].score < top && top - a[0].score <= 10.0, "{} vs {top}", a[0].score);
     }
@@ -826,8 +757,6 @@ fn assess_is_pure_robust_and_sorted() {
     assert_eq!(a1[1].reasons, vec![Reason::Blurry, Reason::Underexposed], "sorted by severity");
 }
 
-/// A simulated wedding: bursts, singles, a few technical failures, faces,
-/// aesthetic scores. Keep rate must be realistic and ordered by sensitivity.
 fn wedding(n: usize, seed: u64) -> Vec<P> {
     let mut rng = Rng::new(seed);
     let mut ps = Vec::with_capacity(n);
@@ -837,7 +766,6 @@ fn wedding(n: usize, seed: u64) -> Vec<P> {
         let burst = if rng.f32() < 0.35 { 2 + (rng.f32() * 5.0) as usize } else { 1 };
         let hash = rng.next_u64();
         let moment_aes = 5.3 + 0.5 * rng.normal();
-        // A face is there for the whole moment, or not at all.
         let moment_face = (rng.f32() < 0.6).then(|| rng.range(0.003, 0.05));
         for k in 0..burst.min(n - ps.len()) {
             let id = format!("w{:05}", ps.len());
@@ -876,8 +804,6 @@ fn keep_rate_is_realistic_and_ordered_by_sensitivity() {
         rates.push((keep, reject));
     }
     println!("keep/reject Strict {:?} Balanced {:?} Lenient {:?}", rates[0], rates[1], rates[2]);
-    // A little under half: closed eyes on portraits and a low aesthetic no longer
-    // send photos to review on Balanced.
     assert!((0.40..=0.60).contains(&rates[1].0), "Balanced keep rate {:?}", rates[1]);
     assert!(rates[0].0 < rates[1].0 && rates[1].0 < rates[2].0);
     assert!(rates[0].1 > rates[1].1 && rates[1].1 > rates[2].1);
@@ -899,9 +825,6 @@ fn assess_is_fast_enough_for_a_live_slider() {
 
 #[test]
 fn a_subject_region_judges_a_photo_without_face() {
-    // A figure seen from the back against a blown sky: the frame reads
-    // +3 stops over (score 0.03) and blurry-ish, the person is sharp and
-    // exposed (+0.2 stop).
     let mut ps = filler(30, 10_000.0, 9);
     let mut p = P::new("back", Some(0.0), 0.35, 7);
     p.metrics.exposure.score = 0.03;
@@ -923,8 +846,6 @@ fn a_subject_region_judges_a_photo_without_face() {
     let with = run(&ps, Sensitivity::Balanced).1[0].clone();
     assert_eq!((with.verdict, with.reasons.clone()), (Verdict::Keep, vec![]), "{with:?}");
     assert!(with.score > without.score);
-    // A soft subject does not hide the soft frame, and a dark frame stays
-    // dark whatever the subject says.
     p.subject = Some(SubjectObservation { sharpness: Some(0.2), ..subject.clone() });
     p.metrics.exposure.mean_luma = 0.1;
     ps[0] = p;
@@ -948,9 +869,6 @@ fn embeddings_of_different_spaces_never_link() {
 
 #[test]
 fn group_setups_collapses_untimed_multi_person_setup() {
-    // 45 untimed family photos at the same hanok gate: DINOv2 vectors stay
-    // tightly clustered (~0.95+) while the largest face alternates between Mom
-    // (x=0.58) and Dad (x=0.42). Setup grouping must keep all 45 in 1 stack.
     let mut ps: Vec<P> = Vec::new();
     for i in 0..45 {
         let mut p = P::new(&format!("gate_{i:02}"), None, 0.85 + 0.002 * (i % 5) as f32, 0x1000 ^ (i as u64 * 17));
@@ -1004,7 +922,6 @@ fn split_scenes_visual_splits_untimed_shoot_on_transitions() {
 
 #[test]
 fn assess_with_target_fits_quota_and_surfaces_alternatives() {
-    // 10 distinct setups × 5 frames each = 50 photos; target quota = 4.
     let mut ps = Vec::new();
     for s in 0..10 {
         let mut emb = vec![0.0f32; 10];
@@ -1057,7 +974,6 @@ fn smile_bonus_breaks_ties_inside_setup_without_penalising_calm_portraits() {
     assert!(out[1].score > out[0].score, "smiling frame should outscore calm tie: {out:?}");
     assert_eq!(out[1].verdict, Verdict::Keep);
     assert_eq!(out[1].breakdown.smile, Some(0.88));
-    // Standalone calm portrait still stays Keep (no defect).
     let single = assess_with_target(&[calm.facts()], &[], &[], &st, None);
     assert_eq!(single[0].verdict, Verdict::Keep);
     assert!(single[0].reasons.is_empty());

@@ -2,10 +2,6 @@ import { animate, useMotionValue } from 'framer-motion'
 import { useEffect, useRef } from 'react'
 import { formatNumber } from '@/lib/format'
 
-/**
- * A number that glides to its new value (no re-render per frame: the text
- * node is updated directly). `from` makes it count up on mount.
- */
 export function AnimatedNumber({ value, from, duration = 0.7, className }: { value: number; from?: number; duration?: number; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const motion = useMotionValue(from ?? value)

@@ -3,7 +3,6 @@ import { ChevronsUpDown } from 'lucide-react'
 import type { Language } from '@/lib/contract'
 import { LANGUAGE_NAMES, LANGUAGES } from '@/lib/i18n'
 
-/** The app's language, picked from a menu (each language in its own words). */
 export function LanguageMenu({ value, label, onChange }: { value: Language; label: string; onChange: (language: Language) => void }) {
   return (
     <Dropdown placement="bottom-end" radius="lg" classNames={{ content: 'min-w-[200px] p-1' }}>

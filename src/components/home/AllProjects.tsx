@@ -10,25 +10,18 @@ import { DROP_ORB_LAYOUT_ID } from './DropZone'
 import { ProjectCard } from './ProjectCard'
 
 const EASE = [0.22, 1, 0.36, 1] as const
-/** Parts of the view that are not shared with the home: they fade, quickly out, softly in. */
 const FADE = {
   initial: { opacity: 0, y: 6 },
   animate: { opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE, delay: 0.12 } },
   exit: { opacity: 0, transition: { duration: 0.12, ease: 'easeIn' } },
 } as const
 
-/**
- * Every project, last opened first: the drop zone shrunk to a bar at the top
- * (the home's orb glides into it), a search field once there are many, and
- * the grid of shoots the recent cards glide into. Escape or Back returns.
- */
 export function AllProjects({ over, onBack }: { over: boolean; onBack: () => void }) {
   const t = useT()
   const projects = useAppStore((s) => s.projects)
   const [query, setQuery] = useState('')
   const sorted = useMemo(() => sortProjects(projects), [projects])
   const shown = useMemo(() => filterProjects(sorted, query), [sorted, query])
-  // The cards the home showed: they glide, the others fade in.
   const shownOnHome = useMediaQuery('(min-width: 1160px)') ? RECENT_COUNT : RECENT_COUNT_NARROW
   const recent = useMemo(() => new Set(projects.slice(0, shownOnHome).map((p) => p.id)), [projects, shownOnHome])
   const searchable = projects.length > SEARCH_THRESHOLD
@@ -117,7 +110,6 @@ export function AllProjects({ over, onBack }: { over: boolean; onBack: () => voi
   )
 }
 
-/** The drop zone as a bar at the top of the full list: same orb, same action. */
 function CompactDropZone({ over }: { over: boolean }) {
   const t = useT()
   const opening = useAppStore((s) => s.opening)
@@ -135,7 +127,6 @@ function CompactDropZone({ over }: { over: boolean }) {
       whileTap={busy ? undefined : { scale: 0.99 }}
       className="focus-ring group relative flex h-[76px] w-full items-center gap-4 rounded-[22px] px-3 text-left"
     >
-      {/* The bar's surface fades on its own: the orb above it glides from the home. */}
       <motion.span
         aria-hidden
         className="glass glass-hover absolute inset-0 rounded-[22px] transition-[background-color,box-shadow] duration-200 group-hover:bg-white/[0.06]"

@@ -1,6 +1,3 @@
-//! Minimal ZIP writer (STORED entries, ZIP64 when needed): photos do not
-//! compress, and each one is read only once from the NAS.
-
 use super::ZIP_ARCHIVE_NAME;
 use crate::{EngineError, Result};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -29,8 +26,6 @@ pub(super) fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
     crc
 }
 
-/// Write a standard ZIP (with automatic ZIP64 extension above 4 GB) using STORED entries
-/// and single-pass streaming I/O (reads each source file once — halves NAS traffic).
 pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| EngineError::io(parent, e))?;
@@ -65,27 +60,25 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             let local_extra_len: u16 = if need_z64_local { 20 } else { 0 };
             let ver_needed: u16 = if need_z64_local { 45 } else { 20 };
 
-            // Local file header with placeholder CRC/size, patched after streaming.
             out.write_all(&0x0403_4B50u32.to_le_bytes())?;
             out.write_all(&ver_needed.to_le_bytes())?;
-            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8 filename flag
-            out.write_all(&0u16.to_le_bytes())?; // STORED
-            out.write_all(&0u16.to_le_bytes())?; // mod time
-            out.write_all(&0u16.to_le_bytes())?; // mod date
-            out.write_all(&0u32.to_le_bytes())?; // placeholder CRC-32
-            out.write_all(&0u32.to_le_bytes())?; // placeholder compressed size
-            out.write_all(&0u32.to_le_bytes())?; // placeholder uncompressed size
+            out.write_all(&0x0800u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
             out.write_all(&name_len.to_le_bytes())?;
             out.write_all(&local_extra_len.to_le_bytes())?;
             out.write_all(&name_bytes)?;
             if need_z64_local {
-                out.write_all(&0x0001u16.to_le_bytes())?; // ZIP64 extra tag
-                out.write_all(&16u16.to_le_bytes())?; // data size
-                out.write_all(&0u64.to_le_bytes())?; // placeholder uncompressed size
-                out.write_all(&0u64.to_le_bytes())?; // placeholder compressed size
+                out.write_all(&0x0001u16.to_le_bytes())?;
+                out.write_all(&16u16.to_le_bytes())?;
+                out.write_all(&0u64.to_le_bytes())?;
+                out.write_all(&0u64.to_le_bytes())?;
             }
 
-            // Stream file contents once while computing CRC-32 and exact byte count.
             let mut crc_acc = 0xFFFF_FFFFu32;
             let mut size = 0u64;
             loop {
@@ -103,7 +96,6 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             }
             let local_size_field: u32 = if need_z64_local { 0xFFFF_FFFF } else { size as u32 };
 
-            // Patch CRC-32 and sizes in the local header without re-reading the source file.
             out.flush()?;
             let file = out.get_mut();
             file.seek(SeekFrom::Start(offset + 14))?;
@@ -150,8 +142,8 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             out.write_all(&0x0201_4B50u32.to_le_bytes())?;
             out.write_all(&ver.to_le_bytes())?;
             out.write_all(&ver.to_le_bytes())?;
-            out.write_all(&0x0800u16.to_le_bytes())?; // UTF-8
-            out.write_all(&0u16.to_le_bytes())?; // STORED
+            out.write_all(&0x0800u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
             out.write_all(&0u16.to_le_bytes())?;
             out.write_all(&0u16.to_le_bytes())?;
             out.write_all(&crc.to_le_bytes())?;
@@ -159,10 +151,10 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             out.write_all(&sz32.to_le_bytes())?;
             out.write_all(&name_len.to_le_bytes())?;
             out.write_all(&(extra.len() as u16).to_le_bytes())?;
-            out.write_all(&0u16.to_le_bytes())?; // comment len
-            out.write_all(&0u16.to_le_bytes())?; // disk start
-            out.write_all(&0u16.to_le_bytes())?; // internal attr
-            out.write_all(&0u32.to_le_bytes())?; // external attr
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u16.to_le_bytes())?;
+            out.write_all(&0u32.to_le_bytes())?;
             out.write_all(&off32.to_le_bytes())?;
             out.write_all(name_bytes)?;
             out.write_all(&extra)?;
@@ -175,7 +167,6 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
         let count64 = central.len() as u64;
         if archive_needs_z64 {
             let z64_eocd_offset = cd_start + cd_size;
-            // ZIP64 End of Central Directory Record (56 bytes)
             out.write_all(&0x0606_4B50u32.to_le_bytes())?;
             out.write_all(&44u64.to_le_bytes())?;
             out.write_all(&45u16.to_le_bytes())?;
@@ -186,7 +177,6 @@ pub(super) fn write_zip_stored(dest: &Path, files: &[PathBuf]) -> Result<()> {
             out.write_all(&count64.to_le_bytes())?;
             out.write_all(&cd_size.to_le_bytes())?;
             out.write_all(&cd_start.to_le_bytes())?;
-            // ZIP64 End of Central Directory Locator (20 bytes)
             out.write_all(&0x0706_4B50u32.to_le_bytes())?;
             out.write_all(&0u32.to_le_bytes())?;
             out.write_all(&z64_eocd_offset.to_le_bytes())?;

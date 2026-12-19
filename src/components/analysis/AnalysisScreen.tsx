@@ -21,7 +21,6 @@ import { useReviewStore } from '@/store/review-store'
 const EASE = [0.22, 1, 0.36, 1] as const
 const DECISIONS: FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
-/** Glow of each pile, in the dark theme's verdict colours. */
 const GLOW: Record<FinalDecision, string> = {
   selected: 'rgba(52,199,89,0.55)',
   alternative: 'rgba(56,189,248,0.5)',
@@ -29,18 +28,14 @@ const GLOW: Record<FinalDecision, string> = {
   rejected: 'rgba(255,91,79,0.45)',
 }
 
-/** Size of a photo card in the piles (and of the photos flying to them). */
 const CARD_W = 124
 const CARD_H = 88
-/** Photos kept visible on each pile. */
 const PILE_DEPTH = 3
-/** At most one photo takes off every FLIGHT_EVERY_MS; the others land directly. */
 const FLIGHT_EVERY_MS = 170
 const FLIGHT_QUEUE = 3
 
 const PHOTO_FRAME = 'overflow-hidden shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9)] outline outline-1 -outline-offset-1 outline-white/10'
 
-/** Overall progress: reading 0–5 %, analysis 5–95 %, grouping 95–100 %. */
 function overall(p: Progress | null): number {
   if (!p) return 0
   const f = p.total ? p.done / p.total : 0
@@ -62,7 +57,6 @@ const RISE: Variants = {
 }
 const WORDS: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.05 } } }
 
-/** Headline revealed word by word. */
 function Headline({ children }: { children: string }) {
   const words = children.split(' ')
   return (
@@ -79,9 +73,6 @@ function Headline({ children }: { children: string }) {
   )
 }
 
-// ---- The orb -------------------------------------------------------------------------
-
-/** Sparks flying out of the ring when the analysis ends. */
 function Sparks({ radius }: { radius: number }) {
   const sparks = useMemo(() => Array.from({ length: 16 }, (_, i) => ({ angle: (i / 16) * Math.PI * 2 + (i % 2) * 0.18, distance: radius + 26 + (i % 3) * 18, size: 3 + (i % 3) * 2 })), [radius])
   return (
@@ -100,12 +91,6 @@ function Sparks({ radius }: { radius: number }) {
   )
 }
 
-/**
- * The liquid orb of the home screen, now at work: a fine ring around it
- * fills with the progress (a glowing head leads the way), the percentage
- * sits in the orb. When it's over, the orb swells, the ring closes and
- * the percentage turns into a check.
- */
 function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
   const progress = useAnalysisStore((s) => s.progress)
   const value = done ? 1 : overall(progress)
@@ -145,7 +130,6 @@ function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
           style={{ pathLength: spring, filter: 'drop-shadow(0 0 6px rgba(223,162,78,0.8))' }}
         />
       </svg>
-      {/* The head of the progress: a bright dot travelling around the ring. */}
       <motion.div aria-hidden className="pointer-events-none absolute inset-0" style={{ rotate }} animate={{ opacity: done ? 0 : 1 }} transition={{ duration: 0.3 }}>
         <span
           className="absolute left-1/2 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#fff5e4] shadow-[0_0_10px_3px_rgba(240,202,142,0.9),0_0_24px_6px_rgba(223,162,78,0.6)]"
@@ -181,8 +165,6 @@ function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
   )
 }
 
-// ---- The piles -----------------------------------------------------------------------
-
 interface Point {
   x: number
   y: number
@@ -202,11 +184,6 @@ const centre = (r: DOMRect, box: DOMRect): Point => ({ x: r.left + r.width / 2 -
 
 const MAX_ACTIVE_FLIGHTS = 5
 
-/**
- * Photos leaving the orb for their pile as the analysis hands its verdicts
- * out, plus representative cards gliding smoothly from one pile to another
- * whenever live reclassification promotes or shifts a photo.
- */
 function useFlights(done: boolean) {
   const recent = useAnalysisStore((s) => s.recent)
   const moves = useAnalysisStore((s) => s.moves)
@@ -295,7 +272,6 @@ function useFlights(done: boolean) {
     const timer = window.setInterval(() => {
       if (!rectsRef.current.box) measureRects()
       const { box, from, targets: tRects } = rectsRef.current
-      // Prioritize a pile-to-pile move when queued so reclassifications are immediately clear.
       const nextMove = moveQueue.current.shift()
       if (nextMove) {
         const photo: RecentPhoto = { id: nextMove.id, thumbUrl: nextMove.thumbUrl, decision: nextMove.to }
@@ -314,7 +290,7 @@ function useFlights(done: boolean) {
         return
       }
       const q = queue.current
-      while (q.length > FLIGHT_QUEUE) land(q.shift()!)
+      q.splice(0, Math.max(0, q.length - FLIGHT_QUEUE)).forEach(land)
       const next = q.shift()
       if (!next) return
       const to = tRects[next.decision]
@@ -331,7 +307,6 @@ function useFlights(done: boolean) {
   return { piles, flights, landed, stage, source, targets }
 }
 
-/** A photo flying either from the orb to its pile, or arcing cleanly from one pile to another on reclassification. */
 function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight) => void }) {
   const { from, to, photo, kind } = flight
   if (kind === 'move') {
@@ -374,7 +349,6 @@ function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight
   )
 }
 
-/** Depth placement of the cards in a pile: the latest on top, the others fanned behind. */
 const DEPTH = [
   { rotate: 0, x: 0, y: 0, scale: 1, opacity: 1 },
   { rotate: -6, x: -8, y: 3, scale: 0.95, opacity: 0.85 },
@@ -447,7 +421,6 @@ function Pile({
   )
 }
 
-/** Up to three photos of a decision, best first, for piles the flights didn't fill (fast runs). */
 function bestOf(decision: FinalDecision): RecentPhoto[] {
   return Object.values(useReviewStore.getState().photos)
     .filter((p): p is typeof p & { thumbUrl: string } => p.decision === decision && p.thumbUrl !== null)
@@ -456,14 +429,11 @@ function bestOf(decision: FinalDecision): RecentPhoto[] {
     .map((p) => ({ id: p.id, thumbUrl: p.thumbUrl, decision }))
 }
 
-// ---- The screen ----------------------------------------------------------------------
-
 const SHOWN_REASONS: Reason[] = ['blurry', 'motionBlur', 'eyesClosed', 'underexposed', 'overexposed', 'duplicate', 'subjectOutOfFocus']
 
 function RunningText() {
   const t = useT()
   const progress = useAnalysisStore((s) => s.progress)
-  // Says why this one takes longer: the Maximum models are at work.
   const maximum = useAppStore((s) => s.settings?.precision === 'maximum' && s.appInfo?.capabilities.maximum === true)
   const stage = progress?.stage ?? 'scanning'
   return (
@@ -522,12 +492,6 @@ function ResultText({ counts, total, durationMs }: { counts: DecisionCounts; tot
   )
 }
 
-/**
- * The analysis, then its result, on one stage: the orb works, each photo
- * it judges flies to its pile (selected, to review, rejected); at the end
- * the orb turns into a check, steps back, and the summary comes in around
- * the same piles.
- */
 function Session({ phase }: { phase: 'running' | 'result' }) {
   const t = useT()
   const done = phase === 'result'
@@ -548,7 +512,6 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
 
-  // Fast runs leave some piles empty: the result shows the best photos instead.
   const shown = useMemo<Piles>(() => {
     if (!done) return piles
     const filled = { ...piles }
@@ -729,7 +692,6 @@ function Cancelled() {
   )
 }
 
-/** Full-window analysis: the orb at work and the photos sorted into piles, then the result. */
 export function AnalysisScreen() {
   const project = useAnalysisStore((s) => s.project)
   const running = useAnalysisStore((s) => s.running)

@@ -9,7 +9,6 @@ import type { CullSettings } from '@/lib/contract'
 import { checksSharpness, CRITERIA_GROUPS, type CriteriaGroupId, type Criterion, type CriterionKey } from '@/lib/criteria'
 import { useT, type TKey } from '@/lib/i18n'
 
-/** Label and one-line hint of each criterion. */
 export const CRITERION_TEXT: Record<CriterionKey, { label: TKey; hint: TKey }> = {
   detectBlur: { label: 'preAnalysis.blurry', hint: 'preAnalysis.blurryHint' },
   detectMotionBlur: { label: 'preAnalysis.motionBlur', hint: 'preAnalysis.motionBlurHint' },
@@ -26,17 +25,12 @@ export function criterionIcon(c: Criterion): LucideIcon {
   return c.reason ? REASON_ICON[c.reason] : Aperture
 }
 
-/**
- * Artistic blur only shapes the blur detections (inactive with all of them
- * off), and the subject's focus is not judged while it is on.
- */
 export function criterionDisabled(key: CriterionKey, value: CullSettings): boolean {
   if (key === 'artisticBlur') return !checksSharpness(value)
   if (key === 'detectSubjectFocus') return value.artisticBlur
   return false
 }
 
-/** Hint of a criterion, saying why it is inactive when it is. */
 export function criterionHint(key: CriterionKey, value: CullSettings): TKey {
   return key === 'detectSubjectFocus' && value.artisticBlur ? 'preAnalysis.subjectOutOfFocusArtistic' : CRITERION_TEXT[key].hint
 }
@@ -46,18 +40,11 @@ type Density = 'comfortable' | 'compact'
 interface Props {
   value: CullSettings
   onChange: (patch: Partial<CullSettings>) => void
-  /** comfortable: the settings rows; compact: dense rows for a popover or a dialog */
   density?: Density
-  /** two columns (Sharpness and Eyes | Exposure and Similar photos) */
   columns?: boolean
   disabled?: boolean
 }
 
-/**
- * The culling criteria, grouped the way a photographer looks at a photo:
- * sharpness, eyes, exposure, similar photos. One switch per thing the AI
- * flags, with its one-line hint.
- */
 export function CriteriaList({ value, onChange, density = 'comfortable', columns = false, disabled = false }: Props) {
   const groups = (ids: CriteriaGroupId[]) => CRITERIA_GROUPS.filter((g) => ids.includes(g.id)).map((g) => <Group key={g.id} id={g.id} criteria={g.criteria} value={value} onChange={onChange} density={density} disabled={disabled} />)
   if (!columns) return <div className={density === 'compact' ? 'space-y-3' : 'space-y-6'}>{groups(['sharpness', 'eyes', 'exposure', 'similar'])}</div>
@@ -80,7 +67,6 @@ function Group({ id, criteria, value, onChange, density, disabled }: { id: Crite
       <div>
         {criteria.map((c) => (
           <CriterionLine key={c.key} criterion={c} value={value} onChange={onChange} density={density} disabled={disabled}>
-            {/* Kept count right under the grouping it belongs to. */}
             {c.key === 'groupSimilar' && <KeepPerGroup value={value} onChange={onChange} density={density} disabled={disabled} />}
           </CriterionLine>
         ))}
@@ -97,7 +83,6 @@ function CriterionLine({ criterion, value, onChange, density, disabled, children
   const off = disabled || criterionDisabled(key, value)
   const toggle = <Toggle isSelected={value[key]} isDisabled={off} onValueChange={(on) => onChange({ [key]: on })} aria-label={t(text.label)} />
   const hint = t(criterionHint(key, value))
-  // In the settings, artistic blur also says exactly what it changes.
   const fullHint =
     key === 'artisticBlur' ? (
       <>
@@ -134,14 +119,12 @@ function KeepPerGroup({ value, onChange, density, disabled }: Required<Omit<Prop
       {stepper}
     </SettingRow>
   ) : (
-    // A setting of the grouping above it: one line, no hint.
     <CompactLine label={t('preAnalysis.keepPerGroup')} disabled={off}>
       {stepper}
     </CompactLine>
   )
 }
 
-/** Dense line: icon, label over its hint, control. */
 function CompactLine({ icon: Icon, label, hint, disabled, accent = false, children }: { icon?: LucideIcon; label: string; hint?: string; disabled: boolean; accent?: boolean; children: ReactNode }) {
   return (
     <div className={cn('flex items-center gap-2.5 py-1.5 transition-opacity duration-200 short:py-[5px]', disabled && 'opacity-45')}>

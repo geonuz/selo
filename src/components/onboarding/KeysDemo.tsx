@@ -183,7 +183,6 @@ export function KeysDemo({ onTried }: { onTried: () => void }) {
         </AnimatePresence>
       </div>
 
-      {/* Unified Option A keyboard layout: Q/W/E/R for 4-tier curation, ←/→ for navigation */}
       <div className="flex flex-col items-center gap-5" role="group" aria-label={t('onboarding.keys.title')}>
         <div className="flex items-start gap-2.5">
           {(

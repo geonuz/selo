@@ -1,13 +1,9 @@
-//! Application settings (persisted in the library's key/value table).
-
 use crate::store::Store;
 use crate::{Engine, Result};
 use cull_types::{CullSettings, Precision};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Dark by default, like Lightroom and Capture One: colours and exposure
-/// are judged on a dark surround (product spec).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Theme {
@@ -25,31 +21,16 @@ pub enum AccelerationSetting {
     Cpu,
 }
 
-/// Every field has a default, so the settings of an older version (fewer
-/// fields) still load, and those it no longer knows are ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub theme: Theme,
-    /// One of [`LANGUAGES`]; empty until the app picks the computer's
-    /// language on first launch.
     pub language: String,
     pub acceleration: AccelerationSetting,
-    /// Analyse in the background: a few worker threads at a low priority
-    /// (macOS efficiency cores at background QoS, below-normal priority on
-    /// Windows) so the computer stays fluid for Lightroom or a browser. Off:
-    /// every core, at user-initiated priority (fastest).
     pub background: bool,
-    /// Models of the analyses: `Maximum` is kept while the Maximum pack is
-    /// missing or Plus is not active (analyses then run in Standard).
     pub precision: Precision,
-    /// What the culling looks for by default: every project opened for the
-    /// first time starts from these (the photographer can still change them
-    /// before its analysis, and later in the review).
     pub cull: CullSettings,
-    /// The welcome tour is done.
     pub onboarded: bool,
-    /// Filled when sent to the UI.
     pub cache_dir: String,
     pub cache_size_bytes: u64,
 }
@@ -70,7 +51,6 @@ impl Default for AppSettings {
     }
 }
 
-/// Patch sent by `setSettings` (every field optional).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
@@ -79,13 +59,11 @@ pub struct SettingsPatch {
     pub acceleration: Option<AccelerationSetting>,
     pub background: Option<bool>,
     pub precision: Option<Precision>,
-    /// Replaces the default culling criteria.
     pub cull: Option<CullSettings>,
     pub onboarded: Option<bool>,
 }
 
 const KEY: &str = "app_settings";
-/// Supported UI languages (Korean and English).
 pub const LANGUAGES: &[&str] = &["ko", "en"];
 
 impl AppSettings {
@@ -96,8 +74,6 @@ impl AppSettings {
         s
     }
 
-    /// Analysis worker threads: every core, or the background count
-    /// ([`crate::system::background_threads`]).
     pub fn worker_threads(&self) -> usize {
         if self.background {
             crate::system::background_threads()
@@ -108,8 +84,6 @@ impl AppSettings {
 }
 
 impl Engine {
-    /// The app language: the settings' one, English until the app picked
-    /// one on first launch.
     pub fn language(&self) -> String {
         let l = self.settings.read().language.clone();
         if LANGUAGES.contains(&l.as_str()) {
@@ -125,7 +99,6 @@ impl Engine {
         s
     }
 
-    /// Applies `patch` and persists the updated settings.
     pub fn set_settings(&self, patch: SettingsPatch) -> Result<AppSettings> {
         let reload_models;
         {
@@ -163,7 +136,6 @@ impl Engine {
         Ok(self.get_settings())
     }
 
-    /// Small persistent values for hosts (account token, window state…).
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
         self.store.lock().kv_get(key)
     }
@@ -198,8 +170,6 @@ mod tests {
         assert_eq!(p.onboarded, Some(true));
     }
 
-    /// Settings saved by older versions (including removed fields like `telemetry`)
-    /// still load cleanly with defaults.
     #[test]
     fn settings_of_0_1_still_load() {
         let mut old = serde_json::to_value(AppSettings {
@@ -222,7 +192,6 @@ mod tests {
         assert_eq!(s.precision, Precision::Maximum);
         assert!(!s.onboarded);
         assert_eq!(s.cache_dir, "/cache");
-        // Even a partial file keeps what it has.
         store.kv_set(KEY, r#"{"theme":"system"}"#).unwrap();
         let s = AppSettings::load(&store, Path::new("/cache"));
         assert_eq!((s.theme, s.precision), (Theme::System, Precision::Standard));

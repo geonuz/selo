@@ -36,10 +36,10 @@ function Bar({ label, value, help }: { label: string; value: number | null; help
     <div className="flex items-center gap-3">
       {help ? (
         <Tooltip content={<p className="max-w-[240px] py-0.5 text-xs leading-snug">{help}</p>} delay={300} closeDelay={0} placement="top">
-          <span tabIndex={0} className="focus-ring inline-flex w-[88px] shrink-0 cursor-help items-center gap-1 rounded text-[13px] text-default-600">
+          <button type="button" className="focus-ring inline-flex w-[88px] shrink-0 cursor-help items-center gap-1 rounded text-[13px] text-default-600">
             {label}
             <Info className="size-3 text-default-400" aria-hidden />
-          </span>
+          </button>
         </Tooltip>
       ) : (
         <span className="w-[88px] shrink-0 text-[13px] text-default-600">{label}</span>
@@ -68,14 +68,12 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 
 const BREAKDOWN: (keyof ScoreBreakdown)[] = ['focus', 'exposure', 'eyes', 'smile', 'aesthetic', 'uniqueness']
 
-/** Right panel of the loupe: decision and reasons, score, close-ups, EXIF, file. */
 export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void }) {
   const t = useT()
   const group = useReviewStore((s) => {
     const gid = photo.assessment?.groupId
     return gid === null || gid === undefined ? undefined : s.groups[gid]
   })
-  // The burst in the grid's order (capture order by date), as ⌥← ⌥→ walk it.
   const framesKey = useReviewStore((s) => (group ? groupOrder(group, effectiveSort(s.filters.sort, s.search.hits), s).join('\n') : ''))
   const frames = useMemo(() => (framesKey ? framesKey.split('\n') : []), [framesKey])
   const a = photo.assessment
@@ -188,7 +186,6 @@ export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFac
             {a && (
               <div className="mt-5 space-y-2.5">
                 {BREAKDOWN.filter((k) => k !== 'smile' || a.breakdown.smile != null).map((k) => (
-                  // The aesthetic only ranks: say so where it shows.
                   <Bar
                     key={k}
                     label={t(`inspector.breakdown.${k}`)}

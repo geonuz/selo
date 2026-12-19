@@ -10,15 +10,14 @@ import { notify } from '@/lib/notify'
 import { packFailureDetails } from '@/lib/pack-details'
 import { useAppStore } from '@/store/app-store'
 import { packSpaceNeeded, usePackStore } from '@/store/pack-store'
+import { notifyError } from '@/lib/notify-error'
 
-/** Share of the pack already on disk, null when nothing is downloading. */
 export function packProgress(state: ModelPackState): number | null {
   if (state.status === 'downloading' || state.status === 'failed') return state.totalBytes > 0 ? state.receivedBytes / state.totalBytes : 0
   if (state.status === 'preparing') return 1
   return null
 }
 
-/** Thin progress line of the download, drawn inside the Maximum card. */
 export function PackBar({ state, className }: { state: ModelPackState; className?: string }) {
   const progress = packProgress(state)
   if (progress === null) return null
@@ -39,11 +38,6 @@ export function PackBar({ state, className }: { state: ModelPackState; className
 
 const ICON = { initial: { opacity: 0, scale: 0.25, filter: 'blur(4px)' }, animate: { opacity: 1, scale: 1, filter: 'blur(0px)' }, exit: { opacity: 0, scale: 0.25, filter: 'blur(4px)' } }
 
-/**
- * One line under the precision choice: where the Maximum pack stands and the
- * one action that makes sense (pause, resume, retry, delete). Nothing while
- * the pack was never asked for.
- */
 export function PackStatus({ pack, wanted, removable = false, className }: { pack: ModelPack; wanted: boolean; removable?: boolean; className?: string }) {
   const t = useT()
   const download = usePackStore((s) => s.download)
@@ -53,20 +47,18 @@ export function PackStatus({ pack, wanted, removable = false, className }: { pac
   const [details, setDetails] = useState(false)
   const appInfo = useAppStore((s) => s.appInfo)
   const { state } = pack
-  // A pause or a pending update is not a failure: no details.
   const failure = state.status === 'failed' && state.code !== 'cancelled' && state.code !== 'updateRequired' ? packFailureDetails(state, appInfo) : null
   const copyDetails = async () => {
     if (!failure) return
     try {
       await navigator.clipboard.writeText(failure)
       notify({ title: t('settings.analysis.precision.detailsCopied'), tone: 'success', timeout: 2000 })
-    } catch {
-      /* no clipboard: the details stay on screen */
+    } catch (error) {
+      notifyError(error)
     }
   }
   const line = describe(t, pack)
   const show = state.status !== 'absent' && (state.status !== 'ready' || removable)
-  // Chosen but not usable yet: the next analyses run in Standard meanwhile.
   const waiting = wanted && state.status !== 'ready'
 
   const action = (() => {

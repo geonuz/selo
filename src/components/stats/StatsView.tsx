@@ -16,11 +16,6 @@ const FADE = {
   exit: { opacity: 0, transition: { duration: 0.12, ease: 'easeIn' } },
 } as const
 
-/**
- * Statistics across every shoot, from the home screen. Computed by the engine
- * on this computer and never sent; the details are part of Plus, the free
- * version sees its totals and what Plus adds. Escape or Back returns.
- */
 export function StatsView({ onBack }: { onBack: () => void }) {
   const t = useT()
   const [stats, setStats] = useState<StatsOverview | null>(null)

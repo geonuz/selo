@@ -1,6 +1,3 @@
-//! XMP sidecar round trips against Lightroom Classic, Capture One, Bridge
-//! (old `xap:` prefix, BOM, xpacket) and darktable samples.
-
 use cull_analysis::internals::{xmp_properties, xmp_sidecar_path};
 use cull_analysis::{write_xmp_sidecar, AnalysisError, XmpPayload, XmpSource};
 use cull_types::{Assessment, ColorLabel, Flag, LabelLanguage, Reason, ScoreBreakdown, Verdict};
@@ -26,7 +23,6 @@ fn assessment(score: f32, verdict: Verdict, reasons: &[Reason]) -> Assessment {
     }
 }
 
-/// Rating, label and flag chosen by the photographer (labels in English).
 fn payload(flag: Flag, rating: i8, label: ColorLabel, a: Option<Assessment>) -> XmpPayload {
     XmpPayload {
         rating,
@@ -40,7 +36,6 @@ fn payload(flag: Flag, rating: i8, label: ColorLabel, a: Option<Assessment>) -> 
     }
 }
 
-/// Rating and label mapped from Pelli's decision, no flag.
 fn decision(rating: i8, label: ColorLabel) -> XmpPayload {
     XmpPayload {
         rating_source: XmpSource::Decision,
@@ -49,7 +44,6 @@ fn decision(rating: i8, label: ColorLabel) -> XmpPayload {
     }
 }
 
-/// Lightroom's flag from Pelli's decision.
 fn flagged(flag: Flag) -> XmpPayload {
     XmpPayload { flag, flag_source: XmpSource::Decision, ..decision(0, ColorLabel::None) }
 }
@@ -68,7 +62,6 @@ fn one(props: &[(String, String, String)], ns: &str, local: &str) -> Option<Stri
     v.into_iter().next()
 }
 
-/// Lines of `before` that the update must not touch are all in `after`, in order.
 fn assert_lines_preserved(before: &str, after: &str, owned: &[&str]) {
     let mut rest = after.lines();
     for line in before.lines() {
@@ -122,17 +115,14 @@ fn updates_lightroom_classic_attribute_form_and_keeps_develop_settings() {
     assert_eq!(one(&p, PELLI, "Verdict").as_deref(), Some("reject"));
     assert_eq!(one(&p, PELLI, "Reasons").as_deref(), Some("blurry,eyesClosed"));
     assert_eq!(one(&p, PELLI, "Flag"), None);
-    // Develop settings and everything else untouched, in place.
     assert_eq!(one(&p, CRS, "Exposure2012").as_deref(), Some("+0.35"));
     assert_eq!(one(&p, CRS, "CropAngle").as_deref(), Some("-0.62"));
     let before = String::from_utf8(original).unwrap();
     assert_lines_preserved(&before, &after, &["xmp:Rating=", "xmp:Label=", "crs:AlreadyApplied"]);
     assert!(after.contains("   xmp:Rating=\"1\"\n   xmp:Label=\"Red\"\n"), "updated in place:\n{after}");
-    // New attributes follow the file's layout (one per line, same indent).
     assert!(after.contains(
         "crs:AlreadyApplied=\"False\"\n    xmlns:pelli=\"https://pelli.io/ns/cull/1.0/\"\n   pelli:Score=\"31.0\""
     ));
-    // The nested crs:Look rdf:Description is not mistaken for the main one.
     assert_eq!(after.matches("pelli:Score").count(), 1);
     assert!(after.contains("<rdf:li>Brest &amp; Finistère</rdf:li>"));
 }
@@ -199,20 +189,15 @@ fn updates_darktable_raw_dot_xmp_name() {
 fn reject_flag_and_stars() {
     let dir = tempfile::tempdir().unwrap();
     let photo = dir.path().join("a.NEF");
-    // Rejected: Bridge's -1 rating, Lightroom's reject flag.
     let path = write_xmp_sidecar(&photo, &payload(Flag::Reject, -1, ColorLabel::None, None)).unwrap();
     let p = props_of(&path);
     assert_eq!(one(&p, XMP, "Rating").as_deref(), Some("-1"));
     assert_eq!((one(&p, DM, "pick").as_deref(), one(&p, DM, "good").as_deref()), (Some("-1"), Some("false")));
-    // Stars and the flag are independent: rejected with 3 stars.
     write_xmp_sidecar(&photo, &payload(Flag::Reject, 3, ColorLabel::None, None)).unwrap();
     let p = props_of(&path);
     assert_eq!((one(&p, XMP, "Rating").as_deref(), one(&p, DM, "pick").as_deref()), (Some("3"), Some("-1")));
-    // A rating out of range is clamped.
     write_xmp_sidecar(&photo, &payload(Flag::Reject, -4, ColorLabel::None, None)).unwrap();
     assert_eq!(one(&props_of(&path), XMP, "Rating").as_deref(), Some("-1"));
-    // Unflagged, no stars: rating 0, and the flag Pelli wrote goes back to
-    // none, the way Lightroom writes it (pick 0, no good).
     write_xmp_sidecar(&photo, &payload(Flag::None, 0, ColorLabel::None, None)).unwrap();
     let p = props_of(&path);
     assert_eq!(one(&p, XMP, "Rating").as_deref(), Some("0"));
@@ -235,7 +220,6 @@ fn assessment_none_removes_pelli_values_and_label_is_kept() {
     for local in ["Score", "Verdict", "Reasons", "Flag"] {
         assert_eq!(one(&p, PELLI, local), None, "{local} removed:\n{after}");
     }
-    // No label in the payload: the one set in Capture One stays.
     assert_eq!(one(&p, XMP, "Label").as_deref(), Some("Red"));
 }
 
@@ -315,7 +299,6 @@ fn rdf_without_description_gets_one() {
 #[test]
 fn prefix_clash_gets_a_fresh_prefix() {
     let dir = tempfile::tempdir().unwrap();
-    // `pelli` already bound to someone else's namespace.
     let xml = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:pelli=\"urn:other\" pelli:Score=\"keep me\"/></rdf:RDF>";
     let photo = setup(dir.path(), "IMG_0001.xmp", xml.as_bytes());
     write_xmp_sidecar(&photo, &payload(Flag::None, 1, ColorLabel::None, Some(assessment(55.0, Verdict::Maybe, &[]))))
@@ -337,13 +320,11 @@ fn a_decision_never_replaces_lightroom_rating_and_label() {
     assert_eq!(one(&p, XMP, "Label").as_deref(), Some("Green"));
     assert_eq!((one(&p, PELLI, "Rating"), one(&p, PELLI, "Label")), (None, None), "nothing written by Pelli");
     assert_eq!(one(&p, PELLI, "Verdict").as_deref(), Some("keep"));
-    // Nor Capture One's, in element form.
     let photo = setup(dir.path(), "IMG_0001.xmp", &fixture("capture-one.xmp"));
     write_xmp_sidecar(&photo, &decision(1, ColorLabel::None)).unwrap();
     let p = xmp_properties(&std::fs::read(dir.path().join("IMG_0001.xmp")).unwrap()).unwrap();
     assert_eq!((one(&p, XMP, "Rating").as_deref(), one(&p, XMP, "Label").as_deref()), (Some("4"), Some("Red")));
 
-    // The photographer's own choice in Pelli wins.
     let photo = setup(dir.path(), "IMG_0001.xmp", &fixture("lightroom-classic.xmp"));
     let mut own = decision(5, ColorLabel::Green);
     own.rating_source = XmpSource::Photographer;
@@ -353,7 +334,6 @@ fn a_decision_never_replaces_lightroom_rating_and_label() {
     assert_eq!(one(&p, PELLI, "Rating").as_deref(), Some("5"));
     assert_eq!(one(&p, PELLI, "Label"), None, "label still Lightroom's");
 
-    // Unrated (0) counts as no rating.
     let xml = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"0\"/></rdf:RDF>";
     let photo = setup(dir.path(), "IMG_0001.xmp", xml.as_bytes());
     write_xmp_sidecar(&photo, &decision(2, ColorLabel::Yellow)).unwrap();
@@ -370,12 +350,10 @@ fn values_pelli_wrote_follow_the_decision() {
     let p = props();
     assert_eq!((one(&p, XMP, "Rating").as_deref(), one(&p, XMP, "Label").as_deref()), (Some("3"), Some("Green")));
     assert_eq!((one(&p, PELLI, "Rating").as_deref(), one(&p, PELLI, "Label").as_deref()), (Some("3"), Some("green")));
-    // Re-export after another decision: Pelli's values are updated.
     write_xmp_sidecar(&photo, &decision(2, ColorLabel::Yellow)).unwrap();
     let p = props();
     assert_eq!((one(&p, XMP, "Rating").as_deref(), one(&p, XMP, "Label").as_deref()), (Some("2"), Some("Yellow")));
     assert_eq!(one(&p, PELLI, "Rating").as_deref(), Some("2"));
-    // A decision without label removes the one Pelli wrote.
     write_xmp_sidecar(&photo, &decision(2, ColorLabel::None)).unwrap();
     let p = props();
     assert_eq!((one(&p, XMP, "Label"), one(&p, PELLI, "Label")), (None, None));
@@ -387,7 +365,6 @@ fn values_changed_in_lightroom_after_pelli_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     let photo = dir.path().join("IMG_0001.CR3");
     let path = write_xmp_sidecar(&photo, &decision(3, ColorLabel::Green)).unwrap();
-    // The photographer gives 5 stars and a blue label in Lightroom.
     let text = std::fs::read_to_string(&path).unwrap();
     let edited =
         text.replace("xmp:Rating=\"3\"", "xmp:Rating=\"5\"").replace("xmp:Label=\"Green\"", "xmp:Label=\"Blue\"");
@@ -396,7 +373,6 @@ fn values_changed_in_lightroom_after_pelli_are_kept() {
     write_xmp_sidecar(&photo, &decision(2, ColorLabel::Yellow)).unwrap();
     let p = xmp_properties(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!((one(&p, XMP, "Rating").as_deref(), one(&p, XMP, "Label").as_deref()), (Some("5"), Some("Blue")));
-    // Removing them in Lightroom is a choice too.
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, text.replace(" xmp:Label=\"Blue\"", "").replace("\n   xmp:Label=\"Blue\"", "")).unwrap();
     write_xmp_sidecar(&photo, &decision(2, ColorLabel::Yellow)).unwrap();
@@ -422,7 +398,7 @@ fn read_only_sidecar_is_left_untouched() {
     let names: Vec<String> =
         std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["IMG_0001.xmp"], "no temp file left");
-    #[allow(clippy::permissions_set_readonly_false)]
+    #[expect(clippy::permissions_set_readonly_false, reason = "a file of this test's own temporary folder")]
     {
         let mut perms = std::fs::metadata(&sidecar).unwrap().permissions();
         perms.set_readonly(false);
@@ -438,21 +414,17 @@ fn labels_are_written_in_lightrooms_language() {
     let path = write_xmp_sidecar(&photo, &in_language(LabelLanguage::Fr, 3, ColorLabel::Green)).unwrap();
     let p = props_of(&path);
     assert_eq!((one(&p, XMP, "Label").as_deref(), one(&p, PELLI, "Label").as_deref()), (Some("Vert"), Some("green")));
-    // Writing again changes nothing.
     let first = std::fs::read(&path).unwrap();
     write_xmp_sidecar(&photo, &in_language(LabelLanguage::Fr, 3, ColorLabel::Green)).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), first);
-    // Another language later: Pelli's label, in French, is Pelli's still.
     write_xmp_sidecar(&photo, &in_language(LabelLanguage::De, 3, ColorLabel::Green)).unwrap();
     assert_eq!(one(&props_of(&path), XMP, "Label").as_deref(), Some("Grün"));
     write_xmp_sidecar(&photo, &in_language(LabelLanguage::Pl, 3, ColorLabel::Yellow)).unwrap();
     assert_eq!(one(&props_of(&path), XMP, "Label").as_deref(), Some("Żółty"));
-    // A decision without label removes it, in whatever language it is.
     write_xmp_sidecar(&photo, &in_language(LabelLanguage::It, 3, ColorLabel::None)).unwrap();
     let p = props_of(&path);
     assert_eq!((one(&p, XMP, "Label"), one(&p, PELLI, "Label")), (None, None));
 
-    // The photographer's own label in Pelli is written in the language too.
     let own =
         XmpPayload { label_source: XmpSource::Photographer, ..in_language(LabelLanguage::Nl, 0, ColorLabel::Purple) };
     write_xmp_sidecar(&photo, &own).unwrap();
@@ -462,7 +434,6 @@ fn labels_are_written_in_lightrooms_language() {
 #[test]
 fn english_labels_of_earlier_versions_are_replaced() {
     let dir = tempfile::tempdir().unwrap();
-    // What the first versions wrote: English name, recorded as such.
     let xml = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"\n    xmlns:pelli=\"https://pelli.io/ns/cull/1.0/\"\n   xmp:Rating=\"3\"\n   xmp:Label=\"Green\"\n   pelli:Rating=\"3\"\n   pelli:Label=\"Green\"/>\n </rdf:RDF>\n</x:xmpmeta>\n";
     let photo = setup(dir.path(), "IMG_0001.xmp", xml.as_bytes());
     let fr = XmpPayload { label_language: LabelLanguage::Fr, ..decision(3, ColorLabel::Green) };
@@ -485,18 +456,13 @@ fn labels_that_are_not_pellis_are_kept() {
         write_xmp_sidecar(&photo, &payload).unwrap();
         one(&props_of(&dir.path().join("IMG_0001.xmp")), XMP, "Label")
     };
-    // Set in Lightroom before Pelli, whatever the text: a colour of a French
-    // Lightroom, a custom label set's name.
     assert_eq!(label_after(sidecar("Rouge", ""), fr(ColorLabel::Green)).as_deref(), Some("Rouge"));
     assert_eq!(label_after(sidecar("Client pick", ""), fr(ColorLabel::Green)).as_deref(), Some("Client pick"));
-    // Changed in Lightroom after Pelli: another colour, or other text.
     let pellis = " pelli:Label=\"green\"";
     assert_eq!(label_after(sidecar("Bleu", pellis), fr(ColorLabel::Yellow)).as_deref(), Some("Bleu"));
     assert_eq!(label_after(sidecar("Client pick", pellis), fr(ColorLabel::Yellow)).as_deref(), Some("Client pick"));
     assert_eq!(label_after(sidecar("Client pick", pellis), fr(ColorLabel::None)).as_deref(), Some("Client pick"));
-    // Still Pelli's green, in Italian: replaced.
     assert_eq!(label_after(sidecar("Verde", pellis), fr(ColorLabel::Yellow)).as_deref(), Some("Jaune"));
-    // The photographer's own label in Pelli wins over Lightroom's.
     let own = XmpPayload { label_source: XmpSource::Photographer, ..fr(ColorLabel::Blue) };
     assert_eq!(label_after(sidecar("Client pick", ""), own).as_deref(), Some("Bleu"));
 }
@@ -507,19 +473,15 @@ fn lightroom_flags_follow_the_ownership_rule() {
     let flag_of = |p: &[(String, String, String)]| (one(p, DM, "pick"), one(p, DM, "good"));
     let some = |pick: &str, good: Option<&str>| (Some(pick.to_string()), good.map(str::to_string));
 
-    // A new sidecar: the decision's flag, recorded.
     let photo = dir.path().join("IMG_0001.CR3");
     let path = write_xmp_sidecar(&photo, &flagged(Flag::Reject)).unwrap();
     let p = props_of(&path);
     assert_eq!(flag_of(&p), some("-1", Some("false")));
     assert_eq!((one(&p, PELLI, "Pick").as_deref(), one(&p, PELLI, "Flag")), (Some("-1"), None), "no own flag");
-    // Another decision: Pelli's flag follows it.
     write_xmp_sidecar(&photo, &flagged(Flag::Pick)).unwrap();
     assert_eq!(flag_of(&props_of(&path)), some("1", Some("true")));
-    // To review: back to none, the way Lightroom writes it.
     write_xmp_sidecar(&photo, &flagged(Flag::None)).unwrap();
     assert_eq!(flag_of(&props_of(&path)), some("0", None));
-    // The photographer rejects it in Lightroom: a decision no longer touches it.
     write_xmp_sidecar(&photo, &flagged(Flag::Pick)).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, text.replace("xmpDM:pick=\"1\"", "xmpDM:pick=\"-1\"").replace("\"true\"", "\"false\""))
@@ -527,14 +489,12 @@ fn lightroom_flags_follow_the_ownership_rule() {
     write_xmp_sidecar(&photo, &flagged(Flag::Pick)).unwrap();
     write_xmp_sidecar(&photo, &flagged(Flag::None)).unwrap();
     assert_eq!(flag_of(&props_of(&path)), some("-1", Some("false")));
-    // Unless they flag it in Pelli Instant: their own flag always wins.
     let own = XmpPayload { flag_source: XmpSource::Photographer, ..flagged(Flag::Pick) };
     write_xmp_sidecar(&photo, &own).unwrap();
     let p = props_of(&path);
     assert_eq!(flag_of(&p), some("1", Some("true")));
     assert_eq!(one(&p, PELLI, "Flag").as_deref(), Some("pick"));
 
-    // Sidecars Lightroom wrote before Pelli.
     let lightroom = |attrs: &str| {
         format!(
             "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"{attrs}/></rdf:RDF>"
@@ -545,20 +505,15 @@ fn lightroom_flags_follow_the_ownership_rule() {
         write_xmp_sidecar(&photo, &payload).unwrap();
         flag_of(&props_of(&dir.path().join("IMG_0001.xmp")))
     };
-    // Rejected in Lightroom: kept.
     assert_eq!(
         flag_after(lightroom(" xmpDM:pick=\"-1\" xmpDM:good=\"false\""), flagged(Flag::Pick)),
         some("-1", Some("false"))
     );
-    // Unflagged in Lightroom (pick 0): counts as none.
     assert_eq!(flag_after(lightroom(" xmpDM:pick=\"0\""), flagged(Flag::Pick)), some("1", Some("true")));
-    // Picked in Lightroom desktop (good only): kept, nothing added.
     assert_eq!(flag_after(lightroom(" xmpDM:good=\"True\""), flagged(Flag::Reject)), (None, Some("True".into())));
-    // To review, on a sidecar Pelli never flagged: nothing written.
     assert_eq!(flag_after(lightroom(""), flagged(Flag::None)), (None, None));
     let p = props_of(&dir.path().join("IMG_0001.xmp"));
     assert_eq!(one(&p, PELLI, "Pick"), None);
-    // The photographer's reject in Pelli replaces Lightroom's pick.
     let own = XmpPayload { flag_source: XmpSource::Photographer, ..flagged(Flag::Reject) };
     assert_eq!(flag_after(lightroom(" xmpDM:pick=\"1\" xmpDM:good=\"true\""), own), some("-1", Some("false")));
 }
@@ -566,7 +521,6 @@ fn lightroom_flags_follow_the_ownership_rule() {
 #[test]
 fn flags_declare_the_dynamic_media_namespace_once() {
     let dir = tempfile::tempdir().unwrap();
-    // A sidecar Lightroom Classic wrote without flags: xmpDM is not bound.
     let original = fixture("lightroom-classic.xmp");
     let photo = setup(dir.path(), "IMG_0001.xmp", &original);
     let own = XmpPayload { flag_source: XmpSource::Photographer, ..payload(Flag::Pick, 4, ColorLabel::None, None) };
@@ -583,7 +537,6 @@ fn flags_declare_the_dynamic_media_namespace_once() {
     assert_lines_preserved(&before, &after, &["xmp:Rating=", "crs:AlreadyApplied"]);
     let p = xmp_properties(after.as_bytes()).unwrap();
     assert_eq!((one(&p, DM, "pick").as_deref(), one(&p, XMP, "Label").as_deref()), (Some("1"), Some("Green")));
-    // Again, then rejected: updated in place, never declared twice.
     write_xmp_sidecar(&photo, &own).unwrap();
     let reject = XmpPayload { flag: Flag::Reject, ..own.clone() };
     write_xmp_sidecar(&photo, &reject).unwrap();
@@ -591,7 +544,6 @@ fn flags_declare_the_dynamic_media_namespace_once() {
     assert_eq!(again.matches("xmlns:xmpDM=").count(), 1, "{again}");
     assert!(again.contains("   xmpDM:pick=\"-1\"\n   xmpDM:good=\"false\"\n"), "{again}");
 
-    // Element form, under another prefix, as some tools write it.
     let xml = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n  <rdf:Description rdf:about=\"\" xmlns:dm=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\">\n   <dm:pick>0</dm:pick>\n   <dm:videoFrameRate>25</dm:videoFrameRate>\n  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n";
     let photo = setup(dir.path(), "IMG_0001.xmp", xml.as_bytes());
     write_xmp_sidecar(&photo, &flagged(Flag::Reject)).unwrap();

@@ -1,65 +1,7 @@
-//! XMP sidecars for Lightroom Classic, Capture One, Bridge and darktable.
-//!
-//! The existing sidecar is never re-serialised: it is tokenised with
-//! `quick-xml` (which also checks it is well-formed) and only the bytes of
-//! the properties we own are spliced, so develop settings, keywords, history,
-//! comments, the `<?xpacket?>` wrapper, padding, indentation and the BOM are
-//! kept byte for byte.
-//!
-//! Owned properties, matched by namespace URI (whatever prefix the file
-//! binds, e.g. the old `xap:` prefix) in both XMP serialisations — attribute
-//! form `<rdf:Description xmp:Rating="3">` and element form
-//! `<xmp:Rating>3</xmp:Rating>`:
-//!
-//! * `xmp:Rating` — the stars, or `-1`, the "Reject" of Bridge, which reads
-//!   no flag (Lightroom Classic takes its Rejected flag from `xmpDM:pick`,
-//!   not from this rating).
-//! * `xmp:Label` — the colour label, by name. Lightroom Classic shows a
-//!   colour only when the text is a name of its active Color Label Set,
-//!   whose default names follow Lightroom's language (`Rouge` in French,
-//!   `Rot` in German), and any other text as a white "custom label": the
-//!   name is written in the payload's
-//!   [`LabelLanguage`](cull_types::LabelLanguage). `pelli:Label`
-//!   records the colour's id (`green`), whatever the language.
-//! * `xmpDM:pick` — Lightroom Classic's flag, read and written in XMP since
-//!   13.2 (February 2024): `1` picked, `-1` rejected, `0` none. With it,
-//!   `xmpDM:good`: `true` for a pick, `false` for a reject, absent
-//!   otherwise. That pair is what Lightroom Classic writes itself (Adobe
-//!   documents the flags in XMP, not the fields; Lightroom desktop read
-//!   picks from `xmpDM:good` before), so Pelli writes both. Bridge reads
-//!   neither.
-//!
-//!   All three may have been set in Lightroom, Capture One… A value the
-//!   photographer chose in Pelli Instant ([`XmpSource::Photographer`]) is
-//!   always written. A value mapped from Pelli's decision
-//!   ([`XmpSource::Decision`]) only replaces Pelli's own: every value Pelli
-//!   writes is recorded in `pelli:Rating` / `pelli:Label` / `pelli:Pick`,
-//!   and a decision's value is written when the sidecar still holds the one
-//!   Pelli wrote last (for a label, a name of the recorded colour in any of
-//!   the languages, so choosing another language replaces Pelli's names),
-//!   or when Pelli never wrote one and the sidecar has none (rating `0` and
-//!   flag `0` count as none; a flag also needs no `xmpDM:good`). A value
-//!   set in another tool before Pelli, or changed there since, is kept, and
-//!   so is a label that is no colour name ("Client pick"). A decision
-//!   without label removes the label Pelli wrote, if it is still there; a
-//!   decision without flag (To review) sets the flag Pelli wrote back to
-//!   `0`, if it is still there; the photographer's choice without label
-//!   leaves the label alone.
-//! * `pelli:Flag` (`pick` / `reject`: the photographer's own flag in Pelli
-//!   Instant, removed otherwise), `pelli:Score` (0..100), `pelli:Verdict`
-//!   (`keep` / `maybe` / `reject`), `pelli:Reasons` (comma-separated, e.g.
-//!   `blurry,eyesClosed`) in `xmlns:pelli="https://pelli.io/ns/cull/1.0/"`;
-//!   the last three are removed when the payload has no assessment.
-//!
-//! Existing values are updated in place, in the form they already have;
-//! new properties are added as attributes of the first `rdf:Description`
-//! (declaring their namespace there when needed), separated by the same
-//! whitespace as the attributes before them. The result is parsed again
-//! before being written; the file is replaced atomically (temp file in the
-//! same folder, fsync, rename). An unreadable sidecar (not XML, no
-//! `rdf:RDF`, UTF-16) is left untouched and reported as `InvalidXmp`; a
-//! read-only one (locked on purpose, and Windows cannot replace it) is left
-//! untouched too, as a `PermissionDenied` I/O error.
+//! Only the bytes of the properties we own are spliced into an existing sidecar: develop settings,
+//! keywords and history stay byte for byte. A value set in another tool is never replaced by an AI
+//! decision, only by the photographer's own choice. The `pelli:` namespace is kept so that sidecars
+//! written by Pelli Instant are still recognised.
 
 use crate::{AnalysisError, Result, XmpPayload, XmpSource};
 use cull_types::{ColorLabel, Flag, Reason, Verdict};
@@ -73,11 +15,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) const XMP_NS: &str = "http://ns.adobe.com/xap/1.0/";
 pub(crate) const RDF_NS: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 pub(crate) const PELLI_NS: &str = "https://pelli.io/ns/cull/1.0/";
-/// Adobe's Dynamic Media namespace: Lightroom Classic's flag (`pick`, `good`).
+/// Lightroom Classic 13.2+ reads its flag from `xmpDM:pick` and `xmpDM:good`; Bridge reads neither.
 pub(crate) const XMPDM_NS: &str = "http://ns.adobe.com/xmp/1.0/DynamicMedia/";
 const X_NS: &str = "adobe:ns:meta/";
 
-/// One owned property: `None` removes it.
 #[derive(Debug, Clone)]
 pub(crate) struct Prop {
     pub ns: &'static str,
@@ -108,15 +49,10 @@ fn reason_name(r: Reason) -> &'static str {
     }
 }
 
-/// Value of a property of the sidecar (from [`read_props`]; empty = none).
 fn value<'a>(existing: &'a [(String, String, String)], ns: &str, local: &str) -> Option<&'a str> {
     existing.iter().find(|p| p.0 == ns && p.1 == local).map(|p| p.2.trim()).filter(|v| !v.is_empty())
 }
 
-/// Whether a value mapped from the decision may replace `<ns>:<local>`:
-/// the sidecar still holds the one Pelli wrote last (`pelli:<record>`), or
-/// Pelli never wrote one and the sidecar has none (`unset`: values meaning
-/// none).
 fn decision_may_write(
     existing: &[(String, String, String)],
     ns: &str,
@@ -131,9 +67,6 @@ fn decision_may_write(
     }
 }
 
-/// The same for `xmp:Label`: the colour Pelli recorded (its id, or the
-/// English name earlier versions recorded) still names the sidecar's label,
-/// in any of the languages.
 fn label_is_pellis(existing: &[(String, String, String)]) -> bool {
     let current = value(existing, XMP_NS, "Label");
     match value(existing, PELLI_NS, "Label") {
@@ -145,18 +78,13 @@ fn label_is_pellis(existing: &[(String, String, String)]) -> bool {
     }
 }
 
-/// The same for Lightroom's flag: an unflagged sidecar has `xmpDM:pick` `0`
-/// or none, and no `xmpDM:good` (Lightroom desktop's pick).
 fn flag_is_pellis(existing: &[(String, String, String)]) -> bool {
     decision_may_write(existing, XMPDM_NS, "pick", "Pick", &["0"])
         && (value(existing, PELLI_NS, "Pick").is_some() || value(existing, XMPDM_NS, "good").is_none())
 }
 
-/// The properties to write over `existing` (the sidecar's current ones).
 pub(crate) fn props_for(payload: &XmpPayload, existing: &[(String, String, String)]) -> Vec<Prop> {
     let mut props = Vec::new();
-    // Values written, recorded in `pelli:` (after the others, so new
-    // attributes keep the order score, verdict, reasons).
     let mut written = Vec::new();
     let mut record = |local: &'static str, value: Option<&str>| {
         written.push(Prop { ns: PELLI_NS, local, value: value.map(str::to_string) })
@@ -174,7 +102,6 @@ pub(crate) fn props_for(payload: &XmpPayload, existing: &[(String, String, Strin
     let write_label = match (name, payload.label_source) {
         (Some(_), XmpSource::Photographer) => true,
         (Some(_), XmpSource::Decision) => label_is_pellis(existing),
-        // No label for this decision: the one Pelli wrote goes.
         (None, XmpSource::Decision) => value(existing, PELLI_NS, "Label").is_some() && label_is_pellis(existing),
         (None, XmpSource::Photographer) => false,
     };
@@ -184,7 +111,6 @@ pub(crate) fn props_for(payload: &XmpPayload, existing: &[(String, String, Strin
     }
 
     let write_flag = match (payload.flag, payload.flag_source) {
-        // Unflagged (To review / Alternative): the flag Pelli wrote goes back to none.
         (Flag::None | Flag::Alternative | Flag::Review, _) => {
             value(existing, PELLI_NS, "Pick").is_some() && flag_is_pellis(existing)
         }
@@ -234,12 +160,6 @@ fn preferred_prefix(ns: &str) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Paths and atomic write
-// ---------------------------------------------------------------------------
-
-/// Sidecar of `photo`: an existing `IMG_1.CR3.xmp`, else an existing
-/// `IMG_1.xmp`, else `IMG_1.xmp` (upper-case `.XMP` variants are found too).
 pub(crate) fn sidecar_path(photo: &Path) -> Option<PathBuf> {
     photo.file_name()?;
     let full = |ext: &str| {
@@ -313,10 +233,6 @@ pub(crate) fn write_sidecar(photo_path: &Path, payload: &XmpPayload) -> Result<P
     Ok(path)
 }
 
-// ---------------------------------------------------------------------------
-// Serialisation helpers
-// ---------------------------------------------------------------------------
-
 fn escape(v: &str, attr: bool) -> String {
     let mut out = String::with_capacity(v.len());
     for c in v.chars() {
@@ -325,7 +241,6 @@ fn escape(v: &str, attr: bool) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' if attr => out.push_str("&quot;"),
-            // An existing attribute may be quoted with apostrophes.
             '\'' if attr => out.push_str("&apos;"),
             c => out.push(c),
         }
@@ -352,18 +267,11 @@ pub(crate) fn new_xmp(props: &[Prop]) -> Vec<u8> {
     s.into_bytes()
 }
 
-// ---------------------------------------------------------------------------
-// Start-tag scanner
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone)]
 struct TagAttr {
-    /// Start of the whitespace before the attribute.
     ws_start: usize,
     name: (usize, usize),
-    /// Inside the quotes.
     value: (usize, usize),
-    /// Just after the closing quote.
     end: usize,
 }
 
@@ -374,7 +282,6 @@ struct Tag {
 }
 
 impl Tag {
-    /// Where new attributes go: after the last attribute (or the name).
     fn insert_at(&self) -> usize {
         self.attrs.last().map(|a| a.end).unwrap_or(self.name.1)
     }
@@ -384,7 +291,6 @@ fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
 }
 
-/// Scans `<name attr="v" ...>` / `<name .../>` (offsets relative to `t`).
 fn scan_tag(t: &[u8]) -> Option<Tag> {
     if t.first() != Some(&b'<') {
         return None;
@@ -447,10 +353,6 @@ fn split_qname(q: &str) -> (Option<&str>, &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Update of an existing sidecar
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Other,
@@ -461,15 +363,11 @@ enum Role {
 
 struct Frame {
     role: Role,
-    /// Namespace declarations of this element: (prefix, uri), "" = default.
     bindings: Vec<(String, String)>,
     start: usize,
     open_end: usize,
 }
 
-/// The `rdf:RDF` element: start of its start tag, end of its start tag,
-/// start of its end tag (`None` while open or when self-closing), the
-/// namespace bindings in scope inside it, its qualified name.
 struct RdfInfo {
     start: usize,
     open_end: usize,
@@ -481,7 +379,6 @@ struct RdfInfo {
 struct DescInfo {
     start: usize,
     tag: Tag,
-    /// Bindings in scope inside this element (innermost last).
     scope: Vec<(String, String)>,
 }
 
@@ -489,7 +386,6 @@ struct ElemInfo {
     prop: usize,
     qname: String,
     start: usize,
-    /// Content span; `None` for an empty element.
     content: Option<(usize, usize)>,
     end: usize,
 }
@@ -502,10 +398,8 @@ fn scope_of(stack: &[Frame]) -> Vec<(String, String)> {
     stack.iter().flat_map(|f| f.bindings.iter().cloned()).collect()
 }
 
-/// Prefix bound to `ns` in `scope`, or a new free one to declare.
 fn prefix_for(scope: &[(String, String)], ns: &str, declared: &mut Vec<(String, String)>) -> String {
     let all: Vec<(String, String)> = scope.iter().chain(declared.iter()).cloned().collect();
-    // Innermost binding of a prefix wins: check the prefix still maps to ns.
     for (p, u) in all.iter().rev() {
         if u == ns && !p.is_empty() && lookup(&all, p) == Some(ns) {
             return p.clone();
@@ -543,7 +437,7 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
     let mut rdf: Option<RdfInfo> = None;
     let mut rdf_empty = false;
     let mut descs: Vec<DescInfo> = Vec::new();
-    let mut attr_hits: Vec<(usize, usize, usize)> = Vec::new(); // desc, attr, prop
+    let mut attr_hits: Vec<(usize, usize, usize)> = Vec::new();
     let mut elems: Vec<ElemInfo> = Vec::new();
 
     loop {
@@ -668,7 +562,6 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
         return Err("no rdf:RDF element".into());
     };
 
-    // Build the edits.
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut to_add: Vec<(usize, String)> = Vec::new();
     for (pi, prop) in props.iter().enumerate() {
@@ -698,7 +591,6 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
                     edits.push((base + a.ws_start, base + a.end, String::new()));
                 }
                 for e in &ehits {
-                    // Also drop the indentation (and newline) before the element.
                     let mut s = e.start;
                     while s > 0 && matches!(src[s - 1], b' ' | b'\t') {
                         s -= 1;
@@ -744,7 +636,6 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
             let at = d.start + d.tag.insert_at();
             edits.push((at, at, ins));
         } else {
-            // No rdf:Description: add one inside rdf:RDF.
             let (rdf_prefix, _) = split_qname(&rdf_qname);
             let rp = match rdf_prefix {
                 Some(p) => format!("{p}:"),
@@ -767,7 +658,6 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
             match rdf_close {
                 Some(close) if !rdf_empty => edits.push((close, close, format!("  {desc}\n "))),
                 _ => {
-                    // `<rdf:RDF .../>`: reopen it.
                     let raw = &src[rdf_start..rdf_open_end];
                     let t = scan_tag(raw).ok_or("unreadable rdf:RDF tag")?;
                     let head = text(rdf_start, rdf_start + t.insert_at());
@@ -791,7 +681,6 @@ pub(crate) fn update_xmp(input: &[u8], props: &[Prop]) -> std::result::Result<Ve
     }
     out.extend_from_slice(&src[pos..]);
 
-    // Safety net: never write a sidecar we cannot read back.
     check_well_formed(&out[bom.len()..])?;
     Ok(out)
 }
@@ -814,10 +703,6 @@ fn check_well_formed(src: &[u8]) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Reads back the direct properties (attribute or element form) of every
-/// top-level `rdf:Description`: `(namespace, local name, value)`, values
-/// unescaped; structured values (`rdf:Bag`…) come back as their trimmed raw
-/// content.
 pub(crate) fn read_props(input: &[u8]) -> std::result::Result<Vec<(String, String, String)>, String> {
     let src = input.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(input);
     let text = |a: usize, b: usize| String::from_utf8_lossy(&src[a..b]).into_owned();

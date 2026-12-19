@@ -1,29 +1,9 @@
-//! The Maximum pack's sanity check (`MaximumModels::check`), by hand, and
-//! the tool that computes its reference outputs (`assets/maximum-check.json`).
-//!
-//! ```text
-//! cargo run --release -p cull-ml --example maximum_check -- DIR
-//! cargo run --release -p cull-ml --example maximum_check -- --file MODEL FILE.onnx
-//! cargo run --release -p cull-ml --example maximum_check -- --references DIR
-//! ```
-//!
-//! * `DIR`: loads the pack from `DIR` (checksums verified), prints each
-//!   model's correlation with its reference and tolerance, and runs
-//!   `MaximumModels::check`. Exits 1 when it fails.
-//! * `--file MODEL FILE`: runs one ONNX file, not verified, in the place of
-//!   a model of the pack (`dinov2`, `clip-l14-vision`, `clip-l14-text`,
-//!   `rfdetr`, `retinaface`, or a manifest id): would this variant pass on
-//!   this processor? Exits 1 when it would not (the int8 DINOv2 on x64).
-//! * `--references DIR`: computes the references from the full-precision
-//!   exports in `DIR` and writes them into `assets/maximum-check.json`.
-//!   fp32 numerics barely depend on the processor: any machine will do,
-//!   CPU only. The files, by their names in `DIR`:
-//!   - `dinov2-base-fp32.onnx`: <https://huggingface.co/onnx-community/dinov2-base-ONNX/resolve/9a1732c724ef0847dcedf00d3d5a93f61dea0370/onnx/model.onnx>
-//!   - `clip-vit-l14-vision-fp32.onnx`: <https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/c307790166907339eed5a9a53a249af534102536/onnx/vision_model.onnx>
-//!   - `clip-vit-l14-text-fp32.onnx`: the same folder's `text_model.onnx`
-//!   - `rfdetr-seg-small-384-w16.onnx`, `retinaface-r50-w16.onnx`: the pack's
-//!     own files (fp32 computation of fp16-stored weights; Pelli's
-//!     conversions, no other export).
+//! maximum_check -- DIR                  check the pack in DIR
+//! maximum_check -- --file MODEL FILE    would this ONNX file pass here?
+//! maximum_check -- --references DIR     rebuild assets/maximum-check.json from the fp32 exports in DIR:
+//!   dinov2-base-fp32.onnx: onnx-community/dinov2-base-ONNX @ 9a1732c7, onnx/model.onnx
+//!   clip-vit-l14-{vision,text}-fp32.onnx: Xenova/clip-vit-large-patch14 @ c3077901, onnx/*_model.onnx
+//!   rfdetr-seg-small-384-w16.onnx, retinaface-r50-w16.onnx: the pack's own files
 
 use cull_ml::{Acceleration, MaximumModels, RuntimeOptions};
 use std::path::{Path, PathBuf};
@@ -31,7 +11,6 @@ use std::process::ExitCode;
 
 const JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/maximum-check.json");
 
-/// Family → full-precision file the references come from.
 const FULL_PRECISION: [(&str, &str); 5] = [
     ("dinov2", "dinov2-base-fp32.onnx"),
     ("clip-l14-vision", "clip-vit-l14-vision-fp32.onnx"),
@@ -153,7 +132,6 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Pearson correlation, as the check computes it.
 fn correlation(a: &[f32], b: &[f32]) -> f64 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;

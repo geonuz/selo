@@ -13,7 +13,6 @@ export const PRECISIONS: { value: Precision; icon: LucideIcon }[] = [
   { value: 'maximum', icon: Microscope },
 ]
 
-/** The precision chosen, the pack and the action of choosing. Null before boot. */
 export function usePrecision() {
   const settings = useAppStore((s) => s.settings)
   const pack = usePackStore((s) => s.pack)
@@ -22,12 +21,6 @@ export function usePrecision() {
   return { current: settings.precision, pack, choose }
 }
 
-/**
- * Settings version of the precision: Standard (shipped with the app) or
- * Maximum (optional high-precision open-source pack). All tiers are unlocked;
- * selo inspects local hardware and recommends the best fit while always
- * allowing the user to pick Maximum.
- */
 export function PrecisionChoice() {
   const t = useT()
   const precision = usePrecision()

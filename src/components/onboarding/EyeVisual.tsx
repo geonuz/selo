@@ -6,7 +6,6 @@ import { useT, type TKey } from '@/lib/i18n'
 import { EASE, PHOTO_FRAME, Photo } from './Scene'
 import { PHOTOS } from './photos'
 
-/** Area the analysis looks at, in % of the frame. */
 interface Focus {
   x: number
   y: number
@@ -14,14 +13,12 @@ interface Focus {
   h: number
 }
 
-/** When each card is scanned (s after the step appears) and how long a scan lasts. */
 const SCAN_AT = 0.7
 const SCAN_STEP = 0.45
 const SCAN_FOR = 1
 
 const scanEnd = (i: number) => SCAN_AT + i * SCAN_STEP + SCAN_FOR
 
-/** A light sweeping the photo from top to bottom, once. */
 function ScanBeam({ index }: { index: number }) {
   return (
     <motion.div
@@ -37,7 +34,6 @@ function ScanBeam({ index }: { index: number }) {
   )
 }
 
-/** Corner marks framing what the analysis found (a face, the eyes). */
 function FocusMarks({ focus, index, tone }: { focus: Focus; index: number; tone: 'reject' | 'keep' }) {
   const corner = cn('absolute size-3.5 border-[2px]', tone === 'reject' ? 'border-[#ff8a80]' : 'border-[#7ee2a0]')
   return (
@@ -57,7 +53,6 @@ function FocusMarks({ focus, index, tone }: { focus: Focus; index: number; tone:
   )
 }
 
-/** Verdict under a card, popping in once its scan is over. */
 function Verdict({ index, keep, label }: { index: number; keep: boolean; label: string }) {
   return (
     <motion.figcaption
@@ -79,7 +74,6 @@ function Verdict({ index, keep, label }: { index: number; keep: boolean; label: 
   )
 }
 
-/** One photo card: enters, gets scanned, then dims if it's set aside. */
 function Card({ index, keep, label, children }: { index: number; keep: boolean; label: string; children: ReactNode }) {
   return (
     <motion.figure
@@ -100,7 +94,6 @@ function Card({ index, keep, label, children }: { index: number; keep: boolean; 
   )
 }
 
-/** A single photo in a card, with its scan and, optionally, what was found. */
 function Shot({ src, index, focus, keep }: { src: string; index: number; focus?: Focus; keep: boolean }) {
   return (
     <div className={cn('relative size-full rounded-[22px]', PHOTO_FRAME)}>
@@ -113,7 +106,6 @@ function Shot({ src, index, focus, keep }: { src: string; index: number; focus?:
   )
 }
 
-/** Three frames of a burst: stacked, then fanned out with the sharpest one in front. */
 function Burst({ index }: { index: number }) {
   const at = scanEnd(index) - 0.2
   const frames = [
@@ -159,12 +151,6 @@ const LABELS: Record<'blurry' | 'eyes' | 'best' | 'dark', TKey> = {
   dark: 'onboarding.eye.dark',
 }
 
-/**
- * "A photographer's eye": four real photos, each scanned in turn, with
- * what the analysis sees: blurry faces, closed eyes, the best frame of a
- * burst (a real near-duplicate pair and a shaken frame), a photo too dark to
- * keep.
- */
 export function EyeVisual() {
   const t = useT()
   return (

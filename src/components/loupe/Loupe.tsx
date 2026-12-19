@@ -19,13 +19,10 @@ import { Inspector } from './Inspector'
 import { MarkControls } from './MarkControls'
 import { ZoomableImage } from './ZoomableImage'
 
-/** The floating bar: 12 px from the bottom, 48 px high (36 px buttons, 40 px to the pointer). The photo stays above it. */
 const BAR_BAND = 60
 const PHOTO_PADDING = 20
-/** Full screen: the bar comes back on a mouse move and goes after this idle time. */
 const CHROME_IDLE_MS = 1500
 
-/** In full screen, whether the bar and the overlays show: after a mouse move, until the mouse rests. */
 function useIdleChrome(fullscreen: boolean) {
   const [awake, setAwake] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -41,7 +38,7 @@ function useIdleChrome(fullscreen: boolean) {
     setAwake(true)
     sleepLater()
   }, [fullscreen, sleepLater])
-  // Entering full screen shows the photo alone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the bar hides again at every switch
   useEffect(() => {
     setAwake(false)
     overBar.current = false
@@ -59,7 +56,6 @@ function useIdleChrome(fullscreen: boolean) {
   return { shown: !fullscreen || awake, wake, barHover }
 }
 
-/** Large preview of the focused photo with filmstrip and inspector; F shows the photo alone. */
 export function Loupe() {
   const t = useT()
   const projectId = useReviewStore((s) => s.projectId)
@@ -74,7 +70,6 @@ export function Loupe() {
     const gid = s.focusId ? s.photos[s.focusId]?.assessment?.groupId : null
     return gid === null || gid === undefined ? undefined : s.groups[gid]
   })
-  // Place in its burst, in the grid's order, and the frame after it (preloaded while walking).
   const groupIndex = useReviewStore((s) => (s.focusId ? framePosition(group, s.focusId, s.filters.sort, s.search.hits, s) : -1))
   const nextFrame = useReviewStore((s) =>
     group && s.walkGroupId === group.id && groupIndex >= 0 ? groupOrder(group, effectiveSort(s.filters.sort, s.search.hits), s)[groupIndex + 1] : undefined,
@@ -121,6 +116,7 @@ export function Loupe() {
   return (
     <div className="flex min-h-0 flex-1 animate-fade-in">
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: moving the pointer only reveals the bar */}
         <div onMouseMove={chrome.wake} className={cn('group/loupe relative min-h-0 flex-1 bg-[var(--loupe-bg)]', !chrome.shown && '[&_*]:!cursor-none')}>
           <ZoomableImage
             src={url}
@@ -131,7 +127,6 @@ export function Loupe() {
             onZoom={setZoom}
             faces={photo.faces}
             highlight={hoverFace}
-            // Full screen: the photo alone, the bar only passes over it.
             padding={fullscreen ? 0 : PHOTO_PADDING}
             band={fullscreen ? 0 : BAR_BAND}
             label={photo.fileName}
@@ -164,7 +159,6 @@ export function Loupe() {
           {chrome.shown && (
             <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2">
               {zoom.active && <span className="tabular rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white/90">{zoomLabel}</span>}
-              {/* Place in its burst: ⌥← ⌥→ go through every frame, the stack staying closed. */}
               {groupSize > 1 && groupIndex >= 0 && (
                 <span
                   title={`${t('loupe.groupPosition', { index: formatNumber(groupIndex + 1), total: formatNumber(groupSize), keys: `${altLabel()}← ${altLabel()}→` })}${best ? ` · ${t('compare.best')}` : ''}`}
@@ -181,8 +175,6 @@ export function Loupe() {
           )}
           <MarkFlash />
 
-          {/* One floating bar: back, photo, keep / reject, zoom, full screen, details.
-              The wrapper fades it in full screen (the bar's entrance animation holds its own opacity). */}
           <div
             {...chrome.barHover}
             data-loupe-bar

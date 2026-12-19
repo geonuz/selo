@@ -6,7 +6,6 @@ import { useT } from '@/lib/i18n'
 import { EASE, PHOTO_FRAME, Photo } from './Scene'
 import { PHOTOS } from './photos'
 
-/** Stars and colour written for each decision by default (see the export settings). */
 const MARKS: Record<FinalDecision, { stars: number; dot: string }> = {
   selected: { stars: 3, dot: 'bg-success' },
   alternative: { stars: 2, dot: 'bg-sky-400' },
@@ -29,7 +28,6 @@ const MARK_AT = 1
 const MARK_STEP = 0.14
 const DONE_AT = MARK_AT + LIBRARY.length * MARK_STEP + 0.3
 
-/** The marks under one photo: stars filling one by one, or the reject flag, then the colour. */
 function Marks({ decision, at }: { decision: FinalDecision; at: number }) {
   const { stars, dot } = MARKS[decision]
   return (
@@ -72,11 +70,6 @@ function Marks({ decision, at }: { decision: FinalDecision; at: number }) {
   )
 }
 
-/**
- * Export step: a photo library window where, photo after photo, the stars,
- * reject flags and colour labels written by Pelli Instant appear, as
- * Lightroom, Capture One or Bridge show them.
- */
 export function ExportVisual() {
   const t = useT()
   return (

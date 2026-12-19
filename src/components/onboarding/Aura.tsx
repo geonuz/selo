@@ -1,6 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion'
 
-/** One soft light: where it sits (viewport units), how big and how bright. */
 interface Light {
   x: number
   y: number
@@ -8,43 +7,32 @@ interface Light {
   opacity: number
 }
 
-/**
- * Three lights per step, selo golden-hour tones only: burnished champagne gold,
- * soft warm sand, and deep bronze. Each step moves them where its visual is,
- * so the light travels with the story.
- */
 const MOODS: Light[][] = [
-  // welcome: a halo around the orb, a faint lilac rising from below
   [
     { x: 50, y: 34, size: 70, opacity: 0.55 },
     { x: 80, y: 90, size: 50, opacity: 0.22 },
     { x: 12, y: 75, size: 55, opacity: 0.35 },
   ],
-  // eye: the light sweeps across the row of photos
   [
     { x: 28, y: 38, size: 60, opacity: 0.42 },
     { x: 78, y: 32, size: 52, opacity: 0.3 },
     { x: 50, y: 95, size: 70, opacity: 0.3 },
   ],
-  // keys: under the photo being sorted
   [
     { x: 50, y: 52, size: 58, opacity: 0.5 },
     { x: 18, y: 18, size: 46, opacity: 0.2 },
     { x: 86, y: 70, size: 60, opacity: 0.32 },
   ],
-  // export: towards the Lightroom window
   [
     { x: 62, y: 40, size: 66, opacity: 0.46 },
     { x: 20, y: 88, size: 50, opacity: 0.24 },
     { x: 92, y: 10, size: 50, opacity: 0.3 },
   ],
-  // precision: one light behind each card
   [
     { x: 36, y: 40, size: 50, opacity: 0.44 },
     { x: 66, y: 42, size: 50, opacity: 0.3 },
     { x: 50, y: 100, size: 80, opacity: 0.3 },
   ],
-  // ready: gathered and brighter, behind the orb
   [
     { x: 50, y: 28, size: 62, opacity: 0.6 },
     { x: 30, y: 80, size: 46, opacity: 0.22 },
@@ -54,11 +42,6 @@ const MOODS: Light[][] = [
 
 const COLOURS = ['rgba(223, 162, 78, 0.82)', 'rgba(245, 215, 163, 0.45)', 'rgba(130, 78, 24, 0.85)']
 
-/**
- * Background light of the welcome tour: three blurred glows that glide to
- * new places at every step, slowly enough to feel like light, not motion.
- * Rendered inside <Backdrop>, so they also lean towards the pointer.
- */
 export function Aura({ step }: { step: number }) {
   const reduce = useReducedMotion()
   const mood = MOODS[Math.min(step, MOODS.length - 1)]

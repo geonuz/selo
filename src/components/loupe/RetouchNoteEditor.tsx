@@ -5,10 +5,6 @@ import { useT } from '@/lib/i18n'
 import { appendRetouchPreset, RETOUCH_NOTE_PRESET_KEYS } from '@/lib/retouch'
 import { useReviewStore } from '@/store/review-store'
 
-/**
- * Per-photo retouching note with quick preset chips.
- * Saves on blur, preset click, or ⌘/Ctrl+Enter.
- */
 export function RetouchNoteEditor({ photo }: { photo: PhotoView }) {
   const t = useT()
   const mark = useReviewStore((s) => s.mark)

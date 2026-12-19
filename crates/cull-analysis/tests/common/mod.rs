@@ -1,15 +1,7 @@
-//! Test helpers: synthetic scenes and photographic degradations (blur, motion
-//! blur, noise, exposure shifts, resize, JPEG recompression, crops).
-//!
-//! Shared by the integration tests and `examples/calibrate.rs` (included with
-//! `#[path]`), so the calibration table and the tests degrade photos the same
-//! way.
-
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses its own part of these helpers")]
 
 use image::{Rgb, RgbImage};
 
-/// xorshift64* — deterministic, dependency-free.
 pub struct Rng(u64);
 
 impl Rng {
@@ -26,7 +18,6 @@ impl Rng {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    /// Uniform in [0, 1).
     pub fn f32(&mut self) -> f32 {
         (self.next_u64() >> 40) as f32 / (1u64 << 24) as f32
     }
@@ -35,7 +26,6 @@ impl Rng {
         lo + (hi - lo) * self.f32()
     }
 
-    /// Standard normal (Box-Muller).
     pub fn normal(&mut self) -> f32 {
         let u1 = self.f32().max(1e-7);
         let u2 = self.f32();
@@ -43,9 +33,6 @@ impl Rng {
     }
 }
 
-/// A synthetic "natural" scene: overlapping anti-aliased discs, rotated
-/// rectangles and thin lines of random tones (kept in 30..225 so nothing
-/// clips) over a soft gradient, plus a faint micro-texture.
 pub fn scene(w: u32, h: u32, seed: u64) -> RgbImage {
     let mut rng = Rng::new(seed);
     let (wf, hf) = (w as f32, h as f32);
@@ -91,7 +78,6 @@ pub fn scene(w: u32, h: u32, seed: u64) -> RgbImage {
         let (y0, y1) = ((y0.floor().max(0.0)) as u32, (y1.ceil().min(hf - 1.0)) as u32);
         for y in y0..=y1 {
             for x in x0..=x1 {
-                // 4×4 supersampling for anti-aliased (ideally sharp) edges.
                 let mut cover = 0u32;
                 for sy in 0..4 {
                     for sx in 0..4 {
@@ -178,7 +164,6 @@ fn blur_plane(p: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     out
 }
 
-/// Gaussian (defocus-like) blur of standard deviation `sigma` px.
 pub fn gaussian_blur(img: &RgbImage, sigma: f32) -> RgbImage {
     let (w, h) = img.dimensions();
     let p = to_planes(img);
@@ -190,7 +175,6 @@ pub fn gaussian_blur(img: &RgbImage, sigma: f32) -> RgbImage {
     from_planes(w, h, &b)
 }
 
-/// Linear motion blur: average along a `length` px segment at `angle_deg`.
 pub fn motion_blur(img: &RgbImage, length: f32, angle_deg: f32) -> RgbImage {
     let (w, h) = img.dimensions();
     let p = to_planes(img);
@@ -222,7 +206,6 @@ pub fn motion_blur(img: &RgbImage, length: f32, angle_deg: f32) -> RgbImage {
     from_planes(w, h, &out)
 }
 
-/// Additive Gaussian noise (same on the three channels, like luma grain).
 pub fn add_noise(img: &RgbImage, sigma: f32, seed: u64) -> RgbImage {
     let mut rng = Rng::new(seed);
     let mut out = img.clone();
@@ -249,7 +232,6 @@ fn to_srgb(l: f32) -> f32 {
     255.0 * if l <= 0.003_130_8 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }
 }
 
-/// Exposure change of `ev` stops in linear light, clipped like a sensor.
 pub fn shift_ev(img: &RgbImage, ev: f32) -> RgbImage {
     let gain = 2f32.powf(ev);
     let lut: Vec<u8> = (0..256).map(|v| q(to_srgb(to_lin(v as f32) * gain))).collect();
@@ -277,8 +259,6 @@ pub fn crop(img: &RgbImage, x: u32, y: u32, w: u32, h: u32) -> RgbImage {
     image::imageops::crop_imm(img, x, y, w, h).to_image()
 }
 
-/// Shallow depth of field: keep a centred ellipse covering `fraction` of
-/// each dimension sharp, blur the rest with `sigma`, soft transition.
 pub fn shallow_dof(img: &RgbImage, fraction: f32, sigma: f32) -> RgbImage {
     let (w, h) = img.dimensions();
     let blurred = gaussian_blur(img, sigma);
@@ -287,7 +267,7 @@ pub fn shallow_dof(img: &RgbImage, fraction: f32, sigma: f32) -> RgbImage {
     let (rx, ry) = (w as f32 * fraction / 2.0, h as f32 * fraction / 2.0);
     for (x, y, p) in out.enumerate_pixels_mut() {
         let d = (((x as f32 - cx) / rx).powi(2) + ((y as f32 - cy) / ry).powi(2)).sqrt();
-        let a = ((d - 0.85) / 0.3).clamp(0.0, 1.0); // 0 = sharp, 1 = blurred
+        let a = ((d - 0.85) / 0.3).clamp(0.0, 1.0);
         let b = blurred.get_pixel(x, y);
         for c in 0..3 {
             p[c] = q(p[c] as f32 * (1.0 - a) + b[c] as f32 * a);
@@ -296,7 +276,6 @@ pub fn shallow_dof(img: &RgbImage, fraction: f32, sigma: f32) -> RgbImage {
     out
 }
 
-/// Smooth, nearly textureless image (sky / plain wall) with faint noise.
 pub fn smooth_sky(w: u32, h: u32, seed: u64) -> RgbImage {
     let mut rng = Rng::new(seed);
     RgbImage::from_fn(w, h, |x, y| {

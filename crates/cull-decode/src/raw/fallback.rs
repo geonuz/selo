@@ -1,15 +1,9 @@
-//! Last resort for containers we don't parse (CRW, MRW, X3F, …) or files
-//! whose structure lists no usable preview: read the file and list every
-//! complete JPEG stream (SOI … EOI with a decodable frame header).
-
 use super::{Origin, Preview, PreviewFormat};
 use crate::fault::FResult;
 use crate::jpeg;
 use crate::source::ByteSource;
 
-/// Files larger than this are not scanned (no camera RAW is that big).
 const MAX_SCAN: u64 = 512 * 1024 * 1024;
-/// Streams smaller than this are thumbnails or false positives.
 const MIN_STREAM: usize = 2048;
 
 pub(super) fn scan(src: &mut dyn ByteSource) -> FResult<Vec<Preview>> {
@@ -47,7 +41,6 @@ pub(super) fn scan_bytes(data: &[u8]) -> Vec<Preview> {
                         origin: Origin::Scan,
                         header: Some(h),
                     });
-                    // Nested streams (EXIF thumbnails) are smaller: skip them.
                     i = end;
                     continue;
                 }
@@ -68,13 +61,13 @@ mod tests {
         let a = jpeg(320, 200);
         let b = jpeg(160, 120);
         let mut data: Vec<u8> = (0..5000u32).map(|i| (i * 7919 % 256) as u8).collect();
-        data.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]); // false start
+        data.extend_from_slice(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]);
         let at_a = data.len();
         data.extend_from_slice(&a);
         data.extend(std::iter::repeat_n(0xFFu8, 10));
         let at_b = data.len();
         data.extend_from_slice(&b);
-        data.extend_from_slice(&a[..a.len() / 2]); // truncated stream
+        data.extend_from_slice(&a[..a.len() / 2]);
         let found = scan_bytes(&data);
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!((found[0].offset as usize, found[0].width), (at_a, 320));

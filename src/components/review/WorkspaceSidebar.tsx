@@ -10,11 +10,6 @@ import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
 import { useReviewStore } from '@/store/review-store'
 
-/**
- * Collapsible left workspace navigation rail:
- * - Add a new photo folder (+), switch between workspaces, or remove one from the list.
- * - Settings shortcut pinned at the bottom in both expanded and collapsed states.
- */
 export function WorkspaceSidebar() {
   const t = useT()
   const open = usePrefsStore((s) => s.sidebarOpen)
@@ -41,7 +36,6 @@ export function WorkspaceSidebar() {
         open ? 'w-[228px]' : 'w-[52px]',
       )}
     >
-      {/* Top header: label + add folder + collapse/expand */}
       <div className={cn('flex shrink-0 items-center border-b border-white/[0.06]', open ? 'h-11 justify-between px-2.5' : 'flex-col justify-center gap-1 py-1.5')}>
         {open ? (
           <>
@@ -101,7 +95,6 @@ export function WorkspaceSidebar() {
         )}
       </div>
 
-      {/* Scrollable workspace list */}
       <div className={cn('min-h-0 flex-1 overflow-y-auto', open ? 'space-y-1 p-2' : 'flex flex-col items-center gap-1.5 py-2')}>
         {projects.map((p) => {
           const active = p.id === activeId
@@ -182,7 +175,6 @@ export function WorkspaceSidebar() {
         })}
       </div>
 
-      {/* Bottom pinned settings button */}
       <div className="shrink-0 border-t border-white/[0.06] p-2">
         {open ? (
           <button

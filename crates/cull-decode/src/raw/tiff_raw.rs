@@ -1,14 +1,5 @@
-//! TIFF-based RAWs: CR2, NEF/NRW, ARW/SR2/SRF, DNG, ORF, PEF, SRW, RW2, 3FR,
-//! ERF, MEF, MOS, KDC, DCR, IIQ…
-//!
-//! Previews are found in the IFD chain and its SubIFDs (tag 0x014A):
-//! - `JPEGInterchangeFormat`/`Length` (0x0201/0x0202) — NEF JpgFromRaw, ARW
-//!   and PEF previews, SRW, thumbnails;
-//! - a single strip with Compression 6/7 — CR2 IFD0 full-size JPEG, DNG
-//!   preview IFDs (lossless raw strips are rejected later by their SOF3);
-//! - RW2 `JpgFromRaw` (tag 0x002E of IFD0);
-//! - uncompressed 8-bit RGB strips (NEF/DNG thumbnails) as a last resort;
-//! - MakerNote previews (Olympus/OM System, Pentax) via [`crate::makernote`].
+//! Previews sit in the IFD chain and its SubIFDs (0x014A): `JPEGInterchangeFormat` (0x0201/0x0202),
+//! a single strip with Compression 6/7 (CR2, DNG), RW2 `JpgFromRaw` (0x002E), or the MakerNote.
 
 use super::{Candidate, Origin, RawProbe};
 use crate::exif::MetaBuilder;
@@ -16,7 +7,6 @@ use crate::fault::FResult;
 use crate::source::ByteSource;
 use crate::tiff::{Ifd, Tiff, MAGIC_RW2};
 
-/// Longest IFD chain / SubIFD fan-out we follow.
 const MAX_CHAIN: usize = 16;
 const MAX_DEPTH: u32 = 3;
 
@@ -46,7 +36,6 @@ pub(super) fn probe(src: &mut dyn ByteSource, probe: &mut RawProbe, cands: &mut 
     probe.meta.read_tiff(src, &tiff, &ifd0);
     if tiff.magic == MAGIC_RW2 {
         probe.exif_in_preview = true;
-        // Panasonic ISO (IFD0 tag 0x0017).
         if probe.meta.iso.is_none() {
             probe.meta.iso = ifd0.get(0x0017).and_then(|e| tiff.uint(src, e)).filter(|v| *v > 0 && *v < 65535);
         }
@@ -115,7 +104,6 @@ impl Walker<'_> {
             }
         }
 
-        // The raw image itself: its size is the full resolution.
         let deep = bps.len() == 1 && (10..=16).contains(&bps[0]) && spp <= 1;
         let is_raw = matches!(photometric, Some(32803 | 34892)) || deep;
         if is_raw && new_subfile & 1 == 0 {
@@ -154,8 +142,6 @@ impl Walker<'_> {
     }
 }
 
-/// The single strip of an IFD (multi-strip JPEG previews are independent
-/// streams per strip and are not used).
 fn single_strip(src: &mut dyn ByteSource, t: &Tiff, ifd: &Ifd) -> Option<(u64, u64)> {
     let offs = t.uints(src, ifd.get(0x0111)?).ok()?;
     let lens = t.uints(src, ifd.get(0x0117)?).ok()?;
@@ -165,7 +151,6 @@ fn single_strip(src: &mut dyn ByteSource, t: &Tiff, ifd: &Ifd) -> Option<(u64, u
     }
 }
 
-/// Strips that follow each other on disk, as one range.
 fn contiguous_strips(src: &mut dyn ByteSource, t: &Tiff, ifd: &Ifd) -> Option<(u64, u64)> {
     let offs = t.uints(src, ifd.get(0x0111)?).ok()?;
     let lens = t.uints(src, ifd.get(0x0117)?).ok()?;

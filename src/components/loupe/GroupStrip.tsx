@@ -48,10 +48,6 @@ const GroupStripTile = memo(function GroupStripTile({
   )
 })
 
-/**
- * Sliding window of the burst around the current frame (avoids mounting 80+
- * image nodes or subscribing to the entire photos map).
- */
 export function GroupStrip({ ids, best, current }: { ids: string[]; best: string; current: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const curIdx = Math.max(0, ids.indexOf(current))
@@ -60,6 +56,7 @@ export function GroupStrip({ ids, best, current }: { ids: string[]; best: string
   const end = Math.min(ids.length, start + GROUP_STRIP_WINDOW)
   const windowed = ids.slice(start, end)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new window moves the frame in the strip
   useEffect(() => {
     const strip = ref.current
     const frame = strip?.querySelector<HTMLElement>(`[data-frame="${CSS.escape(current)}"]`)

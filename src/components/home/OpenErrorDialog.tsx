@@ -5,7 +5,6 @@ import { useT } from '@/lib/i18n'
 import { isMac } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 
-/** Folder that could not be opened: no photos, permission denied, gone. */
 export function OpenErrorDialog() {
   const t = useT()
   const error = useAppStore((s) => s.openError)

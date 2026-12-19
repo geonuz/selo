@@ -1,7 +1,6 @@
 import { HardDrive, ShieldCheck, WifiOff } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 
-/** Settings → Privacy: selo runs 100% locally with zero telemetry or cloud upload. */
 export function PrivacySettings() {
   const t = useT()
   return (

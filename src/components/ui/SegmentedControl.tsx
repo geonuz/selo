@@ -4,16 +4,11 @@ import { cn } from '@/lib/cn'
 export interface SegmentOption<T extends string> {
   value: T
   label: ReactNode
-  /** extra content after the label (a count…) */
   meta?: ReactNode
   disabled?: boolean
   title?: string
 }
 
-/**
- * Accessible segmented control (radio group): arrow keys move the choice,
- * the active segment slides with a soft violet gradient.
- */
 export function SegmentedControl<T extends string>({
   value,
   options,
@@ -30,11 +25,6 @@ export function SegmentedControl<T extends string>({
   label: string
   size?: 'sm' | 'md'
   fullWidth?: boolean
-  /**
-   * false: a mouse click picks the segment without taking the focus, so the
-   * arrows keep driving what they drove before (the photos of the workspace).
-   * Tab still reaches the control, and then the arrows move the choice.
-   */
   focusOnClick?: boolean
   className?: string
 }) {

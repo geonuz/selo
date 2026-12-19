@@ -1,7 +1,3 @@
-//! Command dispatcher: one entry point for every command of
-//! `src/lib/contract.ts`, shared by the Tauri shell and the HTTP dev bridge.
-//! Arguments are the camelCase JSON object the UI sends.
-
 use crate::settings::SettingsPatch;
 use crate::view::{ExportOptions, MarkPatch, ProjectMetaPatch};
 use crate::{Engine, EngineError, Result};
@@ -12,20 +8,16 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// What only the host can do (native dialogs, OS integration).
 pub trait Host: Send + Sync {
     fn pick_folder(&self) -> Option<PathBuf>;
     fn reveal(&self, path: &Path) -> Result<()>;
     fn open_external(&self, url: &str) -> Result<()>;
-    /// `macos`, `windows`, `linux`, `web`.
     fn platform(&self) -> &'static str {
         crate::system::platform()
     }
     fn app_version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
-    /// Called with every folder whose files the UI may display (project
-    /// roots), so the host can extend its file-serving scope.
     fn allow_directory(&self, _dir: &Path) {}
 }
 
@@ -37,7 +29,6 @@ struct Capabilities {
     embeddings: bool,
     aesthetic: bool,
     text_search: bool,
-    /// The Maximum pack is installed and its models load.
     maximum: bool,
 }
 
@@ -51,7 +42,6 @@ struct AppInfo {
     models_ready: bool,
     capabilities: Capabilities,
     cpu_threads: usize,
-    /// Total memory of the computer (bytes), `null` when unknown.
     memory_bytes: Option<u64>,
     cpu_cores: usize,
 }
@@ -66,7 +56,6 @@ fn ok<T: Serialize>(v: T) -> Result<Value> {
     Ok(serde_json::to_value(v)?)
 }
 
-/// Only web links (and e-mail) are opened in the browser.
 fn check_external(url: &str) -> Result<()> {
     if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
         Ok(())
@@ -75,7 +64,6 @@ fn check_external(url: &str) -> Result<()> {
     }
 }
 
-/// Run one command. Blocking: hosts call it from a worker thread.
 pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Value) -> Result<Value> {
     match command {
         "app_info" => {
@@ -197,7 +185,6 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
     }
 }
 
-/// `{ "code", "message" }` error payload of the contract.
 pub fn error_json(e: &EngineError) -> Value {
     json!({ "code": e.code(), "message": e.to_string() })
 }

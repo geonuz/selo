@@ -1,12 +1,4 @@
-//! Model manifest (`models/manifest.json`, compiled into the
-//! binary so the expected checksums can't be swapped on disk) and SHA-256
-//! verification of the model files.
-//!
-//! Hashing ~250 MB of models takes ~0.15 s with SHA-NI / ARMv8 crypto
-//! extensions but ~0.6 s without (Intel Macs before 2020), so a verified
-//! file is remembered in `<models_dir>/.verified.json`, keyed by file name +
-//! size + modification time. The cache is best-effort: a read-only models
-//! directory (signed app bundle) just means hashing at each launch.
+//! Compiled into the binary, so the expected checksums cannot be swapped on disk.
 
 use crate::{MlError, Result};
 use serde::{Deserialize, Serialize};
@@ -19,9 +11,6 @@ use std::time::UNIX_EPOCH;
 const MANIFEST_JSON: &str = include_str!("../../../models/manifest.json");
 const CACHE_FILE: &str = ".verified.json";
 
-/// Where the checksum cache lives when the models directory must stay
-/// untouched (models inside a signed app bundle): set from
-/// `RuntimeOptions::checksum_cache_dir`.
 static CACHE_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
 pub(crate) fn set_cache_dir(dir: Option<PathBuf>) {
@@ -41,35 +30,25 @@ fn cache_file(models_dir: &Path) -> PathBuf {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ModelEntry {
     pub id: String,
-    /// Short identifier stored in `MlObservations::models`.
     pub tag: String,
-    /// File name inside the models directory.
     pub file: String,
-    /// Public download URL (HuggingFace or selo release mirror).
     #[serde(default)]
     pub url: Option<String>,
     pub sha256: String,
     pub size: u64,
     #[serde(default)]
     pub required: bool,
-    /// `default` (shipped with the app), `gpu`, `maximum` (optional pack).
     pub bundle: String,
-    /// Processor architecture the model is for (`arm64`, `x64`, the names
-    /// of [`arch`]); every architecture when absent. A model whose results
-    /// depend on the CPU's integer kernels has one variant per architecture.
     #[serde(default)]
     pub arch: Option<String>,
 }
 
 impl ModelEntry {
-    /// The entry is for the processor architecture `arch`.
     pub(crate) fn runs_on(&self, arch: &str) -> bool {
         self.arch.as_deref().is_none_or(|a| a == arch)
     }
 }
 
-/// This processor's architecture as the manifest and Pelli name it: `arm64`,
-/// `x64`, else Rust's name for it.
 pub fn arch() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "arm64",
@@ -92,23 +71,18 @@ fn manifest() -> Result<&'static [ModelEntry]> {
         .map_err(|e| MlError::Runtime(format!("invalid embedded models/manifest.json: {e}")))
 }
 
-/// Every model of the manifest.
 pub(crate) fn entries() -> Result<&'static [ModelEntry]> {
     manifest()
 }
 
-/// Entries of one bundle for this processor (`maximum`: the optional Maximum
-/// pack).
 pub(crate) fn bundle(name: &str) -> Result<Vec<&'static ModelEntry>> {
     bundle_for(name, arch())
 }
 
-/// Entries of one bundle for the processor architecture `arch`.
 pub(crate) fn bundle_for(name: &str, arch: &str) -> Result<Vec<&'static ModelEntry>> {
     Ok(manifest()?.iter().filter(|e| e.bundle == name && e.runs_on(arch)).collect())
 }
 
-/// Manifest entry of model `id`.
 pub(crate) fn entry(id: &str) -> Result<&'static ModelEntry> {
     manifest()?
         .iter()
@@ -147,15 +121,11 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-/// A model file read from disk and verified.
 pub(crate) struct VerifiedModel {
     pub entry: &'static ModelEntry,
     pub bytes: Vec<u8>,
 }
 
-/// Verify the file of model `id` in `dir` without keeping it in memory
-/// (large models: hashed in 1 MiB blocks; sessions are then built from the
-/// file). `Ok(None)` when the file does not exist.
 pub(crate) fn verify_file(dir: &Path, id: &str) -> Result<Option<(&'static ModelEntry, PathBuf)>> {
     let entry = entry(id)?;
     let path = dir.join(&entry.file);
@@ -183,7 +153,6 @@ pub(crate) fn verify_file(dir: &Path, id: &str) -> Result<Option<(&'static Model
     Ok(Some((entry, path)))
 }
 
-/// SHA-256 (hex) of a file, read in 1 MiB blocks.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;
@@ -207,9 +176,6 @@ fn hex(digest: &[u8]) -> String {
     s
 }
 
-/// Read and verify the file of model `id` in `dir`. `Ok(None)` when the file
-/// does not exist; `Err(Checksum)` when it exists but differs from the
-/// manifest (truncated download, wrong version…).
 pub(crate) fn load_verified(dir: &Path, id: &str) -> Result<Option<VerifiedModel>> {
     let entry = entry(id)?;
     let path = dir.join(&entry.file);
@@ -260,22 +226,18 @@ mod tests {
             assert!(e.arch.as_deref().is_none_or(|a| ["arm64", "x64"].contains(&a)), "{}", e.id);
             assert!(e.arch.is_none() || e.bundle == "maximum", "{}", e.id);
         }
-        // Every model in selo has a public open-source URL and never points to Pelli's S3 bucket.
         let raw: serde_json::Value = serde_json::from_str(MANIFEST_JSON).unwrap();
         for m in raw["models"].as_array().unwrap() {
             let url = m["url"].as_str().expect("every model has a public URL");
             assert!(url.starts_with("https://"), "{}", m["id"]);
             assert!(!url.contains("pelli.s3"), "must not depend on Pelli S3: {}", m["id"]);
         }
-        // The same files for every processor architecture today; an entry
-        // with `arch` would be for that one only.
         let pack = |arch| -> Vec<&str> { bundle_for("maximum", arch).unwrap().iter().map(|e| e.id.as_str()).collect() };
         assert_eq!(
             pack("arm64"),
             ["clip-l14-vision-int8", "clip-l14-text", "dinov2-b14-fp32", "rfdetr-seg-s", "retinaface-r50"]
         );
         assert_eq!(pack("x64"), pack("arm64"));
-        // Variants of one model share nothing on disk.
         let files: std::collections::BTreeSet<&str> = m.iter().map(|e| e.file.as_str()).collect();
         assert_eq!(files.len(), m.len());
     }
@@ -312,7 +274,6 @@ mod tests {
         let e = entry("yunet").unwrap();
         std::fs::write(dir.join(&e.file), b"not a model").unwrap();
         assert!(matches!(load_verified(&dir, "yunet"), Err(MlError::Checksum(_))));
-        // Same size, wrong content.
         std::fs::write(dir.join(&e.file), vec![0u8; e.size as usize]).unwrap();
         assert!(matches!(load_verified(&dir, "yunet"), Err(MlError::Checksum(_))));
         let _ = std::fs::remove_dir_all(&dir);

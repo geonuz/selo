@@ -1,10 +1,3 @@
-//! selo desktop shell (Tauri).
-//!
-//! Thin layer over `cull-engine`: every command of `src/lib/contract.ts` is
-//! routed to [`cull_engine::commands::dispatch`] by a single invoke handler,
-//! engine events are re-emitted as Tauri events, and previews are served by
-//! the asset protocol (scope = cache dir + opened project folders).
-
 use cull_engine::commands::{dispatch, error_json, Host};
 use cull_engine::{Engine, EngineConfig, EngineError, EventSink, Result as EngineResult};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -14,7 +7,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-/// Commands answered by the engine (`COMMANDS` in `src/lib/contract.ts`).
 const COMMANDS: &[&str] = &[
     "app_info",
     "get_settings",
@@ -42,7 +34,6 @@ const COMMANDS: &[&str] = &[
     "open_external",
 ];
 
-/// `encodeURIComponent` keeps these characters (Tauri's `convertFileSrc`).
 const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
@@ -54,7 +45,6 @@ const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'(')
     .remove(b')');
 
-/// Same URL as `convertFileSrc(path)` in the webview.
 fn asset_url(path: &Path) -> String {
     let encoded = utf8_percent_encode(&path.to_string_lossy(), URI_COMPONENT).to_string();
     if cfg!(target_os = "windows") {
@@ -80,9 +70,7 @@ fn host_err(e: impl std::fmt::Display) -> EngineError {
     EngineError::Remote { code: "internal".into(), message: e.to_string() }
 }
 
-/// Strips Windows verbatim prefixes (`\\?\UNC\...` and `\\?\C:\...`) that
-/// break Windows Shell APIs (`ILCreateFromPathW` / `explorer.exe`) when opening
-/// network (SMB/NAS) or canonicalized folders.
+/// `explorer.exe` and the shell APIs reject verbatim paths (`\\?\C:\`, `\\?\UNC\`).
 fn normalize_windows_shell_path(raw: &str) -> PathBuf {
     let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\").or_else(|| raw.strip_prefix(r"\\?\unc\")) {
         format!(r"\\{unc}")
@@ -150,8 +138,6 @@ impl Host for TauriHost {
     }
 }
 
-/// Models: `SELO_MODELS` (or `PELLI_CULL_MODELS`), else bundled resources, else `../models`
-/// next to the sources (dev).
 fn models_dir(app: &AppHandle) -> PathBuf {
     if let Ok(dir) = std::env::var("SELO_MODELS").or_else(|_| std::env::var("PELLI_CULL_MODELS")) {
         return PathBuf::from(dir);
@@ -170,10 +156,6 @@ struct AppState {
     host: Arc<TauriHost>,
 }
 
-/// The log file and the terminal; `RUST_LOG=debug` (a single level) for
-/// more on the terminal. Every line is redacted (`cull_engine::redact`: no
-/// user name, no credential, no link signature); the file keeps only safe
-/// diagnostics ([`FILE_LOG_MODULES`]).
 fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
     let level = std::env::var("RUST_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(log::LevelFilter::Info);
@@ -191,21 +173,15 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// Modules whose records the log file keeps: the Maximum pack, the AI
-/// models, the app's start (version, system) and its updates. Not the rest
-/// of the engine, whose records name photos and folders (often a client's
-/// name), nor the telemetry payloads, nor other crates (HTTP clients, the
-/// webview).
+/// The other modules may name photos or a client's folder: they never reach the log file.
 const FILE_LOG_MODULES: &[&str] = &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics"];
 
-/// What the log file keeps: [`FILE_LOG_MODULES`], Info and above.
 fn file_log_allowed(meta: &log::Metadata) -> bool {
     let target = meta.target();
     meta.level() <= log::Level::Info
         && FILE_LOG_MODULES.iter().any(|m| target == *m || target.strip_prefix(m).is_some_and(|r| r.starts_with("::")))
 }
 
-/// `2026-11-26 14:05:09 [WARN] cull_engine::modelpack: <redacted message>`.
 fn redacted_line(out: tauri_plugin_log::fern::FormatCallback, message: &std::fmt::Arguments, record: &log::Record) {
     let t = tauri_plugin_log::TimezoneStrategy::UseLocal.get_now();
     out.finish(format_args!(

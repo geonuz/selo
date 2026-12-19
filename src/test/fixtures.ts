@@ -2,7 +2,6 @@ import type { Assessment, FinalDecision, PhotoView, Reason, SimilarGroup, Verdic
 import { EMPTY_MARK, finalDecision } from '@/lib/review/decision'
 import type { ReviewData } from '@/lib/review/view'
 
-/** Small hand-made photo for unit tests. */
 export function photo(
   id: string,
   options: {

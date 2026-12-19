@@ -1,13 +1,4 @@
-//! HTTP dev bridge: the real engine behind the UI running in a browser
-//! (`VITE_BRIDGE_URL=http://127.0.0.1:4317 pnpm dev:bridge`).
-//!
-//! - `POST /invoke/{command}` — body = command args (JSON), response = JSON
-//!   result, or `{ "error": { code, message } }` with status 400/500.
-//! - `GET /events` — Server-Sent Events (`event:` name, `data:` JSON).
-//! - `GET /files?path=…` — previews and originals, restricted to the cache
-//!   and to folders the engine opened.
-//!
-//! Development only: binds 127.0.0.1.
+//! Development only, bound to 127.0.0.1: POST /invoke/{command}, GET /events (SSE), GET /files?path=…
 
 use crate::Args;
 use axum::extract::{Path as AxPath, Query, State};
@@ -42,7 +33,6 @@ struct BridgeHost {
 
 impl Host for BridgeHost {
     fn pick_folder(&self) -> Option<PathBuf> {
-        // No native dialog from a terminal process: use a configured folder.
         std::env::var("PELLI_CULL_PICK").ok().map(PathBuf::from)
     }
     fn reveal(&self, path: &Path) -> EngineResult<()> {

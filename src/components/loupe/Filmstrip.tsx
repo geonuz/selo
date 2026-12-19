@@ -13,7 +13,6 @@ import { useReviewStore } from '@/store/review-store'
 const ITEM_W = 104
 const GAP = 6
 
-/** One slot of the strip; a walked stack shows the frame under the cursor. */
 const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: number }) {
   const focused = useReviewStore((s) => s.focusSlot === id)
   const shownId = useReviewStore((s) => (s.focusSlot === id && s.focusId ? s.focusId : id))
@@ -22,7 +21,6 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
     const gid = s.photos[shownId]?.assessment?.groupId
     return gid === null || gid === undefined ? undefined : s.groups[gid]
   })
-  // Walking this stack: the frame's place in the burst ("3/7") instead of its size.
   const walkIndex = useReviewStore((s) => (focused && group && s.walkGroupId === group.id ? framePosition(group, shownId, s.filters.sort, s.search.hits, s) : -1))
   const groupSize = group?.photoIds.length ?? 0
   if (!photo) return null
@@ -34,7 +32,6 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
       tabIndex={-1}
       aria-label={photo.fileName}
       aria-current={focused}
-      // A click must not keep the focus: the keyboard stays on the photos.
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => useReviewStore.getState().focus(shownId)}
       className={cn(
@@ -72,7 +69,6 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
   )
 })
 
-/** Horizontal, virtualised strip of the current filter. */
 export function Filmstrip() {
   const t = useT()
   const ids = useReviewStore((s) => s.visibleIds)
@@ -93,7 +89,7 @@ export function Filmstrip() {
   }, [index, virtualizer])
 
   return (
-    <div ref={ref} aria-label={t('loupe.filmstrip')} className="relative h-[88px] shrink-0 overflow-x-auto overflow-y-hidden border-t border-default-200/60 bg-[var(--loupe-bg)] dark:border-white/[0.06]">
+    <div ref={ref} role="group" aria-label={t('loupe.filmstrip')} className="relative h-[88px] shrink-0 overflow-x-auto overflow-y-hidden border-t border-default-200/60 bg-[var(--loupe-bg)] dark:border-white/[0.06]">
       <div className="relative h-full" style={{ width: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => (
           <FilmItem key={ids[item.index]} id={ids[item.index]} start={item.start} />

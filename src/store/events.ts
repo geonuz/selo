@@ -4,10 +4,6 @@ import { useAppStore } from './app-store'
 import { usePackStore } from './pack-store'
 import { useReviewStore } from './review-store'
 
-/**
- * Routes engine events to the stores. Streamed photos are batched (one store
- * update per ~120 ms) so a fast analysis never re-renders the grid per photo.
- */
 export function connectEvents(engine: CullApi): () => void {
   let queue: PhotoView[] = []
   let queuedProject: string | null = null

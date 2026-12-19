@@ -9,12 +9,6 @@ import { assessHardware } from '@/lib/hardware'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
 
-/**
- * Precision step: Standard (free) or Maximum (Plus) as two big cards.
- * Without Plus, Maximum opens the Plus dialog; with it, picking Maximum
- * starts its download right away, in the background, while the tour goes
- * on. Under them, the switch that leaves the computer to the other apps.
- */
 export function PrecisionVisual() {
   const t = useT()
   const precision = usePrecision()

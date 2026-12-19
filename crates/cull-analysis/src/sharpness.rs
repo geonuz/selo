@@ -1,150 +1,46 @@
-//! Focus measures.
-//!
-//! # Edge width, the measure behind every focus score
-//!
-//! Classic focus measures (variance of the Laplacian, Tenengrad, modified
-//! Laplacian) are *energies*: they grow with contrast and texture, so a sharp
-//! low-contrast portrait in soft window light scores lower than a blurred
-//! street scene full of neon signs. They are still computed (raw `global` and
-//! `peak` fields: noise-corrected variance of the Laplacian) but the
-//! normalised score is built on a contrast-invariant quantity: the **width of
-//! the edges**.
-//!
-//! For every edge pixel (local maximum of the gradient along its direction,
-//! `EDGE_NOISE_K` noise standard deviations above the noise), the ratio
-//! between the gradient of the image and the gradient of a copy re-blurred by
-//! a known Gaussian (binomial 9, σ0 = √2 px) gives the blur of that edge: a
-//! sharp edge loses a lot when re-blurred, an already blurred one almost
-//! nothing (Zhuo & Sim, "Defocus map estimation from a single image", 2011).
-//! The image gradient is taken after a light [1 2 1]/4 pre-blur, which halves
-//! the grain in it; the re-blurred copy is therefore one binomial-11 pass.
-//! The ratio is converted to an equivalent Gaussian blur radius `s` (px of the
-//! 1024 px working image) through a table computed once by simulating these
-//! exact discrete operators on ideal area-sampled edges, so `s` reads as "the
-//! edges are spread over ±s px". A focused photo downscaled to 1024 px has
-//! `s ≈ 0.3-0.6`; σ = 1.5 px of defocus reads ≈ 1.0-1.5, σ = 2.5 ≈ 2-2.4.
-//!
-//! * Noise: the noise of each operator (Sobel of the pre-blurred image, Sobel
-//!   of the re-blurred one, Laplacian) is measured on its own response, from
-//!   the flattest quarter of the image, so the estimate stays right for the
-//!   correlated noise left by demosaicing, noise reduction, JPEG and
-//!   resampling. Gradient energies are corrected by it and edges must stand
-//!   above it, so high-ISO grain neither creates fake edges nor makes blurred
-//!   edges look sharp.
-//! * Clipping: edges touching blown highlights or crushed blacks are ignored
-//!   (a blurred lamp clipped at 255 has an artificially hard border).
-//! * Low texture: a frame with few edges (fog, sky, plain wall) gets a score
-//!   pulled towards `UNKNOWN_FOCUS`: no evidence of blur is not blur.
-//! * Shallow depth of field: the frame is cut in tiles of ~128 px; the score
-//!   uses the `PEAK_TILES` sharpest tiles only, whatever the number of tiles,
-//!   so a frame is blurry only when **nothing** in it is sharp: a sharp
-//!   subject on creamy bokeh, a product detail whose sharp zone covers 3-5%
-//!   of the frame, a ring at f/2 are sharp. (The sharpest 15% of the tiles
-//!   were used before: when the sharp zone was smaller than that, the
-//!   measure fell into the bokeh.)
-//!
-//! Score mapping (logistic in log-width): `score = 1 / (1 + (s / S50)^GAMMA)`
-//! with `S50 = 1.0 px`, `GAMMA = 4`: s = 0.5 → 0.94, 0.8 → 0.71, 1.0 → 0.5,
-//! 1.5 → 0.16, 2.0 → 0.06. Calibrated on 39 real photos and their blurred
-//! variants (`examples/calibrate.rs`): originals ≥ 0.8, σ 1.5 ≈ 0.5,
-//! σ 2.5 ≤ 0.1.
-//!
-//! # Motion blur
-//!
-//! Camera shake and subject motion spread edges along one direction only.
-//! Edge widths are histogrammed per gradient orientation (4 sectors of 45°)
-//! and compared between perpendicular sectors (0°/90°, 45°/135°, which
-//! cancels the pixel-grid bias of diagonals), on the sharpest quarter of the
-//! edges of each orientation. Two estimates of that signed log ratio must
-//! agree in direction, and the smaller one is used:
-//! * frame-wide;
-//! * per tile, the sharpest half of the tiles holding both orientations
-//!   (ranked by their sharper direction, which motion along the other one
-//!   does not affect and which is large in bokeh) voting with their median,
-//!   so a direction only counts when it is consistent across the frame.
-//!
-//! Defocus blurs all orientations alike (ratio ≈ 1). Camera shake leaves no
-//! part of the frame sharp in both directions, so a few tiles that are (a
-//! sharp face among long hair, a textured wall, fur) veto the estimate: the
-//! anisotropy elsewhere is texture, not motion. The face focus measured by
-//! `region_sharpness` and used by `assess_with_target` is the final word on the subject. The ratio maps linearly in log from `MOTION_RATIO_START`
-//! (0) to `MOTION_RATIO_FULL` (1), times a confidence on the number of
-//! voting tiles.
+//! Focus from the width of the edges, which does not depend on contrast or texture: the gradient ratio
+//! before and after a known re-blur gives the blur of each edge (Zhuo & Sim, "Defocus map estimation
+//! from a single image", 2011).
 
 use crate::prep::Gray;
 use std::sync::OnceLock;
 
-/// Number of edge-width histogram bins (log-spaced).
 pub(crate) const NB: usize = 48;
 const S_MIN: f64 = 0.25;
 const S_MAX: f64 = 8.0;
 
-/// Width at which the focus score is 0.5 (px at 1024 px long edge).
 pub(crate) const S50: f32 = 1.0;
-/// Steepness of the log-width logistic.
 pub(crate) const GAMMA: f32 = 4.0;
-/// Score given when there is no measurable edge (no evidence either way).
 pub(crate) const UNKNOWN_FOCUS: f32 = 0.6;
 
-/// Edge pixels must exceed this many noise standard deviations (gradient of
-/// the re-blurred image).
 const EDGE_NOISE_K: f32 = 5.0;
-/// Absolute minimum gradient of an edge (luma levels / px, re-blurred image).
 const EDGE_ABS_MIN: f32 = 1.2;
-/// Luma at or above (below) which a pixel is treated as clipped.
 const CLIP_HIGH: f32 = 252.0;
 const CLIP_LOW: f32 = 2.0;
-/// Smallest image side analysed.
 pub(crate) const MIN_SIDE: usize = 8;
-/// Target tile size in px for the frame grid.
 const TILE_PX: usize = 128;
-/// Minimum edges in a tile for it to vote (absolute, and per tile pixel).
 const TILE_MIN_EDGES: f32 = 24.0;
 const TILE_MIN_EDGE_DENSITY: f32 = 0.002;
-/// Number of sharpest valid tiles forming the "peak" region (≈5% of a 3:2
-/// frame of 40 tiles).
 const PEAK_TILES: usize = 2;
-/// The confidence of the frame score counts the edges of this share of the
-/// sharpest tiles (at least `PEAK_TILES`): evidence that the frame has
-/// measurable structure, while the width comes from the sharpest tiles.
 const PEAK_EVIDENCE_FRACTION: f32 = 0.15;
-/// Edges for which confidence reaches 0.5 (frame peak / region).
 const FRAME_CONF_EDGES: f32 = 80.0;
 const REGION_CONF_EDGES: f32 = 25.0;
-/// Quantile of the edge widths of a region used as its sharpness (eyelashes,
-/// iris and eyelid lines are the sharpest fifth of an eye area in focus).
 const REGION_QUANTILE: f64 = 0.20;
-/// Directional check of a region: edges needed per orientation, and the
-/// quantile compared (the sharpest tenth: a face's horizontal features are
-/// mostly soft shading, but in focus some of them are always sharp).
 const REGION_DIR_MIN_EDGES: u32 = 40;
 const REGION_DIR_QUANTILE: f64 = 0.10;
-/// Motion blur: quantile of the widths compared (sharpest quarter), minimum
-/// edges per orientation (frame, tile), share of
-/// the valid tiles (sharpest first) that vote, tiles for which confidence
-/// reaches 0.5, and the anisotropy ratio where the motion value starts (0)
-/// and saturates (1).
 const MOTION_QUANTILE: f64 = 0.25;
 const MOTION_MIN_EDGES: u32 = 40;
 const MOTION_TILE_MIN_EDGES: u32 = 15;
 const MOTION_TILE_SHARE: f32 = 0.5;
 const MOTION_CONF_TILES: f32 = 3.0;
-/// Veto of the motion estimate: tiles sharp in both directions of a pair.
 const MOTION_SHARP_BOTH: f32 = 0.45;
 const MOTION_VETO_TILES: usize = 2;
 const MOTION_VETO_SHARE: f32 = 0.15;
 pub(crate) const MOTION_RATIO_START: f32 = 1.35;
 pub(crate) const MOTION_RATIO_FULL: f32 = 2.2;
 
-/// For a zero-mean Gaussian, the 25th percentile of |x| is 0.3186 σ. The
-/// noise of each operator is measured on its own response (flattest quarter
-/// of the image), which stays right for the spatially correlated noise left
-/// by demosaicing, noise reduction, JPEG and resampling.
+/// 25th percentile of |x| for a zero-mean Gaussian, in standard deviations.
 const Q25_ABS_GAUSS: f32 = 0.318_639;
-
-// ---------------------------------------------------------------------------
-// Ratio → width table
-// ---------------------------------------------------------------------------
 
 const R2_MAX: f32 = 9.0;
 const LUT_N: usize = 4096;
@@ -153,7 +49,6 @@ fn bin_ratio() -> f64 {
     (S_MAX / S_MIN).powf(1.0 / NB as f64)
 }
 
-/// Width at a fractional histogram position.
 fn width_at(pos: f64) -> f32 {
     (S_MIN * bin_ratio().powf(pos)) as f32
 }
@@ -177,10 +72,6 @@ fn int_cdf(t: f64) -> f64 {
     t * cdf + pdf
 }
 
-/// Mean gradient ratio |∇I'| / |∇(I' ⊗ binomial9)| at the edge pixel of an
-/// ideal unit step blurred by a Gaussian of σ = `s`, area-sampled, averaged
-/// over 8 sub-pixel phases, where I' is the image lightly pre-blurred with
-/// [1 2 1]/4. Mirrors the 2D operators across a straight edge.
 fn simulate_ratio(s: f64) -> f64 {
     const N: usize = 56;
     fn conv(p: &[f64], k: &[f64]) -> Vec<f64> {
@@ -216,7 +107,6 @@ fn simulate_ratio(s: f64) -> f64 {
 }
 
 struct WidthLut {
-    /// R² (uniform in [1, R2_MAX]) → histogram bin.
     bins: Vec<u8>,
 }
 
@@ -227,7 +117,6 @@ fn width_lut() -> &'static WidthLut {
         let (lo, hi) = (0.1f64, 16.0f64);
         let s: Vec<f64> = (0..M).map(|j| lo * (hi / lo).powf(j as f64 / (M - 1) as f64)).collect();
         let mut r: Vec<f64> = s.iter().map(|&s| simulate_ratio(s)).collect();
-        // Monotonic: the ratio may only decrease when the width grows.
         for j in (0..M - 1).rev() {
             r[j] = r[j].max(r[j + 1]);
         }
@@ -240,7 +129,6 @@ fn width_lut() -> &'static WidthLut {
                     None => hi,
                     Some(0) => s[0],
                     Some(j) => {
-                        // Interpolate in log-width between j-1 and j.
                         let (ra, rb) = (r[j - 1], r[j]);
                         let t = if ra > rb { (ra - ratio) / (ra - rb) } else { 0.0 };
                         (s[j - 1].ln() + t * (s[j].ln() - s[j - 1].ln())).exp()
@@ -265,7 +153,6 @@ fn width_bin(lut: &WidthLut, r2: f32) -> usize {
     }
 }
 
-/// Edge width (px) → focus score in `[0, 1]`.
 pub(crate) fn width_to_score(s: f32) -> f32 {
     if !s.is_finite() {
         return 0.0;
@@ -273,13 +160,8 @@ pub(crate) fn width_to_score(s: f32) -> f32 {
     1.0 / (1.0 + (s.max(0.0) / S50).powf(GAMMA))
 }
 
-// ---------------------------------------------------------------------------
-// Edge analysis
-// ---------------------------------------------------------------------------
-
 pub(crate) type Hist = [u32; NB];
 
-/// Width quantile of a histogram (log-interpolated inside the bin).
 pub(crate) fn hist_quantile(h: &Hist, q: f64) -> Option<f32> {
     let n: u64 = h.iter().map(|&c| c as u64).sum();
     if n == 0 {
@@ -304,17 +186,11 @@ pub(crate) struct EdgeAnalysis {
     pub tile_hist: Vec<Hist>,
     pub tile_edges: Vec<u32>,
     pub tile_px: Vec<u32>,
-    /// Σ Laplacian² per tile.
     pub tile_lap: Vec<f64>,
-    /// Σ Sobel magnitude² (Tenengrad) and Σ |Lxx| + |Lyy| per tile: classic
-    /// measures, only filled when requested (benchmarks).
     pub tile_ten: Vec<f64>,
     pub tile_modlap: Vec<f64>,
     pub orient_hist: [Hist; 4],
-    /// Edge widths per tile and orientation sector (motion blur).
     pub tile_orient: Vec<[Hist; 4]>,
-    /// Noise standard deviations of: one Sobel component of the re-blurred
-    /// image, one Sobel component of the image, the Laplacian.
     pub noise_blur_grad: f32,
     pub noise_grad: f32,
     pub noise_lap: f32,
@@ -335,7 +211,6 @@ impl EdgeAnalysis {
         h
     }
 
-    /// Noise-corrected variance of the Laplacian of tile `t`.
     pub fn tile_vol(&self, t: usize) -> f32 {
         if self.tile_px[t] == 0 {
             return 0.0;
@@ -352,15 +227,11 @@ impl EdgeAnalysis {
         ((lap / px as f64) as f32 - self.noise_lap * self.noise_lap).max(0.0)
     }
 
-    /// Equivalent white-noise sigma of the image (luma levels), from the
-    /// Laplacian noise (gain √20). Informational.
     pub fn noise_sigma(&self) -> f32 {
         self.noise_lap / 20f32.sqrt()
     }
 }
 
-/// Noise standard deviations of one Sobel component of the re-blurred
-/// image, one Sobel component of the pre-blurred image, and the Laplacian.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Noise {
     pub blur_grad: f32,
@@ -368,8 +239,6 @@ pub(crate) struct Noise {
     pub lap: f32,
 }
 
-/// Noise of an image (for a small region, measured on a larger context
-/// around it: a 40 px face crop has no flat quarter to measure noise on).
 pub(crate) fn estimate_noise(g: &Gray) -> Option<Noise> {
     analyze_inner(g, 1, 1, false, None, true).map(|a| Noise {
         blur_grad: a.noise_blur_grad,
@@ -378,7 +247,6 @@ pub(crate) fn estimate_noise(g: &Gray) -> Option<Noise> {
     })
 }
 
-/// Histogram of |values| on a linear grid, for robust low quantiles.
 struct AbsHist {
     inv_bin: f32,
     bin: f32,
@@ -398,7 +266,6 @@ impl AbsHist {
         self.n += 1;
     }
 
-    /// Noise σ from the 25th percentile of |x|.
     fn sigma(&self) -> f32 {
         if self.n < 64 {
             return 0.0;
@@ -416,7 +283,6 @@ impl AbsHist {
     }
 }
 
-/// Separable [1 2 1]/4 blur (σ² = 0.5 px²), clamped borders.
 fn binomial3(g: &Gray) -> Gray {
     let (w, h) = (g.w, g.h);
     let mut tmp = vec![0f32; w * h];
@@ -441,8 +307,6 @@ fn binomial3(g: &Gray) -> Gray {
     Gray { w, h, px: out }
 }
 
-/// Separable binomial-11 blur (= [1 2 1]/4 then binomial 9: σ² = 2.5 px²),
-/// clamped borders.
 fn binomial11(g: &Gray) -> Vec<f32> {
     const K: [f32; 11] = [
         1.0 / 1024.0,
@@ -511,15 +375,10 @@ fn sobel(p: &[f32], w: usize, i: usize) -> (f32, f32) {
     (gx, gy)
 }
 
-/// Full edge analysis on a `nx × ny` tile grid. `None` when the image is
-/// smaller than `MIN_SIDE`. `classic` also accumulates Tenengrad and the
-/// modified Laplacian (benchmarks only).
 pub(crate) fn analyze(g: &Gray, nx: usize, ny: usize, classic: bool) -> Option<EdgeAnalysis> {
     analyze_inner(g, nx, ny, classic, None, false)
 }
 
-/// `noise`: use these noise levels instead of measuring them on `g`.
-/// `noise_only`: stop after measuring the noise.
 fn analyze_inner(
     g: &Gray,
     nx: usize,
@@ -536,7 +395,6 @@ fn analyze_inner(
     let ntiles = nx * ny;
     let tx: Vec<usize> = (0..w).map(|x| x * nx / w).collect();
     let ty: Vec<usize> = (0..h).map(|y| y * ny / h).collect();
-    // Column ranges of the tiles, interior pixels only.
     let tcols: Vec<(usize, usize)> = (0..nx)
         .map(|t| {
             let lo = (t * w).div_ceil(nx).max(1);
@@ -544,8 +402,6 @@ fn analyze_inner(
             (lo, hi.max(lo))
         })
         .collect();
-    // Fine image (light pre-blur against grain) and re-blurred image
-    // (binomial 5 twice = binomial 9, σ0 = √2).
     let fine = binomial3(g);
     let blurred = binomial11(g);
     let src = &g.px;
@@ -580,8 +436,6 @@ fn analyze_inner(
             lrow[k] = lap * lap;
         }
         if noise.is_none() && (y % 4 == 1 || (h < 256 && y % 2 == 1)) {
-            // Noise statistics on every 4th row (2nd on small images), every
-            // other column.
             for x in (1..w - 1).step_by(2) {
                 let i = y * w + x;
                 h_blur.add(sobel(&blurred, w, i).0);
@@ -679,24 +533,15 @@ fn analyze_inner(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Frame and region focus
-// ---------------------------------------------------------------------------
-
-/// Everything the frame-level focus step produces (raw values for
-/// `SharpnessMetrics`, and details for calibration).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct FrameFocus {
     pub global_energy: f32,
     pub peak_energy: f32,
-    /// Edge width of the sharpest region, px at working size.
     pub peak_width: Option<f32>,
-    /// Median edge width over the whole frame.
     pub global_width: Option<f32>,
     pub edges: u32,
     pub confidence: f32,
     pub score: f32,
-    /// Anisotropy ratio used for motion blur (≥ 1).
     pub motion_ratio: f32,
     pub motion: f32,
     pub noise_sigma: f32,
@@ -710,13 +555,11 @@ pub(crate) fn grid_for(w: usize, h: usize) -> (usize, usize) {
 
 pub(crate) fn frame_focus_from(a: &EdgeAnalysis) -> FrameFocus {
     let ntiles = a.nx * a.ny;
-    // Raw energies.
     let mut vols: Vec<f32> = (0..ntiles).map(|t| a.tile_vol(t)).collect();
     vols.sort_by(|x, y| x.total_cmp(y));
     let peak_energy = if vols.is_empty() { 0.0 } else { vols[((vols.len() - 1) as f32 * 0.9).round() as usize] };
     let global_energy = a.global_vol();
 
-    // Peak region edge width.
     let mut valid: Vec<(f32, u32)> = Vec::with_capacity(ntiles);
     for t in 0..ntiles {
         let n = a.tile_edges[t];
@@ -737,7 +580,6 @@ pub(crate) fn frame_focus_from(a: &EdgeAnalysis) -> FrameFocus {
         let edges: u32 = valid[..evidence].iter().map(|v| v.1).sum();
         (Some(ln_mean.exp()), edges)
     } else if total > 0 {
-        // Edges too sparse for any tile to vote: pool them.
         (hist_quantile(&all, 0.25), total)
     } else {
         (None, 0)
@@ -748,18 +590,6 @@ pub(crate) fn frame_focus_from(a: &EdgeAnalysis) -> FrameFocus {
         None => UNKNOWN_FOCUS,
     };
 
-    // Motion blur, per pair of perpendicular orientations, two estimates of
-    // the signed log ratio of edge widths, which must agree:
-    // * frame-wide: sharpest quarter of the edges of each orientation;
-    // * per tile: same, in tiles holding both orientations, the sharpest
-    //   half of them (ranked by their sharper direction, unaffected by motion
-    //   along the other one, and large in bokeh) voting with their median.
-    // Veto: camera shake leaves no tile sharp in both directions. When some
-    // tiles are (`MOTION_VETO_TILES`, at least `MOTION_VETO_SHARE` of the
-    // voters, widths ≤ `MOTION_SHARP_BOTH`), the subject is sharp and the
-    // anisotropy elsewhere is texture (long hair, fur, a textured wall).
-    // Too few edges in one orientation (clipping, plain backgrounds) gives
-    // no frame-wide estimate.
     let mut motion = 0f32;
     let mut motion_ratio = 1f32;
     for (sa, sb) in [(0usize, 2usize), (1, 3)] {
@@ -773,7 +603,7 @@ pub(crate) fn frame_focus_from(a: &EdgeAnalysis) -> FrameFocus {
             continue;
         };
         let global = (ga / gb).ln();
-        let mut votes: Vec<(f32, f32)> = Vec::new(); // (sharper width, ln ratio)
+        let mut votes: Vec<(f32, f32)> = Vec::new();
         let mut sharp_both = 0usize;
         for t in &a.tile_orient {
             let (ta, tb): (u32, u32) = (t[sa].iter().sum(), t[sb].iter().sum());
@@ -830,13 +660,6 @@ pub(crate) fn frame_focus(g: &Gray) -> FrameFocus {
     }
 }
 
-/// Focus of a region (face, eyes): the sharpest `REGION_QUANTILE` of its
-/// edges, mapped like the frame score, and never sharper than its blurrier
-/// direction (the sharpest tenth of the edges of each orientation, when both
-/// orientations of a perpendicular pair are present): a face smeared by
-/// motion keeps sharp edges along the motion and must not pass as focused.
-/// `noise` comes from a larger context for small regions.
-/// Returns (score, width, edges).
 pub(crate) fn region_focus(g: &Gray, noise: Option<Noise>) -> (f32, Option<f32>, u32) {
     match analyze_inner(g, 1, 1, false, noise, false) {
         Some(a) => region_focus_of(&a),
@@ -844,7 +667,6 @@ pub(crate) fn region_focus(g: &Gray, noise: Option<Noise>) -> (f32, Option<f32>,
     }
 }
 
-/// [`region_focus`] of an analysed region.
 fn region_focus_of(a: &EdgeAnalysis) -> (f32, Option<f32>, u32) {
     let n = a.total_edges();
     let Some(mut wd) = hist_quantile(&a.tile_hist[0], REGION_QUANTILE) else {

@@ -8,12 +8,12 @@ import { useAnalysisStore } from './analysis-store'
 import { usePrefsStore } from './prefs-store'
 import { useReviewStore } from './review-store'
 import { useWorkspaceStore } from './workspace-store'
+import { notifyError } from '@/lib/notify-error'
 
 export type Screen = 'onboarding' | 'home' | 'analysis' | 'workspace'
 export type Dialog = 'settings' | 'export' | 'shortcuts' | 'preAnalysis'
 export type SettingsTab = 'general' | 'analysis' | 'privacy' | 'cache' | 'about'
 
-/** Settings the interface changes itself (the engine keeps the cache's own). */
 export type SettingsPatch = Partial<Pick<AppSettings, 'theme' | 'language' | 'acceleration' | 'background' | 'precision' | 'cull' | 'onboarded'>>
 
 export interface OpenError {
@@ -35,32 +35,24 @@ export interface AppState {
   loadingProject: boolean
   dialog: Dialog | null
   settingsTab: SettingsTab
-  /** project waiting for its first analysis: the pre-analysis dialog shows its criteria */
   pendingAnalysis: ProjectSummary | null
 
   boot: () => Promise<void>
   updateSettings: (patch: SettingsPatch) => Promise<void>
   clearCache: () => Promise<void>
   refreshProjects: () => Promise<void>
-  /** show the welcome tour again (from the settings) */
   startOnboarding: () => void
-  /** end of the welcome: never shown again on its own */
   finishOnboarding: () => void
-  /** the home screen plays its arrival (orb from afar, sound): on launch and after the tour */
   homeIntro: boolean
   consumeHomeIntro: () => void
   pickAndOpen: () => Promise<void>
   openFolder: (path: string) => Promise<void>
   openProject: (project: ProjectSummary) => Promise<void>
   removeProject: (projectId: string) => Promise<void>
-  /** analyse `project` with its criteria (or `settings`), on the analysis screen */
   analyze: (project: ProjectSummary, settings?: CullSettings, fresh?: boolean) => Promise<void>
-  /** start the pending first analysis with the criteria chosen for it, optionally kept as the defaults */
   confirmAnalysis: (settings: CullSettings, remember: boolean, meta?: ProjectMetaPatch) => Promise<void>
   dismissAnalysis: () => void
-  /** stop the running analysis and go to partial results (if any) or home */
   cancelAnalysis: () => Promise<void>
-  /** leave the analysis results for the review, on the most useful tab */
   reviewResults: () => void
   dismissOpenError: () => void
   goHome: () => void
@@ -68,7 +60,6 @@ export interface AppState {
   closeDialog: () => void
 }
 
-/** Review starts on the primary AI picks (quota-fitted when set), then alternatives, then to-review. */
 function openBestTab(): void {
   const review = useReviewStore.getState()
   const counts = review.tabCounts
@@ -85,7 +76,6 @@ function openBestTab(): void {
   )
 }
 
-/** Saves the computer's language as the app's (first launch). */
 async function firstLanguage(engine: Awaited<ReturnType<typeof initApi>>): Promise<AppSettings> {
   const language = detectLanguage()
   const saved = await engine.setSettings({ language })
@@ -113,7 +103,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const engine = await initApi()
       const [appInfo, stored] = await Promise.all([engine.appInfo(), engine.getSettings()])
-      // First launch: no language chosen yet, the app speaks the computer's.
       const settings = isLanguage(stored.language) ? stored : await firstLanguage(engine)
       useI18nStore.getState().setLanguage(settings.language)
       const screen: Screen = settings.onboarded === false ? 'onboarding' : 'home'
@@ -145,7 +134,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           useI18nStore.getState().setLanguage(prev.language)
         }
       }
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     }
   },
 
@@ -156,7 +145,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ settings })
       notify({ title: t('settings.cache.cleared'), tone: 'success' })
     } catch (error) {
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     }
   },
 
@@ -166,7 +155,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ projects, projectsLoaded: true })
     } catch (error) {
       set({ projectsLoaded: true })
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     }
   },
 
@@ -210,9 +199,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const hasPartial =
       (project.analyzedCount ?? 0) > 0 ||
       project.counts.selected + (project.counts.alternative ?? 0) + project.counts.toReview + project.counts.rejected > 0
-    // Never analysed at all: show its criteria first, then run the analysis.
-    // Partially analysed projects (stopped mid-run) open directly in the workspace
-    // so notes/marks remain accessible and the user can resume when ready.
     if (!project.analyzedAt && !hasPartial && !(analysis.running && analysis.projectId === project.id)) {
       set({ pendingAnalysis: project, dialog: 'preAnalysis' })
       return
@@ -231,7 +217,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       openBestTab()
     } catch (error) {
       if (seq !== openSeq) return
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
       set({ screen: 'home' })
     } finally {
       if (seq === openSeq) set({ loadingProject: false })
@@ -263,8 +249,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const data = await api().getProject(project.id)
       if (seq !== openSeq) return
       useReviewStore.getState().load(data)
-    } catch {
-      /* the analysis streams the photos anyway */
+    } catch (error) {
+      notifyError(error)
     }
     if (seq !== openSeq) return
     await useAnalysisStore.getState().start(project.id, settings, fresh)
@@ -278,8 +264,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (meta) {
       try {
         nextProject = await api().updateProjectMeta(project.id, meta)
-      } catch {
-        /* continue with analysis even if meta save fails */
+      } catch (error) {
+        notifyError(error)
       }
     }
     await get().analyze(nextProject, settings)
@@ -304,8 +290,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       try {
         const data = await api().getProject(projectId)
         useReviewStore.getState().load(data, { keepView: false })
-      } catch {
-        /* keep already-streamed photos in review store */
+      } catch (error) {
+        notifyError(error)
       }
       get().reviewResults()
       void get().refreshProjects()

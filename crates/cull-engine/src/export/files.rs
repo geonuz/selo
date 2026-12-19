@@ -1,17 +1,12 @@
-//! Copying the selection and moving the rejects: files are never overwritten,
-//! never left half written, and a photo's files go together.
-
 use crate::{EngineError, Result};
 use cull_types::{FileKind, PhotoAsset};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Largest modification-time difference of an earlier copy: FAT and exFAT
-/// disks keep it to 2 s.
+/// FAT and exFAT keep modification times to 2 s.
 const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
-/// The photo files to copy (RAW and/or JPEG twin) and its sidecar.
 pub(super) fn files_to_copy(
     asset: &PhotoAsset,
     include_raw: bool,
@@ -44,8 +39,6 @@ pub(super) fn sanitize_folder_name(name: &str) -> String {
     }
 }
 
-/// Create `dir` (if needed) as a folder of the export: with
-/// [`cull_decode::EXPORT_MARKER`] (hidden), so the scan skips it.
 pub(super) fn export_folder(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| EngineError::io(dir, e))?;
     let marker = dir.join(cull_decode::EXPORT_MARKER);
@@ -67,11 +60,9 @@ pub(super) fn export_folder(dir: &Path) -> Result<()> {
         .map_err(|e| EngineError::io(&marker, e))
 }
 
-/// What a copy target holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
     Free,
-    /// An earlier copy of the same file (same size and modification time).
     Same,
     Other,
 }
@@ -89,7 +80,6 @@ fn target_state(src: &Metadata, target: &Path) -> Target {
     }
 }
 
-/// `src`'s file name with `-n` after the photo's `stem` (`n` = 0: as is).
 fn numbered_name(src: &Path, stem: &str, n: u32) -> String {
     let name = src.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if n == 0 {
@@ -101,11 +91,6 @@ fn numbered_name(src: &Path, stem: &str, n: u32) -> String {
     format!("{}-{n}{}", &name[..cut], &name[cut..])
 }
 
-/// Copy one photo's files into `dir` under one name for all of them: their
-/// own (`IMG_1.CR3`, `IMG_1.JPG`, `IMG_1.xmp`), else the first free
-/// `IMG_1-1.*`, `IMG_1-2.*`… Files already there from an earlier export
-/// are kept, and the sidecar of such a copy is replaced when it changed
-/// (new ratings).
 pub(super) fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(|e| EngineError::io(dir, e))?;
     let meta = |p: &Path| std::fs::metadata(p).map_err(|e| EngineError::io(p, e));
@@ -124,7 +109,7 @@ pub(super) fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, 
         let earlier_copy = media_plan.iter().any(|p| p.2 == Target::Same);
         let sidecar_plan = sidecar.as_ref().map(plan);
         if sidecar_plan.as_ref().is_some_and(|p| p.2 == Target::Other && !earlier_copy) {
-            continue; // someone else's sidecar
+            continue;
         }
         for (src, target, state) in media_plan.iter().chain(sidecar_plan.iter()) {
             if *state != Target::Same {
@@ -136,10 +121,6 @@ pub(super) fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, 
     Err(EngineError::io(&dir.join(stem), std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name")))
 }
 
-/// Copy `src` to `target` through a hidden temporary file in the same
-/// folder, renamed into place once complete (modification time kept): a
-/// full disk or an unplugged drive never leaves a truncated file under the
-/// photo's name.
 fn copy_atomic(src: &Path, target: &Path) -> Result<()> {
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = target.with_file_name(format!(".{name}.pelli-tmp"));
@@ -156,15 +137,11 @@ fn copy_atomic(src: &Path, target: &Path) -> Result<()> {
     })
 }
 
-/// Move a photo's files (twins, sidecar) into `<their folder>/<folder>/`,
-/// all or none: every target is checked first, and the files already moved
-/// go back when one fails.
 pub(super) fn move_photo(asset: &PhotoAsset, folder: &str) -> Result<PhotoAsset> {
     let sidecar = asset.xmp_sidecar.as_deref().filter(|x| x.exists());
     let sources = std::iter::once(asset.primary.path.as_path())
         .chain(asset.companions.iter().map(|c| c.path.as_path()))
         .chain(sidecar);
-    // Files already in a rejects folder stay where they are.
     let plan: Vec<(PathBuf, PathBuf)> = sources
         .filter_map(|p| {
             let dir = p.parent()?;
@@ -200,8 +177,6 @@ pub(super) fn move_photo(asset: &PhotoAsset, folder: &str) -> Result<PhotoAsset>
     Ok(moved)
 }
 
-/// Rename `from` to `to`. Across disks: copy, flush to the disk, check the
-/// length, and only then delete the source.
 fn move_file(from: &Path, to: &Path) -> Result<()> {
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
@@ -264,7 +239,6 @@ mod tests {
         copy_photo(&media, Some(&xmp), "IMG_1", &dest).unwrap();
         assert_eq!(names(&dest), ["IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
 
-        // Same name, same size, another camera: its own suffix, for all its files.
         let raw_b = write(&tmp.path().join("b/IMG_1.CR3"), b"raw-b");
         let jpg_b = write(&tmp.path().join("b/IMG_1.JPG"), b"jpeg-b");
         let xmp_b = write(&tmp.path().join("b/IMG_1.CR3.xmp"), b"<x Rating=\"3\"/>");
@@ -287,7 +261,6 @@ mod tests {
         let xmp = write(&tmp.path().join("IMG_1.xmp"), b"<x Rating=\"3\"/>");
         let dest = tmp.path().join("out");
         copy_photo(std::slice::from_ref(&raw), Some(&xmp), "IMG_1", &dest).unwrap();
-        // New stars: same size, later modification time.
         std::fs::write(&xmp, b"<x Rating=\"5\"/>").unwrap();
         let later = std::time::SystemTime::now() + Duration::from_secs(60);
         std::fs::File::options().write(true).open(&xmp).unwrap().set_modified(later).unwrap();
@@ -295,7 +268,6 @@ mod tests {
         assert_eq!(names(&dest), ["IMG_1.CR3", "IMG_1.xmp"], "no temp file, no numbered copy");
         assert_eq!(std::fs::read(dest.join("IMG_1.xmp")).unwrap(), b"<x Rating=\"5\"/>");
 
-        // A sidecar of another photo, alone at the destination, is never replaced.
         let other = tmp.path().join("other");
         write(&other.join("IMG_1.xmp"), b"someone else's");
         copy_photo(std::slice::from_ref(&raw), Some(&xmp), "IMG_1", &other).unwrap();
@@ -330,10 +302,8 @@ mod tests {
         assert_eq!(moved.companions[0].path, rejects.join("IMG_1.JPG"));
         assert_eq!(moved.xmp_sidecar.as_deref(), Some(rejects.join("IMG_1.xmp").as_path()));
         assert_eq!(names(&rejects), [cull_decode::EXPORT_MARKER, "IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]);
-        // Again: already there, nothing to do.
         assert_eq!(move_photo(&moved, "_Rejets").unwrap().primary.path, moved.primary.path);
 
-        // The JPEG twin's target is taken: nothing moves.
         let b = asset(tmp.path(), "IMG_2", true);
         write(&rejects.join("IMG_2.JPG"), b"someone else's");
         assert!(move_photo(&b, "_Rejets").is_err());
@@ -349,11 +319,10 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         // SAFETY: no arguments, no side effect.
         if unsafe { libc::geteuid() } == 0 {
-            return; // root ignores folder permissions
+            return;
         }
         let tmp = tempfile::tempdir().unwrap();
         let mut c = asset(tmp.path(), "IMG_3", false);
-        // The twin sits in a read-only folder: it cannot leave it.
         let locked = tmp.path().join("locked");
         let twin = write(&locked.join("IMG_3.JPG"), b"jpg");
         std::fs::create_dir_all(locked.join("_Rejets")).unwrap();

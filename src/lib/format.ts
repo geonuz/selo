@@ -1,11 +1,7 @@
 import type { Language } from '@/lib/contract'
 import { localeOf, useI18nStore } from '@/lib/i18n'
 
-/**
- * Locale-aware formatting through `Intl`. Capture times come from EXIF, carry
- * no time zone and are read as UTC by the engine: they are formatted in UTC so
- * "14:32" stays the time shown by the camera.
- */
+// Capture times are formatted in UTC: EXIF has no time zone and the engine reads them as UTC.
 
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat>()
 
@@ -24,7 +20,6 @@ function lang(language?: Language): Language {
 
 export function formatNumber(value: number, language?: Language, options: Intl.NumberFormatOptions = {}): string {
   const l = lang(language)
-  // French uses a narrow no-break space many UI fonts render too thin: use a regular one.
   return cached(`n:${l}:${JSON.stringify(options)}`, () => new Intl.NumberFormat(localeOf(l), options))
     .format(value)
     .replace(/\u202f/g, '\u00a0')
@@ -54,7 +49,6 @@ export function formatBytes(bytes: number, language?: Language): string {
   })
 }
 
-/** "1 min 20 s", "45 s", "2 h 05 min". */
 export function formatDuration(ms: number, language?: Language): string {
   const total = Math.max(0, Math.round(ms / 1000))
   const h = Math.floor(total / 3600)
@@ -66,7 +60,6 @@ export function formatDuration(ms: number, language?: Language): string {
   return unit(s, 'second')
 }
 
-/** Capture time ("14:32"), in UTC (EXIF has no zone). */
 export function formatCaptureTime(ms: number, language?: Language, seconds = false): string {
   const l = lang(language)
   return cached(
@@ -93,7 +86,6 @@ export function formatCaptureDate(ms: number, language?: Language): string {
   ).format(ms)
 }
 
-/** Capture day ("sam. 14 juin"), in UTC like the capture times. */
 export function formatCaptureDay(ms: number, language?: Language): string {
   const l = lang(language)
   return cached(`cday:${l}`, () => new Intl.DateTimeFormat(localeOf(l), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })).format(ms)
@@ -101,17 +93,11 @@ export function formatCaptureDay(ms: number, language?: Language): string {
 
 const DAY_MS = 86_400_000
 
-/** True when the capture times fall on more than one calendar day (UTC, like EXIF). */
 export function spansSeveralDays(times: readonly (number | null)[]): boolean {
   const days = new Set(times.filter((t): t is number => t !== null).map((t) => Math.floor(t / DAY_MS)))
   return days.size > 1
 }
 
-/**
- * "14:32 – 16:10"; with `withDay` (shoots over several days) the day is
- * added: "sam. 14 juin, 14:32 – 16:10", or both days when the range crosses
- * midnight.
- */
 export function formatTimeRange(start: number | null, end: number | null, language?: Language, withDay = false): string {
   if (start === null) return ''
   const a = formatCaptureTime(start, language)
@@ -123,19 +109,16 @@ export function formatTimeRange(start: number | null, end: number | null, langua
   return `${dayA}, ${a} – ${formatCaptureDay(end, language)}, ${b}`
 }
 
-/** Short name of a month of capture ("juil."), in UTC like the capture times. `month`: 1 … 12. */
 export function formatMonthShort(year: number, month: number, language?: Language): string {
   const l = lang(language)
   return cached(`ms:${l}`, () => new Intl.DateTimeFormat(localeOf(l), { month: 'short', timeZone: 'UTC' })).format(Date.UTC(year, month - 1, 1))
 }
 
-/** Month and year of a capture ("juillet 2026"), in UTC like the capture times. */
 export function formatMonthYear(ms: number, language?: Language): string {
   const l = lang(language)
   return cached(`my:${l}`, () => new Intl.DateTimeFormat(localeOf(l), { month: 'long', year: 'numeric', timeZone: 'UTC' })).format(ms)
 }
 
-/** Day of a shoot ("24 oct.", with the year when not this one), in UTC like the capture times. */
 export function formatShootDay(ms: number, language?: Language): string {
   const l = lang(language)
   const sameYear = new Date(ms).getUTCFullYear() === new Date().getUTCFullYear()
@@ -144,7 +127,6 @@ export function formatShootDay(ms: number, language?: Language): string {
   ).format(ms)
 }
 
-/** Calendar date of a real event (project opened…), local time zone. */
 export function formatDay(ms: number, language?: Language): string {
   const l = lang(language)
   const sameYear = new Date(ms).getFullYear() === new Date().getFullYear()
@@ -153,8 +135,6 @@ export function formatDay(ms: number, language?: Language): string {
   ).format(ms)
 }
 
-/** "il y a 2 jours", "hier", "à l’instant". */
-/** "1 December" (in sentences: no abbreviation to clash with the full stop). */
 export function formatLongDay(ms: number, language?: Language): string {
   const l = lang(language)
   const sameYear = new Date(ms).getFullYear() === new Date().getFullYear()
@@ -176,7 +156,6 @@ export function formatRelative(ms: number, language?: Language, now = Date.now()
   return formatDay(ms, l)
 }
 
-/** "f/2.8" */
 export function formatAperture(value: number | null, language?: Language): string | null {
   return value === null ? null : `ƒ/${formatNumber(value, language, { maximumFractionDigits: 1 })}`
 }
@@ -185,7 +164,6 @@ export function formatFocal(value: number | null, language?: Language): string |
   return value === null ? null : `${formatNumber(value, language, { maximumFractionDigits: 0 })} mm`
 }
 
-/** Middle-ellipsis for long paths: "D:\\Photos\\2026\\…\\Wedding", with the path's own separator. */
 export function shortenPath(path: string, max = 48): string {
   if (path.length <= max) return path
   const parts = path.split(/([\\/])/)

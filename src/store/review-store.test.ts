@@ -35,7 +35,7 @@ describe('review store', () => {
     expect(s.filters.tab).toBe('all')
     expect(s.focusId).toBe(s.visibleIds[0])
     expect(s.tabCounts.all).toBe(data.photos.length)
-    expect(s.visibleIds.length).toBeLessThan(data.photos.length) // bursts are stacked
+    expect(s.visibleIds.length).toBeLessThan(data.photos.length)
   })
 
   it('marks optimistically, persists, and auto-advances in a filtered tab', async () => {
@@ -46,7 +46,6 @@ describe('review store', () => {
     const target = before[0]
     useReviewStore.getState().focus(target)
     const pending = useReviewStore.getState().mark({ flag: 'pick' })
-    // Optimistic: applied before the engine answers.
     const s = useReviewStore.getState()
     expect(s.photos[target].decision).toBe('selected')
     expect(s.visibleIds).not.toContain(target)
@@ -117,7 +116,6 @@ describe('review store', () => {
     s.toggleGroup(group.id)
     const after = useReviewStore.getState().visibleIds
     expect(after.length).toBe(before + group.photoIds.length - 1)
-    // Sorted by date (the default), the burst unfolds in capture order.
     const order = groupOrder(group, 'date', s)
     const start = after.indexOf(order[0])
     expect(after.slice(start, start + group.photoIds.length)).toEqual(order)
@@ -133,7 +131,6 @@ describe('review store', () => {
     const cover = s.visibleIds.find((id) => group!.photoIds.includes(id)) as string
     const visible = s.visibleIds
     useReviewStore.getState().focus(cover)
-    // To the first frame, then through all of them.
     for (let i = 0; i < frames.length; i++) useReviewStore.getState().moveInGroup(-1)
     expect(useReviewStore.getState().focusId).toBe(frames[0])
     const seen = [useReviewStore.getState().focusId]
@@ -141,16 +138,14 @@ describe('review store', () => {
       useReviewStore.getState().moveInGroup(1)
       const now = useReviewStore.getState()
       seen.push(now.focusId)
-      // The stack stays closed, in its slot, showing the frame under the cursor.
       expect(now.visibleIds).toBe(visible)
       expect(now.filters.expanded[group!.id]).toBeUndefined()
       expect(now.focusSlot).toBe(cover)
       expect(now.walkGroupId).toBe(group!.id)
     }
     expect(seen).toEqual(frames)
-    // Hidden frames of other decisions are walked too.
     expect(frames.some((id) => !visible.includes(id))).toBe(true)
-    useReviewStore.getState().moveInGroup(1) // last frame: stays
+    useReviewStore.getState().moveInGroup(1)
     expect(useReviewStore.getState().focusId).toBe(frames[frames.length - 1])
   })
 
@@ -160,7 +155,6 @@ describe('review store', () => {
     const group = Object.values(s.groups).find((g) => g.photoIds.length >= 3)!
     const slotIndex = s.visibleIds.findIndex((id) => group.photoIds.includes(id))
     const hidden = group.photoIds.find((id) => !s.visibleIds.includes(id)) as string
-    // The inspector's strip focuses a hidden frame: ← / → leave from the stack's slot.
     useReviewStore.getState().focus(hidden)
     expect(useReviewStore.getState()).toMatchObject({ focusSlot: s.visibleIds[slotIndex], walkGroupId: group.id })
     useReviewStore.getState().move('right')
@@ -168,7 +162,6 @@ describe('review store', () => {
     useReviewStore.getState().focus(hidden)
     useReviewStore.getState().move('left')
     expect(useReviewStore.getState().focusId).toBe(s.visibleIds[slotIndex - 1])
-    // G still unfolds the burst: the frame becomes a photo of the grid, the walk ends.
     useReviewStore.getState().focus(hidden)
     useReviewStore.getState().toggleGroup(group.id)
     expect(useReviewStore.getState()).toMatchObject({ focusId: hidden, focusSlot: hidden, walkGroupId: null })
@@ -177,7 +170,6 @@ describe('review store', () => {
   it('marks the frame under the cursor, advances through the burst, then leaves it; undo comes back to it', async () => {
     await setup()
     const s = useReviewStore.getState()
-    // A burst whose first frame in capture order is hidden behind another cover.
     const group = Object.values(s.groups).find((g) => {
       const frames = burstFrames(g, s, s.filters, null)
       return frames.length >= 3 && !s.visibleIds.includes(frames[0])
@@ -191,9 +183,7 @@ describe('review store', () => {
       await useReviewStore.getState().mark({ flag: 'reject' })
       expect(useReviewStore.getState().photos[frames[i]].mark.flag).toBe('reject')
     }
-    // Every frame marked: the cursor left the stack for the next slot.
     expect(useReviewStore.getState()).toMatchObject({ focusId: next, walkGroupId: null })
-    // Undo puts the last frame back under the cursor, in its stack's slot.
     await useReviewStore.getState().undo()
     const now = useReviewStore.getState()
     expect(now.focusId).toBe(frames[frames.length - 1])
@@ -220,7 +210,6 @@ describe('review store', () => {
     expect(now.photos[winner].mark.flag).toBe('pick')
     for (const id of rivals) expect(now.photos[id].mark.flag).toBe('reject')
     for (const id of untouched) expect(now.photos[id].mark).toEqual(before[id])
-    // The photographer's choice now covers the stack.
     expect(now.visibleIds).toContain(winner)
     expect(now.undoStack).toHaveLength(undoDepth + 1)
     expect(toasts.at(-1)?.title).toContain(s.photos[winner].fileName)
@@ -238,25 +227,20 @@ describe('review store', () => {
 
     useWorkspaceStore.getState().reset()
     useWorkspaceStore.getState().openCompare(page, 'burst')
-    // Rotation from rejected: 1st press -> toReview, 2nd -> alternative, 3rd -> selected
     pickCompareWinner(0)
     expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('toReview')
     pickCompareWinner(0)
     expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('alternative')
     pickCompareWinner(0)
     expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('selected')
-    // Set photo 1 directly to alternative (mixed selected + alternative in one session!)
     useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
 
-    // Still unapplied in review store.
     expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
     expect(useReviewStore.getState().photos[page[1]].decision).toBe('rejected')
 
-    // Cancel discards draft completely.
     useWorkspaceStore.getState().closeOverlay()
     expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
 
-    // Re-open, assign mixed statuses, and apply in one undoable batch.
     useWorkspaceStore.getState().openCompare(page, 'burst')
     useWorkspaceStore.getState().setDraftDecision(page[0], 'selected')
     useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
@@ -280,7 +264,6 @@ describe('review store', () => {
     const seq = useReviewStore.getState().flash?.seq ?? 0
     await useReviewStore.getState().mark({ label: 'red' }, { advance: false })
     await useReviewStore.getState().mark({ label: 'red' }, { advance: false })
-    // Pressed again, the label comes off: the flash says so.
     expect(useReviewStore.getState().flash).toEqual({ seq: seq + 2, patch: { label: 'none' } })
     const [a, b] = useReviewStore.getState().visibleIds
     useReviewStore.getState().click(a, { range: false, toggle: false })
@@ -338,7 +321,6 @@ describe('review store', () => {
     expect(s.photos[b].decision).toBe('selected')
     expect(s.photos[b].mark.retouchNote).toBe('팔뚝 정리')
 
-    // Moving a selected photo to rejected removes it from selected.
     await useReviewStore.getState().toggleDecision('rejected', { ids: [b] })
     expect(useReviewStore.getState().photos[b].decision).toBe('rejected')
     await useReviewStore.getState().toggleDecision('selected', { ids: [b] })
@@ -387,7 +369,6 @@ describe('review store', () => {
     expect(useReviewStore.getState().photos[a].decision).toBe('selected')
     expect(useReviewStore.getState().consensusCounts.promotableMutual).toBe(0)
 
-    // AI-rejected photo mutually picked by both reviewers is still promotable and overrides AI verdict.
     const aiRejected = Object.values(useReviewStore.getState().photos).find(
       (p) => p.decision === 'rejected' && p.mark.flag === 'none' && p.id !== a && p.id !== b && p.id !== c,
     )
@@ -403,11 +384,9 @@ describe('review store', () => {
       mark: expect.objectContaining({ flag: 'pick' }),
     })
 
-    // Turning joint mode off clears any active consensus filter so photos are not hidden.
     useReviewStore.getState().setJointMode(false)
     expect(useReviewStore.getState().filters.consensus).toBe('all')
 
-    // Custom reviewer names and chapter labels persist via updateProjectMeta.
     const firstSceneId = useReviewStore.getState().scenes[0]?.id
     expect(firstSceneId).toBeDefined()
     await useReviewStore.getState().updateProjectMeta({
@@ -431,14 +410,12 @@ describe('review store', () => {
     useWorkspaceStore.getState().openCompare(ids, 'promote')
     expect(useWorkspaceStore.getState().compareMode).toBe('promote')
 
-    // Promote 2 candidates to selected in draft, then re-compare just those 2 selected photos.
     useWorkspaceStore.getState().setDraftDecision(ids[0], 'selected')
     useWorkspaceStore.getState().setDraftDecision(ids[4], 'selected')
     useWorkspaceStore.getState().recompareBucket([ids[0], ids[4]])
     expect(useWorkspaceStore.getState().compareRound).toBe(2)
     expect(useWorkspaceStore.getState().compareIds).toEqual([ids[0], ids[4]])
 
-    // Demote ids[0] back to alternative, keep ids[4] as selected, and apply.
     useWorkspaceStore.getState().setDraftDecision(ids[0], 'alternative')
     await applyCompareDraft()
 

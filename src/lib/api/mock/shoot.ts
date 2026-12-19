@@ -3,16 +3,11 @@ import { composeMoment, frameFromMoment, type MomentPlan } from '@/lib/procedura
 import { clamp, createRng, type Rng } from '@/lib/procedural/random'
 import { faceBox, type SceneKind, type Shot } from '@/lib/procedural/types'
 
-/** Hidden measures of a mock photo: what a real analysis would measure. */
 export interface Measures {
-  /** whole-frame focus, 0 … 1 */
   focus: number
   motion: number
-  /** focus on the main face, null without faces */
   subjectFocus: number | null
-  /** -1 under … 1 over */
   exposureBias: number
-  /** eyes openness of the main face (min over faces for group shots) */
   eyes: number | null
   aesthetic: number
 }
@@ -33,7 +28,6 @@ export interface MockRecord {
   sceneKind: SceneKind
   momentId: number
   setupId: number
-  /** visual similarity with the previous frame of the same moment */
   momentSim: number
   exactOf: string | null
   shot: Shot
@@ -45,10 +39,8 @@ export interface MockRecord {
 export interface ShootSpec {
   seed: number
   count: number
-  /** day of the shoot, local midnight in ms */
   day: number
   scenes: SceneKind[]
-  /** RAW + JPEG twins for the second body */
   twins: boolean
 }
 
@@ -89,7 +81,6 @@ const BODIES: Body[] = [
   },
 ]
 
-/** Time window of each kind of moment (hours of the day). */
 const SCHEDULE: Record<SceneKind, { start: number; end: number; weight: number }> = {
   prep: { start: 10.1, end: 11.35, weight: 0.14 },
   ceremony: { start: 14, end: 14.85, weight: 0.16 },
@@ -179,7 +170,6 @@ function measureFrame(rng: Rng, kind: SceneKind, plan: MomentPlan, momentBias: n
   return { focus, motion, subjectFocus, exposureBias, eyes: null, aesthetic }
 }
 
-/** Generates a deterministic wedding shoot of `spec.count` photos. */
 export function generateShoot(spec: ShootSpec): MockRecord[] {
   const rng = createRng(spec.seed)
   const totalWeight = spec.scenes.reduce((sum, k) => sum + SCHEDULE[k].weight, 0)
@@ -201,7 +191,6 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
         setupId += 1
         setupPlan = composeMoment(kind, rng)
       }
-      // A new moment re-uses the setup (same place, same people) most of the time.
       const plan: MomentPlan = rng.chance(0.6) ? { ...setupPlan, backdrop: setupPlan.backdrop } : composeMoment(kind, rng)
       const frames = Math.min(framesInMoment(rng, kind), target - produced)
       const bodyIndex = kind === 'groups' || plan.people.length > 3 ? 0 : rng.chance(0.55) ? 0 : 1
@@ -286,12 +275,10 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
         produced += 1
       }
     }
-    // Keep the scene in chronological order (two bodies interleave).
     const scene = records.splice(sceneStart).sort((a, b) => a.capturedAt - b.capturedAt)
     records.push(...scene)
   }
 
-  // A few exact duplicates (same file exported twice).
   const dupCount = Math.round(spec.count * 0.004)
   for (let i = 0; i < dupCount; i++) {
     const source = records[rng.int(0, records.length - 1)]

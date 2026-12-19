@@ -25,10 +25,6 @@ import { CompareRadialOverlay } from './CompareRadialOverlay'
 
 const DOCK_BUCKET_ORDER: readonly FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
-/**
- * 2–4 photos side by side with synced click/wheel/keyboard zoom, pan, per-photo 4-tier
- * draft controls, and a 4-way cross radial marking menu when holding keys 1–4 or pane badges.
- */
 export function CompareView() {
   const t = useT()
   const projectId = useReviewStore((s) => s.projectId)
@@ -65,8 +61,6 @@ export function CompareView() {
   }, [ids, page])
   usePreloadLargePreviews(projectId, preloadIds)
 
-  // Isolated ref to trigger pointer-based radial sessions inside `CompareRadialOverlay`
-  // without re-rendering CompareView's 4 panes & dock thumbnails on every `pointermove`.
   const startPointerCrossRef = useRef<((index: number, photoId: string, x: number, y: number) => void) | null>(null)
 
   const handleBadgePointerDown = useCallback(
@@ -220,7 +214,6 @@ export function CompareView() {
         ))}
       </div>
 
-      {/* Bottom dock: 4-tier category buckets + thumbnail strip of active bucket + Re-compare & Apply */}
       <div className="shrink-0 border-t border-white/[0.07] bg-[#141414] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-white/[0.07]" role="tablist" aria-label={t('review.tabsLabel')}>

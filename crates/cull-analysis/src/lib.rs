@@ -1,21 +1,3 @@
-//! Classic computer vision and decision logic of Pelli Instant.
-//!
-//! No neural network here: these measures are cheap (a few ms per photo),
-//! deterministic and explainable, which is what lets the photographer trust
-//! the verdicts ("rejected: blurry" must be visibly true).
-//!
-//! CONTRACT — these signatures are used by `cull-engine` and must stay
-//! stable.
-//!
-//! Where things are explained:
-//! * focus (edge width, tiles, noise, motion blur): `sharpness` module docs;
-//! * exposure (stops off, low-key / high-key tolerance): `exposure`;
-//! * perceptual hashes: `hash`;
-//! * groups and scenes: `group`;
-//! * scores, defects, verdicts and every threshold: `score`;
-//! * XMP sidecars: `xmp`;
-//! * plain-language version for photographers: `README.md` of this crate.
-
 mod exposure;
 mod group;
 mod hash;
@@ -45,36 +27,14 @@ pub enum AnalysisError {
 
 pub type Result<T> = std::result::Result<T, AnalysisError>;
 
-// ---------------------------------------------------------------------------
-// Per-photo measures
-// ---------------------------------------------------------------------------
-
-/// Long edge (px) of the grayscale working copy used by [`compute_metrics`].
 pub const WORKING_LONG_EDGE: u32 = prep::WORK_LONG_EDGE as u32;
 
-/// Regions smaller than this (px, either side) are enlarged around their
-/// centre to this size by [`region_sharpness`], so tiny faces are measured on
-/// enough pixels (their immediate surroundings share their focus distance).
 pub const MIN_REGION_PX: u32 = 32;
 
-/// Regions larger than this (px, long edge) are area-downscaled to it by
-/// [`region_sharpness`]: a 1 500 px close-up is judged at a normal viewing
-/// scale, and the cost stays bounded (≈1 ms).
 pub const MAX_REGION_PX: u32 = 640;
 
-/// Focus score returned when there is nothing to measure (no edge in the
-/// region, degenerate input): neither sharp nor blurry.
 pub const UNKNOWN_FOCUS: f32 = sharpness::UNKNOWN_FOCUS;
 
-/// Sharpness, exposure and perceptual hashes of one photo.
-///
-/// `img` is the upright preview from cull-decode (long edge ~1440-3000 px);
-/// the function downsizes internally to a fixed working size (1024 px long
-/// edge, grayscale) so values are comparable between photos whatever the
-/// camera. Target: < 15 ms on one laptop core.
-///
-/// Images smaller than the working size are analysed at their own size
-/// (never upscaled). An empty image gives all-zero metrics.
 pub fn compute_metrics(img: &RgbImage) -> TechnicalMetrics {
     let g = prep::luma_fit(img, prep::WORK_LONG_EDGE);
     if g.is_empty() {
@@ -102,22 +62,6 @@ pub fn compute_metrics(img: &RgbImage) -> TechnicalMetrics {
     }
 }
 
-/// Focus score in `[0, 1]` of a region (face, eyes), measured on `img` at its
-/// native resolution so small faces keep their detail. Normalised on the same
-/// scale as `SharpnessMetrics::score`.
-///
-/// The score is the sharpest 20% of the region's edges (and never sharper
-/// than its blurrier direction, so a face smeared by motion does not pass)
-/// mapped through the same width → score curve as the frame. A small region
-/// with almost no edge is measured again with the noise of a context three
-/// times larger around it (its own flattest quarter was face texture). Regions smaller than
-/// [`MIN_REGION_PX`] are enlarged around their centre, regions larger than
-/// [`MAX_REGION_PX`] are downscaled. Because a crop is measured at the
-/// preview's native resolution (finer than the 1024 px working copy), its
-/// values run a little lower than frame scores for the same optical
-/// sharpness; `assess` judges faces against the shoot's own face scores.
-/// A region with no measurable edge, outside the image, or with non-finite
-/// coordinates returns [`UNKNOWN_FOCUS`].
 pub fn region_sharpness(img: &RgbImage, region: NormRect) -> f32 {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let r = region;
@@ -147,9 +91,6 @@ pub fn region_sharpness(img: &RgbImage, region: NormRect) -> f32 {
     if edges >= REGION_RETRY_EDGES || (x1 - x0).max(y1 - y0) >= REGION_CONTEXT_BELOW_PX {
         return score;
     }
-    // A small crop with (almost) no edge: its flattest quarter was face
-    // texture, not noise, so the noise threshold hid its edges. Measure the
-    // noise on a context 3× larger (≥ 128 px) at the same native scale.
     let side = ((x1 - x0).max(y1 - y0) as f32 * 3.0).max(REGION_CONTEXT_BELOW_PX as f32);
     let (cx, cy) = ((x0 + x1) as f32 * 0.5 / w, (y0 + y1) as f32 * 0.5 / h);
     let (hx, hy) = (side * 0.5 / w, side * 0.5 / h);
@@ -161,37 +102,17 @@ pub fn region_sharpness(img: &RgbImage, region: NormRect) -> f32 {
     }
 }
 
-/// Small regions (long side below `REGION_CONTEXT_BELOW_PX`) yielding fewer
-/// than `REGION_RETRY_EDGES` edges are measured again with the noise of a
-/// larger context.
 const REGION_RETRY_EDGES: u32 = 25;
-/// Regions whose long side is below this (px) get their noise measured on a
-/// larger context.
 const REGION_CONTEXT_BELOW_PX: usize = 128;
 
-// ---------------------------------------------------------------------------
-// Faces: focus of the eyes, skin exposure, pose of the person
-// ---------------------------------------------------------------------------
-
-/// Inter-ocular distance (px) at which [`eye_sharpness`] judges the eyes.
 pub const EYE_FOCUS_IOD_PX: f32 = 64.0;
-/// Each eye's box (centred on the eye) in inter-ocular distances: lids,
-/// lashes, iris, not the brow nor the cheek. The measured band is the
-/// bounding box of both (it follows a tilted head).
 const EYE_PATCH_W: f32 = 1.0;
 const EYE_PATCH_H: f32 = 0.55;
-/// Noise of the eye band is measured on this context around both eyes
-/// (inter-ocular distances); it is also the fallback region.
 const EYE_CONTEXT_W: f32 = 2.4;
 const EYE_CONTEXT_H: f32 = 1.6;
-/// A band with fewer edges than this at the measuring scale is not judged
-/// alone (eyes closed, hidden by hair or a hand): the area around them is.
 const EYE_MIN_EDGES: u32 = 12;
-/// Below this inter-ocular distance (px of the given image) eyes are not
-/// measured.
 const EYE_MIN_IOD_PX: f32 = 8.0;
 
-/// Pixel rectangle `(x0, y0, x1, y1)` of a centred box, clipped to the image.
 fn px_box(img: &RgbImage, cx: f32, cy: f32, w: f32, h: f32) -> Option<(usize, usize, usize, usize)> {
     let (iw, ih) = (img.width() as f32, img.height() as f32);
     if ![cx, cy, w, h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
@@ -204,7 +125,6 @@ fn px_box(img: &RgbImage, cx: f32, cy: f32, w: f32, h: f32) -> Option<(usize, us
     (x1 - x0 >= 2.0 && y1 - y0 >= 2.0).then_some((x0 as usize, y0 as usize, x1 as usize, y1 as usize))
 }
 
-/// Eye centres (px) and inter-ocular distance of a face in `img`.
 fn eyes_px(img: &RgbImage, face: &FaceObservation) -> Option<([f32; 2], [f32; 2], f32)> {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let [r, l] = [face.landmarks[0], face.landmarks[1]];
@@ -213,7 +133,6 @@ fn eyes_px(img: &RgbImage, face: &FaceObservation) -> Option<([f32; 2], [f32; 2]
     (iod.is_finite() && iod >= EYE_MIN_IOD_PX).then_some((r, l, iod))
 }
 
-/// The eye band and its context, as grayscale at the measuring scale.
 fn eye_regions(img: &RgbImage, face: &FaceObservation) -> Option<(Option<prep::Gray>, prep::Gray)> {
     let (r, l, iod) = eyes_px(img, face)?;
     let scale = (EYE_FOCUS_IOD_PX / iod).min(1.0);
@@ -228,21 +147,6 @@ fn eye_regions(img: &RgbImage, face: &FaceObservation) -> Option<(Option<prep::G
     Some((band, context))
 }
 
-/// Focus score in `[0, 1]` of a face's **eyes**, on the same scale as
-/// [`region_sharpness`], or `None` when they cannot be placed (face too
-/// small in `img`, no edge at all around them).
-///
-/// The band holding both eyes (lids, lashes, iris) is resampled so the
-/// inter-ocular distance is [`EYE_FOCUS_IOD_PX`] (never enlarged) and judged
-/// on its sharpest fifth of edges, so the **sharper eye** decides (at f/1.4
-/// the far eye of a three-quarter face is soft), with the noise of the area
-/// around both eyes. Cheeks, hair, a tilted head or a smile no longer pull
-/// the measure down, and the same face reads the same on a 1620 px preview
-/// or a 7360 px full-size JPEG (the face focus measured on the whole central
-/// face changed from 0.3 to 0.9 with the face's size in pixels). When the
-/// band shows too few edges (eyes closed or hidden), the area around both
-/// eyes (brows, nose bridge) is measured at the same scale instead. Pass the
-/// most detailed image available for small faces.
 pub fn eye_sharpness(img: &RgbImage, face: &FaceObservation) -> Option<f32> {
     let (band, context) = eye_regions(img, face)?;
     let noise = sharpness::estimate_noise(&context);
@@ -256,24 +160,14 @@ pub fn eye_sharpness(img: &RgbImage, face: &FaceObservation) -> Option<f32> {
     (edges > 0).then_some(score)
 }
 
-/// Core of the face box (forehead to chin, cheek to cheek): mostly skin,
-/// whatever the glasses, beard or expression.
 fn skin_box(img: &RgbImage, face: &FaceObservation) -> Option<(usize, usize, usize, usize)> {
     let (w, h) = (img.width() as f32, img.height() as f32);
     let b = face.bbox;
     px_box(img, (b.x + b.w * 0.5) * w, (b.y + b.h * 0.55) * h, b.w * 0.6 * w, b.h * 0.6 * h)
 }
 
-/// Percentile of the face core read as its skin tone: above the median, so
-/// sunglasses, a beard, nostrils or a shadowed eye socket (a third of the
-/// core at most) do not darken it.
 const SKIN_PERCENTILE: f32 = 0.65;
 
-/// Exposure of the face skin: Rec. 709 luma in `[0, 1]` of the face core
-/// (its 65th percentile) and share of blown pixels (≥ 250/255). `None` for a
-/// degenerate box. The culling judges a portrait's exposure on it rather
-/// than on the whole frame (a backlit portrait on a white sky, a lit face in
-/// a dark workshop).
 pub fn skin_exposure(img: &RgbImage, face: &FaceObservation) -> Option<(f32, f32)> {
     let (x0, y0, x1, y1) = skin_box(img, face)?;
     let g = prep::luma_rect(img, x0, y0, x1, y1, 96);
@@ -287,20 +181,8 @@ pub fn skin_exposure(img: &RgbImage, face: &FaceObservation) -> Option<(f32, f32
     Some((median.clamp(0.0, 1.0), clipped))
 }
 
-// ---------------------------------------------------------------------------
-// Subject region (a person without a usable face, an animal)
-// ---------------------------------------------------------------------------
-
-/// Long side of the grid on which the subject mask's pixels are read.
 const SUBJECT_GRID: usize = 256;
 
-/// Focus and overexposure of a subject region found by a segmentation model
-/// (`SubjectObservation`): the focus of its bounding box
-/// ([`region_sharpness`]: its sharpest edges), and the stops of
-/// overexposure of the pixels of its mask, read like the frame's (median
-/// beyond half a stop over mid-grey, plus the blown share beyond 12%). A
-/// figure seen from the back against a blown sky is then judged on itself,
-/// not on the sky. `None` for a mask with too few pixels.
 pub fn subject_measures(img: &RgbImage, subject: &SubjectObservation) -> (Option<f32>, Option<f32>) {
     let focus = Some(region_sharpness(img, subject.bbox)).filter(|&f| f != UNKNOWN_FOCUS);
     let Some(mask) = subject.mask.as_ref() else { return (focus, None) };
@@ -320,70 +202,37 @@ pub fn subject_measures(img: &RgbImage, subject: &SubjectObservation) -> (Option
     (focus, Some(stats.ev_over))
 }
 
-// ---------------------------------------------------------------------------
-// Shoot-level decisions
-// ---------------------------------------------------------------------------
-
-/// Model that computed a photo's grouping embedding: their cosines live on
-/// different scales (see the `group` module).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EmbeddingSpace {
-    /// CLIP ViT-B/32, letterboxed (Standard precision).
     #[default]
     ClipB32,
-    /// DINOv2 ViT-B/14 CLS, squashed (Maximum precision).
     DinoV2,
 }
 
-/// Everything the decision step knows about one photo.
 #[derive(Debug, Clone)]
 pub struct PhotoFacts<'a> {
     pub id: &'a str,
     pub exif: &'a ExifInfo,
     pub metrics: &'a TechnicalMetrics,
-    /// Faces with `sharpness` filled.
     pub faces: &'a [FaceObservation],
-    /// L2-normalised grouping embedding, if the ML step ran.
     pub embedding: Option<&'a [f32]>,
-    /// Which model computed `embedding`.
     pub embedding_space: EmbeddingSpace,
     pub aesthetic: Option<f32>,
-    /// Subject region of a photo without a usable face, with its measures
-    /// ([`subject_measures`]) filled.
     pub subject: Option<&'a SubjectObservation>,
 }
 
-/// Group photos sharing the same visual setup/composition (selo event culling).
-/// Collapses multi-person bursts/poses at one backdrop cleanly without
-/// single-face pose fragmentation, with or without EXIF capture timestamps.
-/// Ids start at 1, `photo_ids` are best first, groups of one are not returned.
-/// Rules: see the `group` module.
 pub fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<SimilarGroup> {
     group::group_setups(photos, settings)
 }
 
-/// Split the shoot into scenes on capture-time gaps > `settings.scene_gap_s`.
-/// Photos without capture time go to a last scene. Ids start at 1.
 pub fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<Scene> {
     group::split_scenes(photos, settings)
 }
 
-/// Split the shoot into scenes by EXIF capture-time gaps when timestamps exist,
-/// or by visual embedding transitions when EXIF timestamps were stripped.
 pub fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<Scene> {
     group::split_scenes_visual(photos, settings)
 }
 
-/// 4-tier quota-aware event assessment (`Keep` / `Alternate` / `Maybe` / `Reject`).
-/// When `target_count` is set, selects up to `target_count` diverse, chapter-balanced
-/// primary picks as `Keep` and surfaces remaining scene bests and close runner-ups
-/// as `Alternate`. Returns one `Assessment` per input, same order.
-///
-/// Thresholds adapt to the shoot and to `settings.sensitivity`; every rule is
-/// documented in the `score` module. Fast enough to re-run on a slider move.
-/// With `settings.group_similar` off, groups only stack their members, judged
-/// as singles; with `settings.detect_exact_duplicates` off, copies are not
-/// rejected as such.
 pub fn assess_with_target(
     photos: &[PhotoFacts<'_>],
     groups: &[SimilarGroup],
@@ -394,63 +243,28 @@ pub fn assess_with_target(
     score::assess_with_target(photos, groups, scenes, settings, target_count)
 }
 
-// ---------------------------------------------------------------------------
-// Writing results for other tools
-// ---------------------------------------------------------------------------
-
-/// Who chose a rating, label or flag written to a sidecar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum XmpSource {
-    /// The photographer, in Pelli Instant: always written.
     Photographer,
-    /// Mapped from Pelli's decision: never replaces a value set in another
-    /// tool (see the `xmp` module docs).
     Decision,
 }
 
-/// What the XMP sidecar should carry.
 #[derive(Debug, Clone)]
 pub struct XmpPayload {
-    /// Stars, 0..=5, or -1: Bridge's "Reject" (out of range: clamped).
     pub rating: i8,
     pub rating_source: XmpSource,
     pub label: ColorLabel,
     pub label_source: XmpSource,
-    /// The language whose names `xmp:Label` gets (Lightroom's own).
     pub label_language: LabelLanguage,
-    /// Lightroom Classic's flag, `xmpDM:pick`: picked, rejected, or none.
     pub flag: Flag,
-    /// [`XmpSource::Photographer`] when the photographer flagged the photo
-    /// (P or X) in Pelli Instant; it is also written as `pelli:Flag`.
     pub flag_source: XmpSource,
-    /// Pelli's own namespace (`pelli:`): score 0..100, verdict, reasons.
     pub assessment: Option<Assessment>,
 }
 
-/// Create or update `<photo>.xmp` next to a RAW (Lightroom Classic, Capture
-/// One, Bridge, darktable conventions: `IMG_1.CR3` → `IMG_1.xmp`; if an
-/// existing sidecar is named `IMG_1.CR3.xmp`, update that one).
-///
-/// Writes `xmp:Rating`, `xmp:Label` (the colour's name in
-/// `label_language`), Lightroom's flag (`xmpDM:pick`, `xmpDM:good`) and
-/// `pelli:*`; preserves every other existing element and attribute (develop
-/// settings, keywords…), and the rating, label and flag set in another tool
-/// unless the photographer chose them in Pelli. Atomic: write a temp file
-/// then rename. Returns the sidecar path.
-///
-/// See the `xmp` module docs for the exact rules (who owns the rating,
-/// label and flag, attribute vs element form, unreadable and read-only
-/// sidecars).
 pub fn write_xmp_sidecar(photo_path: &Path, payload: &XmpPayload) -> Result<std::path::PathBuf> {
     xmp::write_sidecar(photo_path, payload)
 }
 
-// ---------------------------------------------------------------------------
-// Calibration hooks (not part of the contract)
-// ---------------------------------------------------------------------------
-
-/// Internal measures exposed for `examples/calibrate.rs` and the tests.
-/// Unstable: not part of the contract.
 #[doc(hidden)]
 pub mod internals {
     use super::*;
@@ -459,9 +273,7 @@ pub mod internals {
     pub struct FocusDebug {
         pub work_w: usize,
         pub work_h: usize,
-        /// Edge width of the sharpest region (px at working size).
         pub peak_width: Option<f32>,
-        /// Median edge width of the frame.
         pub global_width: Option<f32>,
         pub edges: u32,
         pub confidence: f32,
@@ -469,9 +281,7 @@ pub mod internals {
         pub motion_ratio: f32,
         pub motion: f32,
         pub noise_sigma: f32,
-        /// Noise σ of a Sobel component of the re-blurred image.
         pub noise_blur_grad: f32,
-        /// Classic measures (p90 of tiles), for benchmarking.
         pub vol_global: f32,
         pub vol_peak: f32,
         pub tenengrad_peak: f32,
@@ -551,7 +361,6 @@ pub mod internals {
         }
     }
 
-    /// Time (ms) of each stage of `compute_metrics` on `img`.
     pub fn stage_timings(img: &RgbImage) -> Vec<(&'static str, f64)> {
         use std::time::Instant;
         let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
@@ -577,7 +386,6 @@ pub mod internals {
         out
     }
 
-    /// Region focus details: (score, sharpest-30% width, edges).
     pub fn region_debug(img: &RgbImage, region: NormRect) -> (f32, Option<f32>, u32) {
         let (w, h) = (img.width() as f32, img.height() as f32);
         let x0 = ((region.x * w).max(0.0)) as usize;
@@ -588,15 +396,12 @@ pub mod internals {
         sharpness::region_focus(&g, None)
     }
 
-    /// Eye focus details of a face: (score, width, edges) of the eye band
-    /// then of the area around both eyes, at the measuring scale.
     pub fn eye_debug(img: &RgbImage, face: &FaceObservation) -> Vec<(f32, Option<f32>, u32)> {
         let Some((band, context)) = eye_regions(img, face) else { return Vec::new() };
         let noise = sharpness::estimate_noise(&context);
         band.iter().chain(std::iter::once(&context)).map(|g| sharpness::region_focus(g, noise)).collect()
     }
 
-    /// Width → score curve shared by frames and regions.
     pub fn width_to_score(width: f32) -> f32 {
         sharpness::width_to_score(width)
     }
@@ -605,13 +410,10 @@ pub mod internals {
         hash::hamming(a, b)
     }
 
-    /// Direct properties of the top-level `rdf:Description`s of an XMP
-    /// packet: `(namespace URI, local name, value)`.
     pub fn xmp_properties(xmp: &[u8]) -> std::result::Result<Vec<(String, String, String)>, String> {
         xmp::read_props(xmp)
     }
 
-    /// Sidecar path `write_xmp_sidecar` would use for `photo`.
     pub fn xmp_sidecar_path(photo: &Path) -> Option<std::path::PathBuf> {
         xmp::sidecar_path(photo)
     }

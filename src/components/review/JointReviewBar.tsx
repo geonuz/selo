@@ -10,7 +10,6 @@ import { resolveReviewerNames } from '@/lib/review/decision'
 import type { ConsensusFilter } from '@/lib/review/view'
 import { useReviewStore } from '@/store/review-store'
 
-/** Two-person review: who votes, the reviewers' names, the filters by agreement. */
 export function JointReviewBar({ project }: { project: ProjectSummary }) {
   const t = useT()
   const consensus = useReviewStore((s) => s.filters.consensus)

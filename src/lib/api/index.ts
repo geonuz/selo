@@ -17,7 +17,6 @@ export function detectTransport(): Transport {
 let current: CullApi | null = null
 let transport: Transport = 'mock'
 
-/** Loads the transport (each lives in its own chunk) and keeps it as the app API. */
 export async function initApi(): Promise<CullApi> {
   if (current) return current
   transport = detectTransport()
@@ -36,7 +35,6 @@ export async function initApi(): Promise<CullApi> {
   return current
 }
 
-/** The API once `initApi()` resolved (the app boots on it). */
 export function api(): CullApi {
   if (!current) throw new Error('API not initialised: call initApi() first')
   return current
@@ -46,7 +44,6 @@ export function currentTransport(): Transport {
   return transport
 }
 
-/** Tests and stories inject their own implementation. */
 export function setApi(next: CullApi, kind: Transport = 'mock'): void {
   current = next
   transport = kind

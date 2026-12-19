@@ -10,7 +10,6 @@ import { useT } from '@/lib/i18n'
 import { changedShare, monthWindow, photosPerSecond, rejectionRows, share, SHOOTS_SHOWN } from '@/lib/stats'
 import { Card, DecisionBar, DecisionCountsRow, Meter, MonthChart, Muted, percent, Reveal, Tile } from './parts'
 
-/** Every statistic, with Plus. `onOpen` opens a shoot of the table. */
 export function StatsDetailView({ stats, detail, onOpen }: { stats: StatsOverview; detail: StatsDetail; onOpen: (projectId: string) => void }) {
   const t = useT()
   const bars = useMemo(() => monthWindow(detail.months), [detail.months])
@@ -77,7 +76,6 @@ export function StatsDetailView({ stats, detail, onOpen }: { stats: StatsOvervie
   )
 }
 
-/** Photos sorted and shoots: the two figures everyone gets. */
 export function TotalTiles({ stats }: { stats: StatsOverview }) {
   const t = useT()
   const reduce = useReducedMotion()
@@ -103,7 +101,6 @@ function Figure({ value, unit, small = false }: { value: string; unit: string; s
   )
 }
 
-/** Rows of rejections the card shows: the AI's top reasons, then the photographer's own. */
 const REASON_ROWS = 5
 
 function Rejections({ detail }: { detail: StatsDetail }) {

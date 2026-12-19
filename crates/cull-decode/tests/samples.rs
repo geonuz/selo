@@ -1,9 +1,4 @@
-//! Integration tests on real camera files.
-//!
-//! Runs on whatever `scripts/fetch-samples.sh` put in `samples/raw/`
-//! (CC0 files from raw.pixls.us, never committed). With no samples the tests
-//! pass and say so. Known files are also checked against reference metadata
-//! (exiv2 dumps published by raw.pixls.us).
+//! Uses the CC0 files of `scripts/fetch-samples.sh`; without them the tests pass and say so.
 
 use std::path::{Path, PathBuf};
 
@@ -31,20 +26,15 @@ fn source(path: &Path) -> SourceFile {
     SourceFile { path: path.to_path_buf(), kind, size, modified_ms: 0 }
 }
 
-/// Reference values for the files of `scripts/fetch-samples.sh`.
 struct Expect {
     file: &'static str,
     model: &'static str,
     serial: Option<&'static str>,
     lens: Option<&'static str>,
     iso: Option<u32>,
-    /// Full-resolution size (landscape samples, orientation 1).
     size: Option<(u32, u32)>,
-    /// `YYYY:MM:DD HH:MM:SS.mmm` as Unix ms.
     captured_ms: Option<i64>,
-    /// Largest embedded preview.
     preview: Option<(u32, u32)>,
-    /// `true` when no preview can be decoded (HEVC CR3).
     unsupported: bool,
 }
 
@@ -254,8 +244,6 @@ fn previews_decode_upright_and_minimal() {
         assert_eq!(p.source, PreviewSource::EmbeddedJpeg, "{name}");
         assert_eq!(p.exif, read_exif(&path).unwrap(), "{name}: EXIF differs between load_preview and read_exif");
 
-        // DCT scaling: long edge >= MIN_EDGE when the source allows it, and
-        // less than twice that (no larger factor would have been enough).
         let (w, h) = p.image.dimensions();
         let src_long = p.source_width.max(p.source_height);
         let long = w.max(h);
@@ -265,16 +253,13 @@ fn previews_decode_upright_and_minimal() {
         } else {
             assert_eq!(long, src_long, "{name}");
         }
-        // Upright: same aspect as the upright source.
         assert_eq!(w >= h, p.source_width >= p.source_height, "{name}");
 
-        // A real photo, not a blank/garbled buffer.
         let y = luma(&p.image);
         let mean = y.iter().sum::<f32>() / y.len() as f32;
         let var = y.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / y.len() as f32;
         assert!(var > 50.0, "{name}: luma variance {var}");
 
-        // Structure-driven: only a few blocks read to find the preview.
         let probe = probe_previews(&path, MIN_EDGE).unwrap();
         let size = std::fs::metadata(&path).unwrap().len();
         assert!(probe.bytes_read <= (1 << 20).max(size / 20), "{name}: read {} of {size} bytes", probe.bytes_read);
@@ -296,10 +281,8 @@ fn best_jpeg_is_largest_preview_with_orientation() {
         let bytes = best_jpeg_bytes(&source(&path)).unwrap_or_else(|err| panic!("{name}: {err}"));
         let probe = probe_previews(&path, MIN_EDGE).unwrap();
         let largest = probe.previews.iter().max_by_key(|p| p.width as u64 * p.height as u64).unwrap();
-        // Decodes, at the size of the largest preview.
         let img = decode_jpeg(&bytes, 0).unwrap_or_else(|err| panic!("{name}: {err}"));
         assert_eq!(img.dimensions(), (largest.width.div_ceil(8), largest.height.div_ceil(8)), "{name}");
-        // Carries EXIF with an orientation and the shooting data.
         let dir = std::env::temp_dir().join(format!("cull-best-{}-{name}.jpg", std::process::id()));
         std::fs::write(&dir, &bytes).unwrap();
         let e = read_exif(&dir).unwrap();
@@ -311,8 +294,6 @@ fn best_jpeg_is_largest_preview_with_orientation() {
     }
 }
 
-/// The specialised reduced decoder against jpeg-decoder on real camera
-/// JPEGs: identical luma IDCT, so luma must match closely.
 #[test]
 fn fast_decoder_matches_reference_on_camera_jpegs() {
     use std::io::{Read, Seek, SeekFrom};

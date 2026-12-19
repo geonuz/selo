@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
-/** A settings line: label and one-line hint on the left, the control on the right. */
 export function SettingRow({ label, hint, icon, disabled = false, children }: { label: string; hint?: ReactNode; icon?: ReactNode; disabled?: boolean; children: ReactNode }) {
   return (
     <div className={cn('flex items-start justify-between gap-8 border-b border-default-200/60 py-4 last:border-b-0 dark:border-white/[0.06]', disabled && 'opacity-50')}>

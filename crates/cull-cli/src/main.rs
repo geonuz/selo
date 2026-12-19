@@ -1,19 +1,7 @@
-//! `pelli-cull` — command line of the Pelli Instant engine.
-//!
-//! ```text
 //! pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]
 //!                    [--precision standard|maximum] [--threads N] [--background]
-//! pelli-cull serve [--port 4317]       # HTTP dev bridge for the UI (VITE_BRIDGE_URL)
-//! ```
-//! Common options: `--data-dir <dir>` (library + cache, default
-//! `./.pelli-cull`), `--models-dir <dir>` (default `./models`),
-//! `--maximum-dir <dir>` (the Maximum pack; `analyze` defaults to
-//! `<models-dir>/maximum`, `serve` to the data dir like the app).
-//!
-//! `analyze` stays on the computer: it never talks to Pelli (no telemetry,
-//! no licence check), and `--precision maximum` reads the pack from
-//! `--maximum-dir` without Plus. The dev bridge behaves like the app
-//! (telemetry, Plus).
+//! pelli-cull serve [--port 4317]
+//! Both take --data-dir, --models-dir and --maximum-dir.
 
 mod bridge;
 
@@ -125,7 +113,6 @@ fn analyze(args: &Args) {
     }
     engine.set_worker_threads(args.value("threads").and_then(|t| t.parse().ok()));
     if engine.get_settings().precision == Precision::Maximum {
-        // A pack folder never prepared with this data dir is checked first.
         let started = std::time::Instant::now();
         loop {
             let pack = engine.model_pack();

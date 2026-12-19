@@ -1,11 +1,6 @@
 import type { SearchHit } from '@/lib/contract'
 import type { MockRecord } from './shoot'
 
-/**
- * Fake CLIP text search: keyword matching on per-photo tags with synonyms in
- * the five app languages, scored like a cosine similarity (≈ 0.15 … 0.35).
- */
-
 const SYNONYMS: Record<string, string[]> = {
   mariee: ['bride', 'novia', 'braut', 'sposa', 'mariees'],
   marie: ['groom', 'novio', 'brautigam', 'sposo'],
@@ -50,7 +45,6 @@ for (const [canonical, words] of Object.entries(SYNONYMS)) {
   words.forEach((w) => CANONICAL.set(normalise(w), canonical))
 }
 
-/** Query → list of canonical concepts (multi-word synonyms first). */
 export function concepts(query: string): string[] {
   let q = ` ${normalise(query)} `
   const found: string[] = []

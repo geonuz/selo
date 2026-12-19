@@ -8,6 +8,9 @@ publish.workspace = true
 # `ort` 2.0.0-rc.15 requires Rust 1.92.
 rust-version = "1.92"
 
+[lints]
+workspace = true
+
 [features]
 default = []
 # Execution providers. `Acceleration::Auto` uses the ones compiled in for the

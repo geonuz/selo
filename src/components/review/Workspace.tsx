@@ -73,11 +73,6 @@ function GridArea() {
   return <PhotoGrid />
 }
 
-/**
- * The review: one bar (decision tabs, search, sensitivity, export) and the
- * photos. Neutral grey around the photos so colours are judged without a cast.
- * Full screen (F) keeps the loupe's photo alone.
- */
 export function Workspace() {
   useWorkspaceKeyboard()
   useWindowFullscreen()

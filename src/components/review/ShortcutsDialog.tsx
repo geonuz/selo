@@ -18,7 +18,6 @@ function Key({ children }: { children: ReactNode }) {
 
 type Row = { label: TKey; keys: ReactNode[]; alt?: ReactNode[] }
 
-/** "?" overlay listing every shortcut of the workspace. */
 export function ShortcutsDialog() {
   const t = useT()
   const open = useAppStore((s) => s.dialog === 'shortcuts')

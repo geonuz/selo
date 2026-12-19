@@ -1,18 +1,7 @@
-//! Working images: Rec. 709 luma, area-averaged downscaling.
-//!
-//! Every measure of this crate runs on a single-channel `f32` image whose
-//! values are gamma-encoded luma in `[0, 255]`. Downscaling uses exact area
-//! averaging (each output pixel is the mean of the source pixels it covers,
-//! fractional coverage included): it is fast, has no ringing, and gives the
-//! same optical blur to every photo whatever its preview size, which keeps
-//! sharpness values comparable inside a project.
-
 use image::RgbImage;
 
-/// Long edge of the working image used by [`crate::compute_metrics`].
 pub(crate) const WORK_LONG_EDGE: usize = 1024;
 
-/// Single-channel `f32` image, row-major, values in `[0, 255]`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Gray {
     pub w: usize,
@@ -26,7 +15,6 @@ impl Gray {
     }
 }
 
-/// Output size so that the long edge is at most `max_long` (never upscales).
 pub(crate) fn fit_size(w: usize, h: usize, max_long: usize) -> (usize, usize) {
     let long = w.max(h);
     if long <= max_long || long == 0 {
@@ -38,13 +26,6 @@ pub(crate) fn fit_size(w: usize, h: usize, max_long: usize) -> (usize, usize) {
     (dw, dh)
 }
 
-/// Luma of the rectangle `[x0, x1) × [y0, y1)` of `img`, area-downscaled so
-/// its long edge is at most `max_long`.
-///
-/// When the reduction is at least 2× on both axes, a 2×2 box average is done
-/// first in integer arithmetic (vectorisable, one read of the RGB bytes),
-/// then the remaining fractional area resample. The extra blur of the two
-/// stages versus one exact area resample is ~0.06 px at the output scale.
 pub(crate) fn luma_rect(img: &RgbImage, x0: usize, y0: usize, x1: usize, y1: usize, max_long: usize) -> Gray {
     let (iw, ih) = (img.width() as usize, img.height() as usize);
     let (x1, y1) = (x1.min(iw), y1.min(ih));
@@ -79,8 +60,6 @@ pub(crate) fn luma_rect(img: &RgbImage, x0: usize, y0: usize, x1: usize, y1: usi
     Gray { w: dw, h: dh, px: area_resample(sw, sh, dw, dh, fill) }
 }
 
-/// 2×2 box average of the luma of a rectangle (odd last row/column dropped).
-/// Integer Rec. 709 weights 54/183/19 (sum 256).
 fn luma_box2(raw: &[u8], stride: usize, x0: usize, y0: usize, sw: usize, sh: usize) -> Gray {
     let (w, h) = (sw / 2, sh / 2);
     let mut px = vec![0f32; w * h];
@@ -98,13 +77,10 @@ fn luma_box2(raw: &[u8], stride: usize, x0: usize, y0: usize, sw: usize, sh: usi
     Gray { w, h, px }
 }
 
-/// Whole image to luma, long edge at most `max_long`.
 pub(crate) fn luma_fit(img: &RgbImage, max_long: usize) -> Gray {
     luma_rect(img, 0, 0, img.width() as usize, img.height() as usize, max_long)
 }
 
-/// Area resample of a gray image to an exact size (used for hashes; works
-/// for upscaling too, as nearest-neighbour boxes).
 pub(crate) fn resize_exact(g: &Gray, dw: usize, dh: usize) -> Gray {
     if g.is_empty() || dw == 0 || dh == 0 {
         return Gray::default();
@@ -116,8 +92,6 @@ pub(crate) fn resize_exact(g: &Gray, dw: usize, dh: usize) -> Gray {
     Gray { w: dw, h: dh, px }
 }
 
-/// Area weights along one axis: for each output sample, the first source
-/// sample and `taps` weights (zero padded, `start + taps <= src`).
 struct AxisWeights {
     start: Vec<usize>,
     taps: usize,
@@ -170,14 +144,9 @@ impl AxisWeights {
     }
 }
 
-/// Separable exact area resampling. `src_row(y, buf)` fills source row `y`.
-/// Streams the source once: rows are accumulated vertically at full width
-/// (contiguous, vectorised), and each finished output row is resampled
-/// horizontally.
 fn area_resample<F: FnMut(usize, &mut [f32])>(sw: usize, sh: usize, dw: usize, dh: usize, mut src_row: F) -> Vec<f32> {
     let hw = AxisWeights::new(sw, dw);
     let fy = sh as f64 / dh as f64;
-    // Output rows a source row can touch at once.
     let ring = ((1.0 / fy).ceil() as usize + 2).max(3);
     let mut acc = vec![vec![0f32; sw]; ring];
     let mut out = vec![0f32; dw * dh];
@@ -204,7 +173,6 @@ fn area_resample<F: FnMut(usize, &mut [f32])>(sw: usize, sh: usize, dw: usize, d
             }
             oy += 1;
         }
-        // Output rows entirely covered by source rows 0..=j are final.
         while next < dh && ((next + 1) as f64 * fy) <= y1 + 1e-9 {
             flush(next, &mut acc, &mut out);
             next += 1;

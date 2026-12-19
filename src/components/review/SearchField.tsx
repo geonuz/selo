@@ -8,7 +8,6 @@ import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 
-/** Natural-language search ("mariée bouquet"), run by the engine's CLIP model. */
 export function SearchField({ autoFocus = false }: { autoFocus?: boolean }) {
   const t = useT()
   const search = useReviewStore((s) => s.search)
@@ -48,6 +47,7 @@ export function SearchField({ autoFocus = false }: { autoFocus?: boolean }) {
       )}
       <input
         ref={input}
+        // biome-ignore lint/a11y/noAutofocus: set when the user just opened the field
         autoFocus={autoFocus}
         type="search"
         value={value}

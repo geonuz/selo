@@ -13,7 +13,6 @@ import { usePrefsStore } from '@/store/prefs-store'
 const DECISIONS: XmpDecision[] = ['selected', 'toReview', 'rejected']
 const LABELS: Exclude<ColorLabel, 'none'>[] = ['red', 'yellow', 'green', 'blue', 'purple']
 
-/** Small toggle of the editor (24 px wide, 40 px tall to the pointer); `plain`: no background when on (stars). */
 function Choice({ on, label, onPress, children, plain = false, className }: { on: boolean; label: string; onPress: () => void; children: ReactNode; plain?: boolean; className?: string }) {
   return (
     <button
@@ -34,7 +33,6 @@ function Choice({ on, label, onPress, children, plain = false, className }: { on
   )
 }
 
-/** Stars (or "reject") and colour of one decision, as the summary line shows them (`names`: the label set's language). */
 function Written({ rating, label, names }: { rating: number; label: ColorLabel; names: Language }) {
   const t = useT()
   if (rating === 0 && label === 'none') return <span className="text-default-400">–</span>
@@ -53,11 +51,6 @@ function Written({ rating, label, names }: { rating: number; label: ColorLabel; 
   )
 }
 
-/**
- * The language of the colour names written in the sidecars: Lightroom's own,
- * or its labels show as white "custom labels". The app language until the
- * photographer picks another one.
- */
 function LabelLanguageChoice() {
   const t = useT()
   const appLanguage = useLanguage()
@@ -104,11 +97,6 @@ function LabelLanguageChoice() {
   )
 }
 
-/**
- * What the XMP sidecars get for each decision, in one line, the language of
- * the colour names, and a tiny editor behind "Edit". Kept across sessions;
- * the photographer's own stars, labels and flags always win (`keepUserMarks`).
- */
 export function XmpMapping() {
   const t = useT()
   const appLanguage = useLanguage()

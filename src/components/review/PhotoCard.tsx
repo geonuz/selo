@@ -22,11 +22,6 @@ function decisionLabel(t: Translate, photo: PhotoView): string {
   return photo.mark.flag !== 'none' ? `${decision} · ${t('verdict.yourChoice')}` : `${decision} · ${t('verdict.aiChoice')}`
 }
 
-/**
- * One slot of the grid. Subscribes to its own photo / focus / selection so
- * a mark re-renders this card only. A closed stack whose frames the cursor
- * walks (⌥← ⌥→) shows the frame under the cursor, with its place ("3/7").
- */
 export const PhotoCard = memo(function PhotoCard({
   id,
   width,
@@ -38,10 +33,8 @@ export const PhotoCard = memo(function PhotoCard({
   id: string
   width: number
   height: number
-  /** absolute position in the grid (ignored with `flow`) */
   x?: number
   y?: number
-  /** laid out by the parent (flex row) instead of absolutely positioned */
   flow?: boolean
 }) {
   const t = useT()
@@ -59,7 +52,6 @@ export const PhotoCard = memo(function PhotoCard({
   const walking = useReviewStore((s) => focused && group !== undefined && s.walkGroupId === group.id)
   const projectId = useReviewStore((s) => s.project?.id)
   const analyzingThis = useAnalysisStore((s) => s.running && s.projectId === projectId)
-  // Only compute burst position when actually rendered (walking, expanded, or duplicates tab).
   const needPosition = walking || expanded || inDuplicates
   const position = useReviewStore((s) => (needPosition ? framePosition(group, shownId, s.filters.sort, s.search.hits, s) : -1))
 
@@ -97,6 +89,8 @@ export const PhotoCard = memo(function PhotoCard({
   }
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: useWorkspaceKeyboard drives the grid
+    // biome-ignore lint/a11y/useFocusableInteractive: the grid keeps one cursor for all its cells
     <div
       role="gridcell"
       aria-selected={focused || selected}
@@ -202,7 +196,6 @@ export const PhotoCard = memo(function PhotoCard({
             )}
           >
             <Layers className="size-3" aria-hidden />
-            {/* Walking this slot's burst: the frame under the cursor. */}
             <span className="tabular">{walking ? `${formatNumber(position + 1)}/${formatNumber(groupSize)}` : formatNumber(groupSize)}</span>
           </button>
         )}
@@ -222,7 +215,6 @@ export const PhotoCard = memo(function PhotoCard({
           </span>
         )}
         <StarsBadge rating={photo.mark.rating} />
-        {/* The best of an unfolded or walked burst, wherever it sits in it. */}
         {best && !inDuplicates && (!closed || walking) && (
           <span title={t('compare.best')} className="flex">
             <Award className="size-3 text-[#b87725] dark:text-[#f0ca8e]" aria-label={t('compare.best')} />

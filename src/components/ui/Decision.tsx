@@ -23,10 +23,6 @@ export const DECISION_ICON: Record<FinalDecision, LucideIcon> = {
   rejected: MinusCircle,
 }
 
-/**
- * Shape-coded editorial status icon so the 4 curation states stay visually distinct
- * from the 5 Lightroom color label swatches (red/yellow/green/blue/purple).
- */
 export function DecisionDot({
   decision,
   user = false,

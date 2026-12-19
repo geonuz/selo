@@ -29,6 +29,7 @@ import { DEFAULT_XMP_MAPPING, usePrefsStore, xmpExportMapping } from '@/store/pr
 import { useReviewStore } from '@/store/review-store'
 import { ExportReportView, ExportRunning } from './ExportProgress'
 import { XmpMapping } from './XmpMapping'
+import { notifyError } from '@/lib/notify-error'
 
 export const DEFAULT_EXPORT: ExportOptions = {
   xmp: { enabled: false, rating: DEFAULT_XMP_MAPPING.rating, label: DEFAULT_XMP_MAPPING.label, keepUserMarks: true },
@@ -41,7 +42,6 @@ export const DEFAULT_EXPORT: ExportOptions = {
   zipSelected: { enabled: false, destination: null, includeRaw: true, includeJpeg: true },
 }
 
-/** Last choices of the session, so a second export starts where the first ended. */
 let remembered: ExportOptions | null = null
 
 export function ExportDialog() {
@@ -71,11 +71,6 @@ export function ExportDialog() {
   )
 }
 
-/**
- * One output: the whole card is the switch, details unfold when it is on.
- * With an `action` (sign in, see the plans), the card is not a switch: the
- * action sits where the check would.
- */
 function OutputCard({
   icon: Icon,
   title,
@@ -156,7 +151,6 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const [options, setOptions] = useState<ExportOptions>(() => {
     const base = remembered ?? DEFAULT_EXPORT
     const savedScope = base.scope ?? 'selected'
-    // Keep only the two unified scopes (`selected` or `selectedAndAlternative`).
     if (savedScope === 'selectedAndAlternative') return base
     return { ...base, scope: 'selected' }
   })
@@ -212,8 +206,8 @@ function ExportContent({ onClose }: { onClose: () => void }) {
       setCopiedList(true)
       window.clearTimeout(copiedTimerRef.current)
       copiedTimerRef.current = window.setTimeout(() => setCopiedList(false), 1800)
-    } catch {
-      /* clipboard blocked in non-secure context */
+    } catch (error) {
+      notifyError(error)
     }
   }
 
@@ -273,8 +267,8 @@ function ExportContent({ onClose }: { onClose: () => void }) {
     try {
       const path = await api().pickFolder()
       if (path) setOptions((o) => ({ ...o, copySelected: { ...o.copySelected, enabled: true, destination: path } }))
-    } catch {
-      /* folder picker cancelled or failed */
+    } catch (error) {
+      notifyError(error)
     }
   }
 
@@ -331,7 +325,6 @@ function ExportContent({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {/* Quick clipboard copy for KakaoTalk / Email studio delivery */}
         <div className="glass rounded-2xl p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3.5">
@@ -493,7 +486,6 @@ function ExportContent({ onClose }: { onClose: () => void }) {
           </p>
         </OutputCard>
 
-        {/* Collapsible Pro Options (Lightroom XMP & Reject folder move) */}
         <div className="pt-1">
           <button
             type="button"

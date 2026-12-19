@@ -1,8 +1,3 @@
-//! Persistent library: one SQLite database for every project.
-//!
-//! Nothing is ever written in the photographer's folders by the analysis;
-//! measures, decisions and marks live here, previews in the cache dir.
-
 use crate::EngineError;
 use cull_types::{
     ColorLabel, CullSettings, EventType, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SelectionStage,
@@ -12,7 +7,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Version of [`SCHEMA`], kept in `kv.schema_version`.
 const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = r#"
@@ -114,25 +108,16 @@ pub struct ProjectRow {
     pub last_opened_at: i64,
     pub analyzed_at: Option<i64>,
     pub settings: CullSettings,
-    /// Precision of the last analysis.
     pub precision: Option<Precision>,
-    /// Target number of photos to select (e.g. 50, 60).
     pub target_count: Option<u32>,
-    /// Optional backup/reserve count.
     pub reserve_count: u32,
-    /// Event preset (`general` | `wedding` | `doljanchi`).
     pub event_type: EventType,
-    /// Custom Reviewer A display name (empty = preset default).
     pub reviewer_a: String,
-    /// Custom Reviewer B display name (empty = preset default).
     pub reviewer_b: String,
-    /// Custom chapter/scene labels keyed by scene id.
     pub scene_labels: BTreeMap<u32, String>,
-    /// Cached lightweight summary for fast `list_projects` without loading embeddings.
     pub summary: Option<CachedSummary>,
 }
 
-/// Everything stored about one analysed photo.
 #[derive(Debug, Clone)]
 pub struct AnalysisRow {
     pub photo_id: String,
@@ -327,7 +312,6 @@ impl Store {
         Ok(Store { conn })
     }
 
-    /// Idempotently adds columns introduced in schema v2/v3 to existing libraries.
     fn migrate(conn: &Connection) -> Result<(), EngineError> {
         let has_col = |table: &str, col: &str| -> Result<bool, EngineError> {
             let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
@@ -370,8 +354,6 @@ impl Store {
         Ok(())
     }
 
-    // -- key/value ---------------------------------------------------------
-
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, EngineError> {
         Ok(self.conn.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| r.get(0)).optional()?)
     }
@@ -389,8 +371,6 @@ impl Store {
         self.conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
         Ok(())
     }
-
-    // -- projects ----------------------------------------------------------
 
     fn project_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
         let settings_json: String = r.get(7)?;
@@ -483,8 +463,6 @@ impl Store {
         Ok(())
     }
 
-    /// Clears stored AI analyses for a project so a fresh re-analysis starts from 0%,
-    /// while preserving all photographer marks (flags, ratings, color labels, notes, votes).
     pub fn clear_analyses(&self, project_id: &str) -> Result<(), EngineError> {
         self.conn.execute("DELETE FROM analysis WHERE project_id = ?1", params![project_id])?;
         self.conn.execute("UPDATE project SET analyzed_at = NULL WHERE id = ?1", params![project_id])?;
@@ -519,11 +497,6 @@ impl Store {
         Ok(())
     }
 
-    // -- photos ------------------------------------------------------------
-
-    /// Replace the photo list of a project with a fresh scan: new photos are
-    /// inserted, known ones updated, vanished ones marked absent (their marks
-    /// and analysis are kept in case the card is plugged back in).
     pub fn sync_photos(&mut self, project_id: &str, assets: &[PhotoAsset]) -> Result<(), EngineError> {
         let tx = self.conn.transaction()?;
         tx.execute("UPDATE photo SET present = 0 WHERE project_id = ?1", params![project_id])?;
@@ -542,7 +515,6 @@ impl Store {
         Ok(())
     }
 
-    /// Present photos of a project, in scan order (natural `rel_path` order).
     pub fn photos(&self, project_id: &str) -> Result<Vec<PhotoAsset>, EngineError> {
         let mut out =
             self.read_assets(project_id, "SELECT asset_json FROM photo WHERE project_id = ?1 AND present = 1")?;
@@ -550,7 +522,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Every photo the project has held, those now absent included (no order).
     pub fn known_photos(&self, project_id: &str) -> Result<Vec<PhotoAsset>, EngineError> {
         self.read_assets(project_id, "SELECT asset_json FROM photo WHERE project_id = ?1")
     }
@@ -584,11 +555,6 @@ impl Store {
         Ok(())
     }
 
-    // -- analysis ----------------------------------------------------------
-
-    /// Saves analyses. A photo without a mark, for which `from_camera` holds,
-    /// takes the rating written in its file ([`camera_mark`]) in the same
-    /// transaction: the marks seeded are returned.
     pub fn save_analyses(
         &mut self,
         project_id: &str,
@@ -703,9 +669,6 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    // -- analysis runs -----------------------------------------------------
-
-    /// Remembers an analysis that measured `photos` photos in `duration_ms`.
     pub fn save_run(
         &self,
         project_id: &str,
@@ -722,7 +685,6 @@ impl Store {
         Ok(())
     }
 
-    /// Every analysis run summed by precision: `(precision, photos, duration_ms)`.
     pub fn run_totals(&self) -> Result<Vec<(Precision, u64, u64)>, EngineError> {
         let mut st = self.conn.prepare(
             "SELECT precision, SUM(photos), SUM(duration_ms) FROM analysis_run
@@ -734,8 +696,6 @@ impl Store {
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
-
-    // -- marks -------------------------------------------------------------
 
     pub fn marks(&self, project_id: &str) -> Result<Vec<(String, UserMark)>, EngineError> {
         let mut st = self.conn.prepare(
@@ -758,7 +718,6 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Runs raw SQL (tests that break the database on purpose).
     #[cfg(test)]
     pub(crate) fn execute_for_tests(&self, sql: &str) {
         self.conn.execute_batch(sql).unwrap();
@@ -791,10 +750,6 @@ impl Store {
     }
 }
 
-/// The mark a photo starts with from the rating its camera (or another tool)
-/// wrote in the file: 1 to 5 stars become the photographer's stars, -1 a
-/// reject flag; no rating or 0 stars, none. The AI's verdict still decides
-/// the photos with stars (only a flag overrides it).
 pub fn camera_mark(rating: Option<i8>) -> Option<UserMark> {
     match rating? {
         -1 => Some(UserMark { flag: Flag::Reject, ..Default::default() }),
@@ -803,7 +758,6 @@ pub fn camera_mark(rating: Option<i8>) -> Option<UserMark> {
     }
 }
 
-/// Size/mtime of a file to detect changes since the last analysis.
 pub fn file_fingerprint(f: &SourceFile) -> (u64, i64) {
     (f.size, f.modified_ms)
 }
@@ -874,8 +828,6 @@ mod tests {
             duration_ms: 3,
             analyzed_at: 4,
         };
-        // The camera's 3 stars become the photo's mark.
-        // Not for a photo whose ratings another tool already keeps.
         assert!(s.save_analyses("p", std::slice::from_ref(&row), |_| false, 6).unwrap().is_empty());
         assert!(s.marks("p").unwrap().is_empty());
         let seeded = s.save_analyses("p", std::slice::from_ref(&row), |_| true, 7).unwrap();
@@ -906,13 +858,10 @@ mod tests {
         assert_eq!(s.marks("p").unwrap()[0].1.retouch_note, "팔뚝 정리");
         assert_eq!(s.marks("p").unwrap()[0].1.vote_a, Vote::Pick);
         assert_eq!(s.marks("p").unwrap()[0].1.vote_b, Vote::Veto);
-        // Analysed again: the photographer's mark stays.
         assert!(s.save_analyses("p", &[row], |_| true, 8).unwrap().is_empty());
         assert_eq!(s.marks("p").unwrap()[0].1, mark_with_note);
-        // A rescan without "a" keeps its data but hides it.
         s.sync_photos("p", &[asset("b", "IMG_2.jpg")]).unwrap();
         assert_eq!(s.photos("p").unwrap().len(), 1);
-        // Analysis runs, summed by precision.
         assert!(s.run_totals().unwrap().is_empty());
         s.save_run("p", 100, 8_000, Precision::Standard, 1).unwrap();
         s.save_run("p", 50, 2_000, Precision::Standard, 2).unwrap();

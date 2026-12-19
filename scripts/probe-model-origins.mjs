@@ -1,19 +1,5 @@
 #!/usr/bin/env node
-// Checks that every model file is still downloadable from its origin: one
-// HEAD request per file (redirects followed), expecting HTTP 200 and the
-// size of models/manifest.json. Downloads nothing. Exits 1 when a file is
-// missing or has another size. Node >= 20, no dependencies.
-//
-//   node scripts/probe-model-origins.mjs          # every origin
-//   node scripts/probe-model-origins.mjs --urls   # "<file> <url>" of the Maximum pack's public
-//                                                 #   origins, one per line (CI downloads them)
-//
-// The Standard models' origins are their `url` in the manifest. The Maximum
-// pack has none there (the app gets short-lived links from Pelli, POST
-// /api/cull/models): its public origins are listed below, the upstream
-// exports at the manifest's revisions and Pelli's own conversions on its
-// storage, plus the int8 DINOv2 of 1.1.0, which Pelli still hands out to
-// that version and the CI keeps rejecting.
+// node scripts/probe-model-origins.mjs [--urls]: is every model still downloadable from its origin?
 
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -26,7 +12,6 @@ const HF_CLIP = 'https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/c3
 const HF_DINO = 'https://huggingface.co/onnx-community/dinov2-base-ONNX/resolve/9a1732c724ef0847dcedf00d3d5a93f61dea0370/onnx'
 const S3 = 'https://pelli.s3.fr-par.scw.cloud/pelli-instant/models'
 
-/** File of the Maximum pack → its public origin. */
 export const MAXIMUM_ORIGINS = {
   'clip-vit-l14-vision-int8.onnx': `${HF_CLIP}/vision_model_int8.onnx`,
   'clip-vit-l14-text-fp16.onnx': `${HF_CLIP}/text_model_fp16.onnx`,
@@ -34,7 +19,6 @@ export const MAXIMUM_ORIGINS = {
   'rfdetr-seg-small-384-w16.onnx': `${S3}/rfdetr-seg-small-384-w16.onnx`,
   'retinaface-r50-w16.onnx': `${S3}/retinaface-r50-w16.onnx`,
 }
-/** Retired: 1.1.0's int8 DINOv2 (not in the manifest any more). */
 const RETIRED = { file: 'dinov2-base-int8.onnx', url: `${HF_DINO}/model_int8.onnx`, size: 90948899 }
 
 function origins() {

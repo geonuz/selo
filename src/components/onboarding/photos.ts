@@ -16,12 +16,6 @@ import table from '@/assets/onboarding/table.webp'
 import tooDark from '@/assets/onboarding/too-dark.webp'
 import wedding from '@/assets/onboarding/wedding.webp'
 
-/**
- * Real photos shown by the welcome tour (Pexels licence, credited in
- * src/assets/onboarding/CREDITS.md). `familyBlurry`, `tooDark` and
- * `pumpkinBlurry` are degraded copies made on purpose, to show what Pelli
- * Instant sets aside; the two pumpkins are a real near-duplicate pair.
- */
 export const PHOTOS = {
   beachSunset,
   dish,
@@ -42,7 +36,6 @@ export const PHOTOS = {
   wedding,
 }
 
-/** Starts loading every photo of the tour, so no step shows an empty frame. */
 export function preloadPhotos(): void {
   for (const src of Object.values(PHOTOS)) {
     const img = new Image()

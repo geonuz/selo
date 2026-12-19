@@ -8,7 +8,6 @@ import { CARD_INFO_HEIGHT, PhotoCard } from './PhotoCard'
 
 const GAP = 12
 const PAD = 20
-/** Image area aspect (width / height) of a cell: 3:2 photos fit, 2:3 sit centred. */
 const CELL_ASPECT = 1.32
 
 export interface GridLayout {
@@ -24,15 +23,9 @@ export function gridLayout(width: number, target: number): GridLayout {
   return { columns, cellWidth, cellHeight: Math.round(cellWidth / CELL_ASPECT) + CARD_INFO_HEIGHT }
 }
 
-/**
- * Virtualised grid: only the rows on screen (+ overscan) are mounted, cards
- * are absolutely positioned and keyed by photo id, so when a photo leaves the
- * current filter the others glide to their new place instead of remounting.
- */
 export function PhotoGrid() {
   const t = useT()
   const ids = useReviewStore((s) => s.visibleIds)
-  // Where the focus shows: itself, or the slot of the stack it is walking.
   const focusSlot = useReviewStore((s) => s.focusSlot)
   const setColumns = useReviewStore((s) => s.setColumns)
   const thumbSize = usePrefsStore((s) => s.thumbSize)
@@ -54,11 +47,11 @@ export function PhotoGrid() {
     if (width > 0) setColumns(layout.columns)
   }, [layout.columns, setColumns, width])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows are measured again when their height changes
   useEffect(() => {
     virtualizer.measure()
   }, [layout.cellHeight, virtualizer])
 
-  // Keep the focused photo on screen while navigating with the keyboard.
   useEffect(() => {
     if (!focusSlot) return
     const index = ids.indexOf(focusSlot)

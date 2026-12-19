@@ -48,7 +48,6 @@ function startOnce(): void {
 export function App() {
   const phase = useAppStore((s) => s.phase)
   const screen = useAppStore((s) => s.screen)
-  // One immersive dark look (photos are judged on a dark surround).
   useApplyTheme()
 
   useEffect(startOnce, [])

@@ -23,11 +23,6 @@ function Count({ decision, value, label }: { decision: FinalDecision; value: num
 
 const LAYOUT = { layout: { type: 'spring', duration: 0.3, bounce: 0 } } as const
 
-/**
- * A shoot on the home screen and in the full list: cover, name, sorting at a
- * glance. The same card in both (shared `layoutId`), so the recent ones glide
- * into the full list. `appear`: how it shows up when it mounts.
- */
 export const ProjectCard = memo(function ProjectCard({
   project,
   index = 0,
@@ -40,9 +35,7 @@ export const ProjectCard = memo(function ProjectCard({
   index?: number
   delay?: number
   appear?: 'rise' | 'fade' | 'none'
-  /** fades out when its view leaves (a card with no twin on the other view) */
   exitFade?: boolean
-  /** fills its grid cell (the full list) instead of the home's fixed width */
   fluid?: boolean
 }) {
   const t = useT()

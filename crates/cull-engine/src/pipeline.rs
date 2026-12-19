@@ -1,38 +1,3 @@
-//! The analysis pipeline.
-//!
-//! ```text
-//!   rayon workers (N)                         job thread
-//!   ┌──────────────────────────────┐          ┌──────────────────────────┐
-//!   │ decode preview (DCT scaled)  │  rows    │ batch-save to SQLite      │
-//!   │ thumbnail → cache            │ ───────► │ provisional decisions (1s)│
-//!   │ metrics + ML                 │ channel  │ events: photo, progress   │
-//!   └──────────────────────────────┘          └──────────────────────────┘
-//! ```
-//!
-//! Re-running is incremental: photos whose file, and models, did not change
-//! are skipped; a missing thumbnail only triggers a decode. An analysis the
-//! app started runs in Maximum precision only with Plus, and its end is
-//! reported to the anonymous telemetry ([`crate::telemetry`]). Every run
-//! that measured photos is kept in the library, for the measured speed of
-//! the statistics ([`crate::stats`]).
-//!
-//! A photo the photographer has not marked yet takes, when its analysis is
-//! saved, the rating its camera wrote in the file: stars, or a reject flag
-//! ([`crate::store::camera_mark`]). Marks already there are never touched,
-//! and a RAW with an `.xmp` sidecar is left alone: another tool (Lightroom,
-//! Capture One…) already keeps its ratings, which the export preserves.
-//!
-//! Workers run at the priority of the analysis speed setting
-//! ([`crate::settings::AppSettings::background`]): all cores at
-//! user-initiated priority, or a few threads at background priority (macOS
-//! efficiency cores, below-normal priority on Windows) so the computer stays
-//! fluid. The ONNX sessions are created when the models load and kept
-//! between analyses.
-//!
-//! Small faces (a group, a figure far away) are read on a more detailed
-//! image decoded on demand ([`load_detail`]): the RAW's full-size JPEG, a
-//! JPEG twin, the camera JPEG itself.
-
 use crate::store::{AnalysisRow, ProjectRow};
 use crate::view::{reason_key, AnalysisSummary, DecisionCounts, PhotoView};
 use crate::{now_ms, Engine, EngineError, ProjectState, Result, ANALYSIS_EDGE, THUMB_EDGE};
@@ -51,13 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Eye-open probability below which an eye counts as closed.
 pub const EYE_OPEN_THRESHOLD: f32 = 0.5;
-/// Models identifier of analyses made without the AI models.
 const METRICS_ONLY: &str = "metrics-only";
 
-/// A photo whose 4-tier decision changed during live reclassification,
-/// emitted so the analysis screen can animate the card gliding between piles.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DecisionMove {
@@ -65,6 +26,31 @@ struct DecisionMove {
     thumb_url: String,
     from: FinalDecision,
     to: FinalDecision,
+}
+
+struct Step<'a> {
+    stage: Stage,
+    done: u32,
+    total: u32,
+    session_done: u32,
+    session_total: u32,
+    counts: Option<DecisionCounts>,
+    moves: Option<&'a [DecisionMove]>,
+}
+
+impl Step<'_> {
+    fn at(stage: Stage) -> Self {
+        Step { stage, done: 0, total: 0, session_done: 0, session_total: 0, counts: None, moves: None }
+    }
+}
+
+struct Run<'a> {
+    todo: &'a [(PhotoAsset, Need)],
+    models: Option<&'a cull_ml::ModelSet>,
+    maximum: Option<&'a cull_ml::MaximumModels>,
+    precision: Precision,
+    models_id: &'a str,
+    started: Instant,
 }
 
 fn move_priority(from: FinalDecision, to: FinalDecision) -> u8 {
@@ -78,7 +64,6 @@ fn move_priority(from: FinalDecision, to: FinalDecision) -> u8 {
     }
 }
 
-/// Write a file atomically (temp + rename) creating parent dirs.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(parent) = path.parent() {
@@ -97,9 +82,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Region used to judge the focus of a face whose eyes cannot be placed: the
-/// central part of the box (eyes, nose), without hair and background that
-/// may legitimately be soft.
 pub fn face_focus_region(f: &FaceObservation) -> NormRect {
     let b = f.bbox;
     NormRect { x: b.x + b.w * 0.15, y: b.y + b.h * 0.15, w: b.w * 0.7, h: b.h * 0.55 }
@@ -111,9 +93,6 @@ enum Need {
     ThumbOnly,
 }
 
-/// What an analysis with `models_id` has to do: photos never analysed, or
-/// whose file or models changed, or that failed, need a full analysis; an
-/// up-to-date one only needs its thumbnail when the cache lost it.
 fn work_to_do(
     assets: &[PhotoAsset],
     analyses: &HashMap<String, AnalysisRow>,
@@ -141,7 +120,6 @@ fn work_to_do(
         .collect()
 }
 
-/// Count of photos in `todo` analysed during this run (measures saved since `since_ms`).
 fn analysed_in_run(todo: &[(PhotoAsset, Need)], analyses: &HashMap<String, AnalysisRow>, since_ms: i64) -> u32 {
     todo.iter()
         .filter(|(_, need)| *need == Need::Full)
@@ -154,7 +132,6 @@ struct Decoded {
     file: SourceFile,
 }
 
-/// Decode the primary file, falling back to a JPEG twin.
 fn decode(asset: &PhotoAsset) -> std::result::Result<Decoded, cull_decode::DecodeError> {
     match cull_decode::load_preview(&asset.primary, ANALYSIS_EDGE) {
         Ok(p) => Ok(Decoded { preview: p, file: asset.primary.clone() }),
@@ -185,9 +162,7 @@ fn write_thumb(engine: &Engine, project_id: &str, photo_id: &str, img: &image::R
     }
 }
 
-/// Row of a photo that could not be analysed this time: its previous
-/// analysis when it had one (a drive unplugged or a file locked during a
-/// re-analysis must not erase results), else an error row with `exif`.
+/// An unplugged drive or a locked file must not erase earlier results.
 fn failed_row(
     asset: &PhotoAsset,
     models: &str,
@@ -220,10 +195,8 @@ fn failed_row(
     }
 }
 
-/// Faces whose skin and person are measured (largest first).
 const MEASURED_FACES: usize = 8;
 
-/// Measures + ML on an upright image (Standard precision).
 pub fn analyze_image(
     img: &RgbImage,
     models: Option<&cull_ml::ModelSet>,
@@ -231,10 +204,6 @@ pub fn analyze_image(
     analyze_image_with_detail(img, models, None, &|_| None)
 }
 
-/// [`analyze_image`], in Maximum precision when `maximum` is given, with a
-/// loader of a more detailed version of the same photo for small faces
-/// (called at most once, with the long edge wanted; see
-/// `cull_ml::ModelSet::analyze_with_detail`).
 pub fn analyze_image_with_detail(
     img: &RgbImage,
     models: Option<&cull_ml::ModelSet>,
@@ -258,14 +227,10 @@ pub fn analyze_image_with_detail(
         subject.sharpness = focus;
         subject.ev_over = over;
     }
-    // The detail image, when it was loaded and is the same picture.
     let ratio = |w: u32, h: u32| w as f32 / h.max(1) as f32;
     let fine = cell.get().and_then(Option::as_ref).filter(|d| {
         d.width() > img.width() && (ratio(d.width(), d.height()) / ratio(img.width(), img.height()) - 1.0).abs() < 0.01
     });
-    // Fallback region focus (eyes not measurable) is calibrated on the
-    // analysis size: large decodes (PNG/TIFF kept at full size) are measured
-    // on a half-size copy.
     let focus_img;
     let focus_src = if img.width().max(img.height()) >= 2 * crate::ANALYSIS_EDGE {
         focus_img = cull_decode::resize_long_edge(img, img.width().max(img.height()) / 2);
@@ -276,8 +241,6 @@ pub fn analyze_image_with_detail(
     let to_1440 = 1440.0 / img.width().max(img.height()).max(1) as f32;
     for (k, face) in ml.faces.iter_mut().enumerate() {
         if face.sharpness.is_none() {
-            // The eyes, at a fixed scale: faces too small in the preview
-            // to reach it are read on the detail image.
             let iod = {
                 let [r, l] = [face.landmarks[0], face.landmarks[1]];
                 (((l.x - r.x) * img.width() as f32).powi(2) + ((l.y - r.y) * img.height() as f32).powi(2)).sqrt()
@@ -299,11 +262,6 @@ pub fn analyze_image_with_detail(
     (metrics, ml, warning)
 }
 
-/// A more detailed decode of `asset` than its `preview_long` px analysis
-/// preview, with a long edge of at least `long_edge` when the source allows:
-/// the primary file's largest image (a RAW's full-size JPEG, a JPEG decoded
-/// itself), else a JPEG twin (a Sony ARW only embeds a 1616 px preview).
-/// `None` when no file holds more detail.
 pub fn load_detail(asset: &PhotoAsset, preview_long: u32, long_edge: u32) -> Option<RgbImage> {
     let twins = asset.companions.iter().filter(|c| c.kind == FileKind::Jpeg);
     for file in std::iter::once(&asset.primary).chain(twins) {
@@ -323,24 +281,13 @@ pub(crate) struct AnalysisJob<'a> {
 }
 
 impl AnalysisJob<'_> {
-    #[allow(clippy::too_many_arguments)]
-    fn emit_progress(
-        &self,
-        stage: Stage,
-        done: u32,
-        total: u32,
-        session_done: u32,
-        session_total: u32,
-        current: Option<String>,
-        started: Instant,
-        counts: Option<DecisionCounts>,
-        moves: Option<&[DecisionMove]>,
-    ) {
+    fn emit_progress(&self, started: Instant, step: Step) {
+        let Step { stage, done, total, session_done, session_total, counts, moves } = step;
         let elapsed = started.elapsed().as_secs_f32().max(0.001);
         let rate = session_done as f32 / elapsed;
         let remaining = session_total.saturating_sub(session_done);
         let eta = (rate > 0.0 && remaining > 0).then(|| (remaining as f32 / rate * 1000.0) as u64);
-        let p = Progress { stage, done, total, current, photos_per_second: rate, eta_ms: eta };
+        let p = Progress { stage, done, total, current: None, photos_per_second: rate, eta_ms: eta };
         let mut v = serde_json::to_value(p).unwrap_or_default();
         v["projectId"] = self.project.id.clone().into();
         if let Some(c) = counts {
@@ -354,7 +301,6 @@ impl AnalysisJob<'_> {
         self.engine.events().emit("analysis-progress", v);
     }
 
-    /// Maximum precision is set (open to all users in selo whenever the pack is ready).
     fn wants_maximum(&self) -> bool {
         self.engine.settings.read().precision == Precision::Maximum
     }
@@ -367,8 +313,7 @@ impl AnalysisJob<'_> {
         let started_ms = now_ms();
         let state = engine.state(&pid)?;
 
-        // Fresh scan so new files are picked up.
-        self.emit_progress(Stage::Scanning, 0, 0, 0, 0, None, started, None, None);
+        self.emit_progress(started, Step::at(Stage::Scanning));
         let assets = engine.scan_project(&pid, &self.project.root_path, self.project.recursive)?;
         engine.store.lock().sync_photos(&pid, &assets)?;
         {
@@ -377,13 +322,9 @@ impl AnalysisJob<'_> {
         }
 
         let models = engine.models();
-        // Maximum precision when it is set (and allowed) and the pack is
-        // ready (its models load now and are released after the analysis);
-        // otherwise Standard.
         let wants_maximum = models.is_some() && self.wants_maximum();
         if wants_maximum && engine.maximum_ready() {
-            // Some seconds before the first photo: say so.
-            self.emit_progress(Stage::Loading, 0, 0, 0, 0, None, started, None, None);
+            self.emit_progress(started, Step::at(Stage::Loading));
         }
         let maximum = if wants_maximum { engine.maximum_models() } else { None };
         let precision = if maximum.is_some() { Precision::Maximum } else { Precision::Standard };
@@ -398,12 +339,19 @@ impl AnalysisJob<'_> {
         };
         log::info!("analysis of {pid}: {} photo(s) to process, models {models_id}", todo.len());
 
-        let result = self.analyse(&state, &todo, models.as_deref(), maximum.as_deref(), precision, &models_id, started);
+        let run = Run {
+            todo: &todo,
+            models: models.as_deref(),
+            maximum: maximum.as_deref(),
+            precision,
+            models_id: &models_id,
+            started,
+        };
+        let result = self.analyse(&state, &run);
         drop(maximum);
         engine.release_maximum_models();
         if let Ok(summary) = &result {
             let photos = analysed_in_run(&todo, &state.lock().analyses, started_ms);
-            // The measured speed of the statistics, kept in the library.
             if photos > 0 {
                 let saved =
                     engine.store.lock().save_run(&pid, photos, summary.duration_ms, summary.precision, now_ms());
@@ -415,18 +363,8 @@ impl AnalysisJob<'_> {
         result
     }
 
-    /// Analyse `todo`, save as results come in, then decide and report.
-    #[allow(clippy::too_many_arguments)]
-    fn analyse(
-        &self,
-        state: &Mutex<ProjectState>,
-        todo: &[(PhotoAsset, Need)],
-        models: Option<&cull_ml::ModelSet>,
-        maximum: Option<&cull_ml::MaximumModels>,
-        precision: Precision,
-        models_id: &str,
-        started: Instant,
-    ) -> Result<AnalysisSummary> {
+    fn analyse(&self, state: &Mutex<ProjectState>, run: &Run) -> Result<AnalysisSummary> {
+        let &Run { todo, models, maximum, precision, models_id, started } = run;
         let engine = self.engine;
         let pid = self.project.id.as_str();
         let session_total = todo.len() as u32;
@@ -438,29 +376,25 @@ impl AnalysisJob<'_> {
         };
         if already_done > 0 {
             self.emit_progress(
-                Stage::Analyzing,
-                already_done,
-                project_total,
-                0,
-                session_total,
-                None,
                 started,
-                initial_counts,
-                None,
+                Step {
+                    done: already_done,
+                    total: project_total,
+                    session_total,
+                    counts: initial_counts,
+                    ..Step::at(Stage::Analyzing)
+                },
             );
         }
         // A RAW with a sidecar keeps the ratings another tool wrote there.
         let with_sidecar: HashSet<&str> =
             todo.iter().filter(|(a, _)| a.xmp_sidecar.is_some()).map(|(a, _)| a.id.as_str()).collect();
         let threads = match maximum {
-            // More workers only wait for the pack's heavy models, holding
-            // decoded photos in memory.
             Some(x) => engine.worker_threads().min(x.max_workers()),
             None => engine.worker_threads(),
         };
         let background = engine.settings.read().background;
         if let Some(m) = models {
-            // Normally done when the models loaded: free then.
             m.prepare_for(threads, precision);
         }
         if let Some(x) = maximum {
@@ -475,9 +409,6 @@ impl AnalysisJob<'_> {
 
         let (tx, rx) = crossbeam_channel::bounded::<AnalysisRow>(512);
         std::thread::scope(|scope| -> Result<()> {
-            // Workers: dispatch in natural file order (0, 1, 2, …) across all
-            // worker threads so throughput stays parallel while neighbours are
-            // analysed together (better live grouping & clean partial resume).
             let next_idx = AtomicUsize::new(0);
             scope.spawn(move || {
                 pool.broadcast(|_| {
@@ -490,7 +421,6 @@ impl AnalysisJob<'_> {
                         let Some((asset, need)) = todo.get(idx) else {
                             break;
                         };
-                        // A bug on one photo must not stop the run.
                         let row = std::panic::catch_unwind(AssertUnwindSafe(|| {
                             self.process(asset, *need, models, maximum, models_id, state)
                         }))
@@ -506,7 +436,6 @@ impl AnalysisJob<'_> {
                 drop(tx);
             });
 
-            // Collector (this thread).
             let mut session_done = 0u32;
             let mut batch: Vec<AnalysisRow> = Vec::new();
             let mut pending_views: Vec<String> = Vec::new();
@@ -528,9 +457,7 @@ impl AnalysisJob<'_> {
                 let msg = rx.recv_timeout(Duration::from_millis(200));
                 let disconnected = matches!(msg, Err(crossbeam_channel::RecvTimeoutError::Disconnected));
                 if failure.is_some() {
-                    // Results can no longer be saved: the workers stop at
-                    // their next photo; keep receiving so none of them
-                    // blocks on a full channel.
+                    // Keep receiving: a worker blocked on a full channel would never stop.
                     if disconnected {
                         break;
                     }
@@ -562,8 +489,6 @@ impl AnalysisJob<'_> {
                     for row in batch.drain(..) {
                         st.analyses.insert(row.photo_id.clone(), row);
                     }
-                    // Ratings from the camera, unless the photographer marked
-                    // the photo in the meantime.
                     for (id, mark) in seeded {
                         st.marks.entry(id).or_insert(mark);
                     }
@@ -580,8 +505,6 @@ impl AnalysisJob<'_> {
                         st.decide(&self.project.settings, self.project.target_count);
                         last_decide = Instant::now();
                         live_counts = Some(st.counts());
-                        // Detect reclassifications among already-decided photos so the UI
-                        // can animate representative cards gliding between piles.
                         let mut changed: Vec<(u8, DecisionMove)> = Vec::new();
                         for a in &st.assets {
                             let Some(assessment) = st.assessments.get(&a.id) else { continue };
@@ -621,15 +544,16 @@ impl AnalysisJob<'_> {
                     }
                     last_flush = Instant::now();
                     self.emit_progress(
-                        Stage::Analyzing,
-                        already_done + session_done,
-                        project_total,
-                        session_done,
-                        session_total,
-                        None,
                         started,
-                        live_counts,
-                        (!moves.is_empty()).then_some(moves.as_slice()),
+                        Step {
+                            done: already_done + session_done,
+                            total: project_total,
+                            session_done,
+                            session_total,
+                            counts: live_counts,
+                            moves: (!moves.is_empty()).then_some(moves.as_slice()),
+                            ..Step::at(Stage::Analyzing)
+                        },
                     );
                 }
                 if disconnected {
@@ -641,15 +565,14 @@ impl AnalysisJob<'_> {
 
         let cancelled = self.cancel.load(Ordering::Relaxed);
         self.emit_progress(
-            Stage::Grouping,
-            project_total,
-            project_total,
-            session_total,
-            session_total,
-            None,
             started,
-            None,
-            None,
+            Step {
+                done: project_total,
+                total: project_total,
+                session_done: session_total,
+                session_total,
+                ..Step::at(Stage::Grouping)
+            },
         );
         let latest = engine.store.lock().project(pid)?.unwrap_or_else(|| self.project.clone());
         let (summary, cached_summary) = {
@@ -708,21 +631,20 @@ impl AnalysisJob<'_> {
         }
         engine.invalidate_cache_size();
         self.emit_progress(
-            Stage::Done,
-            project_total,
-            project_total,
-            session_total,
-            session_total,
-            None,
             started,
-            Some(summary.counts),
-            None,
+            Step {
+                done: project_total,
+                total: project_total,
+                session_done: session_total,
+                session_total,
+                counts: Some(summary.counts),
+                ..Step::at(Stage::Done)
+            },
         );
         engine.events().emit("analysis-done", serde_json::to_value(&summary)?);
         Ok(summary)
     }
 
-    /// Analyse one photo, or only regenerate its thumbnail.
     fn process(
         &self,
         asset: &PhotoAsset,
@@ -750,7 +672,6 @@ impl AnalysisJob<'_> {
         }
         let mut exif = decoded.preview.exif.clone();
         if decoded.file.path != asset.primary.path {
-            // Fallback twin decoded: keep the RAW's EXIF when readable.
             if let Ok(e) = cull_decode::read_exif(&asset.primary.path) {
                 exif = e;
             }
@@ -828,10 +749,10 @@ mod tests {
         let assets =
             vec![asset("new", 10), asset("done", 10), asset("changed", 20), asset("failed", 10), asset("old", 10)];
         let analyses: HashMap<String, AnalysisRow> = [
-            row("done", 10, "m2", true),    // up to date (thumbnail lost)
-            row("changed", 10, "m2", true), // file changed since
-            row("failed", 10, "m2", false), // previous error
-            row("old", 10, "m1", true),     // older models
+            row("done", 10, "m2", true),
+            row("changed", 10, "m2", true),
+            row("failed", 10, "m2", false),
+            row("old", 10, "m1", true),
         ]
         .into_iter()
         .map(|r| (r.photo_id.clone(), r))
@@ -848,8 +769,6 @@ mod tests {
                 ("old", Need::Full)
             ]
         );
-        // What this run analysed: `changed` and `old` (re-measured since 1),
-        // not `failed` (still unreadable) nor `done` (thumbnail only).
         let mut after = analyses.clone();
         for id in ["changed", "old"] {
             after.get_mut(id).unwrap().analyzed_at = 5;
@@ -858,7 +777,6 @@ mod tests {
         assert_eq!(analysed_in_run(&todo, &analyses, 5), 0);
     }
 
-    /// Maximum precision and AI search are open to all users in selo.
     #[test]
     fn maximum_precision_and_search_work_without_paywall() {
         let tmp = tempfile::tempdir().unwrap();
@@ -890,7 +808,6 @@ mod tests {
         let shoot = tmp.path().join("shoot");
         std::fs::create_dir_all(&shoot).unwrap();
         let jpeg = cull_decode::encode_jpeg(&RgbImage::from_pixel(32, 24, image::Rgb([90, 120, 150])), 80);
-        // More photos than the results channel holds.
         for i in 0..700 {
             std::fs::write(shoot.join(format!("IMG_{i:04}.jpg")), &jpeg).unwrap();
         }
@@ -905,7 +822,6 @@ mod tests {
         .unwrap();
         engine.set_worker_threads(Some(2));
         let project = engine.open_folder(&shoot, false).unwrap();
-        // The disk fills up: no result can be saved.
         engine.store.lock().execute_for_tests(
             "CREATE TRIGGER full BEFORE INSERT ON analysis BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;",
         );

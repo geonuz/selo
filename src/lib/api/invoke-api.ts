@@ -7,10 +7,6 @@ export type Subscribe = <E extends keyof CullEvents>(
   handler: (payload: CullEvents[E]) => void,
 ) => () => void
 
-/**
- * Builds a `CullApi` on top of a generic command transport. Argument objects
- * use the camelCase parameter names of the contract (`{ projectId, photoIds, patch }`).
- */
 export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
   async function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     try {

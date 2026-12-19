@@ -1,13 +1,6 @@
-//! Validation and benchmark tool for cull-ml.
-//!
-//! ```text
-//! cargo run --release -p cull-ml --example validate -- faces   IMG...
-//! cargo run --release -p cull-ml --example validate -- similar IMG...
-//! cargo run --release -p cull-ml --example validate -- search  "query" IMG...
-//! cargo run --release -p cull-ml --example validate -- bench   THREADS ROUNDS IMG...
-//! cargo run --release -p cull-ml --example validate -- json    IMG...
-//! ```
-//! Models are read from `PELLI_CULL_MODELS` or `models`.
+//! validate -- faces|similar|json IMG...
+//! validate -- search "query" IMG...
+//! validate -- bench THREADS ROUNDS IMG...
 
 use cull_ml::{Acceleration, ModelSet, RuntimeOptions};
 use std::path::{Path, PathBuf};
@@ -131,7 +124,6 @@ fn main() {
             let threads: usize = args[1].parse().expect("threads");
             let rounds: usize = args[2].parse().expect("rounds");
             let imgs: Vec<image::RgbImage> = args[3..].iter().map(|p| load(p)).collect();
-            // Warm-up: one pass per thread so every pooled session exists.
             std::thread::scope(|s| {
                 for _ in 0..threads {
                     s.spawn(|| models.analyze(&imgs[0]).expect("warm-up"));
@@ -165,8 +157,6 @@ fn main() {
             );
         }
         "scale" => {
-            // Downscale each photo so that its largest face has the given
-            // inter-ocular distance, then report the eye states of that face.
             let targets: Vec<f32> = args[1].split(',').map(|v| v.parse().expect("iod")).collect();
             for p in &args[2..] {
                 let img = load(p);
@@ -184,7 +174,6 @@ fn main() {
                         image::imageops::FilterType::Triangle,
                     );
                     let o = models.analyze(&small).expect("analyze");
-                    // The same face: the largest one.
                     let fmt = |v: Option<f32>| v.map(|v| format!("{v:.2}")).unwrap_or_else(|| "-".into());
                     match o.faces.first() {
                         Some(g) => line.push_str(&format!("\t{t}:{}/{}", fmt(g.right_eye_open), fmt(g.left_eye_open))),
@@ -219,9 +208,6 @@ fn main() {
     }
 }
 
-/// CPU time of the calling thread (Linux; 0 elsewhere). With
-/// `intra_threads = 1` all inference runs on the calling thread, so this is
-/// the cost of `analyze` independent of other load on the machine.
 fn thread_cpu_ns() -> usize {
     std::fs::read_to_string("/proc/thread-self/schedstat")
         .ok()
@@ -229,7 +215,6 @@ fn thread_cpu_ns() -> usize {
         .unwrap_or(0)
 }
 
-/// Print `log` warnings to stderr without pulling a logger crate.
 fn env_logger_lite() {
     struct L;
     impl log::Log for L {

@@ -1,17 +1,7 @@
-//! What the computer can take (memory, cores, efficiency cores) and how the
-//! analysis workers run on it: the background mode's thread count and
-//! priority (`AppSettings::background`: efficiency cores at a low priority,
-//! so the computer stays fluid for Lightroom or a browser during the
-//! analysis).
-
-/// Worker threads of the background mode for `cores` logical cores when the
-/// number of efficiency cores is unknown: half of them.
 fn half_cores(cores: usize) -> usize {
     (cores / 2).max(2)
 }
 
-/// Efficiency cores of an Apple Silicon Mac (`hw.perflevel1.logicalcpu`);
-/// `None` elsewhere or on a Mac with a single kind of core.
 pub fn efficiency_cores() -> Option<usize> {
     #[cfg(target_os = "macos")]
     {
@@ -30,25 +20,11 @@ pub fn efficiency_cores() -> Option<usize> {
     }
 }
 
-/// Worker threads of the background mode: one per efficiency core on Apple
-/// Silicon (that is where background-QoS threads run), half the cores
-/// elsewhere.
 pub fn background_threads() -> usize {
     efficiency_cores().unwrap_or_else(|| half_cores(cpu_cores())).clamp(1, 32)
 }
 
-/// Sets the priority of the calling thread for analysis work: background
-/// or not (user-initiated QoS on macOS, every core). Called by each analysis
-/// worker when it starts. No-op on other systems than macOS and Windows.
-///
-/// Background on macOS is the background QoS class, which the scheduler
-/// keeps on the efficiency cores. Measured on an M4 (4 P + 6 E cores), with a
-/// CPU-bound job of 4 processes in the foreground: it kept ~32% of its speed
-/// beside a normal analysis, ~53% beside one at utility QoS (which still
-/// takes the performance cores when they are free), ~80% beside one at
-/// background QoS. Its I/O is throttled when other I/O is pending: the
-/// analysis yields to an import in Lightroom too. Windows: below-normal
-/// priority.
+/// Background QoS keeps macOS threads on the efficiency cores; Windows gets below-normal priority.
 pub fn set_worker_priority(background: bool) {
     #[cfg(target_os = "macos")]
     {
@@ -80,7 +56,6 @@ pub fn set_worker_priority(background: bool) {
     }
 }
 
-/// Total physical memory in bytes, when the OS tells us.
 pub fn total_memory_bytes() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
@@ -111,7 +86,6 @@ pub fn total_memory_bytes() -> Option<u64> {
     }
 }
 
-/// Logical cores.
 pub fn cpu_cores() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
 }
@@ -146,8 +120,6 @@ pub fn arch() -> &'static str {
     }
 }
 
-/// Keeps a long job (analysis, Maximum pack, export) from hitting idle
-/// system sleep on Windows until dropped.
 pub struct KeepAwake {
     /// Not `Send`: Windows ties the request to the calling thread.
     _thread: std::marker::PhantomData<*const ()>,
@@ -192,7 +164,6 @@ mod tests {
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             assert!(efficiency_cores().is_some_and(|e| e < cpu_cores()));
         }
-        // Callable from any thread.
         std::thread::spawn(|| set_worker_priority(true)).join().unwrap();
     }
 

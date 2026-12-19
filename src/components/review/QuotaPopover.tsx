@@ -5,12 +5,11 @@ import { cn } from '@/lib/cn'
 import type { ProjectSummary } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { notify } from '@/lib/notify'
 import { parseTargetCount, type QuotaStatus } from '@/lib/retouch'
 import { useReviewStore } from '@/store/review-store'
 import { QuotaPresets } from './QuotaPresets'
+import { notifyError } from '@/lib/notify-error'
 
-/** Gauge of the photos selected against the target, with its editor. `analyzed`: the AI can refill the selection. */
 export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSummary; quota: QuotaStatus | null; analyzed: boolean }) {
   const t = useT()
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
@@ -38,8 +37,8 @@ export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSum
       await updateProjectMeta({ targetCount: draftCount, reserveCount: 0 })
       await recompute(project.settings)
       setGoalOpen(false)
-    } catch {
-      notify({ title: t('errors.generic'), tone: 'danger' })
+    } catch (error) {
+      notifyError(error)
     } finally {
       setSavingGoal(false)
     }

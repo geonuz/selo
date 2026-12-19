@@ -147,18 +147,12 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   return null
 }
 
-/**
- * Brief confirmation centred over the photos when one photo is marked ("Gardée",
- * "★★★", "Étiquette rouge"…), like Lightroom. Marks of a multi-selection get a
- * toast instead (review store).
- */
 export function MarkFlash() {
   const t = useT()
   const project = useReviewStore((s) => s.project)
   const flash = useReviewStore((s) => s.flash)
   const reduce = useReducedMotion()
   const [shown, setShown] = useState<Flash | null>(null)
-  // Only the marks made while this view is up, not the last one when it mounts.
   const mountSeq = useRef(flash?.seq ?? 0)
 
   useEffect(() => {

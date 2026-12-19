@@ -37,12 +37,12 @@ import {
   type ViewFilters,
 } from '@/lib/review/view'
 import { usePrefsStore } from './prefs-store'
+import { notifyError } from '@/lib/notify-error'
 
 export interface SearchState {
   query: string
   status: 'idle' | 'loading' | 'done' | 'error'
   hits: Record<string, number> | null
-  /** sort to restore when the search is cleared */
   previousSort: SortKey
 }
 
@@ -55,27 +55,18 @@ interface UndoEntry {
 let undoSeq = 0
 
 export interface MarkOptions {
-  /** explicit targets (default: selection, else focus) */
   ids?: string[]
-  /** auto-advance override (default: preference, single target only) */
   advance?: boolean
 }
 
-/** "Choose this one": who wins, and against what (default: the rest of its burst). */
 export interface ChooseOptions {
-  /** the photo kept (default: the focus) */
   id?: string
-  /** photos shown next to it (a compare page): all rejected */
   seen?: string[]
-  /** the competing photos: only the selected ones are rejected (default: its burst) */
   pool?: string[]
-  /** leave the burst afterwards (default: the auto-advance preference) */
   advance?: boolean
 }
 
-/** A single photo was just marked: what the confirmation overlay shows. */
 export interface MarkFlash {
-  /** changes on every mark, so the same mark twice shows twice */
   seq: number
   patch: Partial<UserMark>
 }
@@ -98,11 +89,8 @@ export interface ReviewState extends Derived {
   scenes: Scene[]
   filters: ViewFilters
   search: SearchState
-  /** the photo under the cursor: a visible photo, or a frame of the closed stack being walked */
   focusId: string | null
-  /** where the focus is shown in `visibleIds` (`slotOf`): itself, or its stack's slot */
   focusSlot: string | null
-  /** the closed stack whose frames the cursor walks (⌥← ⌥→), null otherwise */
   walkGroupId: number | null
   selection: Record<string, true>
   selectionCount: number
@@ -110,11 +98,8 @@ export interface ReviewState extends Derived {
   columns: number
   undoStack: UndoEntry[]
   recomputing: boolean
-  /** last mark of a single photo (multi-selection marks get a toast instead) */
   flash: MarkFlash | null
-  /** 2-person joint selection mode active */
   jointMode: boolean
-  /** active voter in joint mode ('a' = Reviewer A, 'b' = Reviewer B) */
   activeReviewer: 'a' | 'b'
 
   load: (data: ProjectData, options?: { keepView?: boolean }) => void
@@ -139,11 +124,9 @@ export interface ReviewState extends Derived {
   selectAllVisible: () => void
   clearSelection: () => void
   move: (dir: Direction) => void
-  /** previous (-1) / next (1) frame of the focused photo's burst; a closed stack stays closed */
   moveInGroup: (delta: -1 | 1) => void
   mark: (patch: Partial<UserMark>, options?: MarkOptions) => Promise<void>
   markMany: (changes: MarkChange[], focusId?: string | null) => Promise<void>
-  /** keeps a photo and rejects the selected photos competing with it (S, compare); one undo */
   choose: (options?: ChooseOptions) => Promise<void>
   undo: () => Promise<void>
   runSearch: (query: string) => Promise<void>
@@ -156,7 +139,6 @@ const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, previ
 
 type Base = Pick<ReviewState, 'photos' | 'dateOrder' | 'groups' | 'filters' | 'search' | 'visibleIds' | 'groupRows'>
 
-/** Recomputes the derived lists in a single pass, keeping array identity when nothing moved. */
 function derive(s: Base): Derived {
   const data = { photos: s.photos, dateOrder: s.dateOrder, groups: s.groups }
   const hits = s.search.hits
@@ -184,7 +166,6 @@ function burstOfState(s: Pick<ReviewState, 'photos' | 'groups'>): BurstOf {
   }
 }
 
-/** Keeps the focus valid once the visible list changed: still shown (or in its stack's slot), else what took its slot. */
 function settleFocus(prevVisible: readonly string[], visible: readonly string[], focusId: string | null, burstOf: BurstOf): string | null {
   if (!visible.length) return null
   if (focusId && slotOf(focusId, visible, burstOf)) return focusId
@@ -193,11 +174,6 @@ function settleFocus(prevVisible: readonly string[], visible: readonly string[],
   return visible[Math.min(Math.max(index, 0), visible.length - 1)]
 }
 
-/**
- * Focus, its slot and the walk, consistent: a frame hidden in a closed stack
- * means the cursor walks that stack; on the stack's cover, the walk goes on
- * only if it was already under way (`walk`).
- */
 function placeFocus(
   s: Pick<ReviewState, 'photos' | 'groups' | 'filters'>,
   visible: readonly string[],
@@ -221,7 +197,7 @@ function pruneSelection(selection: Record<string, true>, visible: readonly strin
   const present = new Set(visible)
   if (keys.every((k) => present.has(k))) return selection
   const next: Record<string, true> = {}
-  keys.forEach((k) => present.has(k) && (next[k] = true))
+  for (const k of keys) if (present.has(k)) next[k] = true
   return next
 }
 
@@ -255,7 +231,6 @@ const initial = {
 } satisfies Partial<ReviewState>
 
 export const useReviewStore = create<ReviewState>((set, get) => {
-  /** Applies a state change, re-deriving lists (or reusing precomputed derived state) and settling focus/selection. */
   const update = (patch: Partial<ReviewState>, explicitFocus?: string | null, precomputed?: Derived) => {
     const s = get()
     const next = { ...s, ...patch }
@@ -267,7 +242,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     set({ ...patch, ...derived, ...placed, selection, selectionCount: Object.keys(selection).length })
   }
 
-  /** Moves the cursor (no re-derivation): a single focus, no multi-selection. */
   const moveTo = (focusId: string, walk: number | null) => {
     const s = get()
     set({ ...placeFocus(s, s.visibleIds, focusId, walk), anchorId: focusId, selection: {}, selectionCount: 0 })
@@ -292,7 +266,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     return { photos, before, after }
   }
 
-  /** Sends marks to the engine; rolls back only photos still holding our value on failure. */
   const persist = async (
     projectId: string,
     changes: MarkChange[],
@@ -308,7 +281,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       let photos: Record<string, PhotoView> | null = null
       for (const p of fresh) {
         const local = current[p.id]
-        // Keep newer local edits; only update store if the engine changed decision/status/thumbUrl.
         if (local && JSON.stringify(local.mark) === JSON.stringify(p.mark)) {
           const nextThumb = p.thumbUrl ?? local.thumbUrl
           if (local.decision !== p.decision || local.status !== p.status || local.thumbUrl !== nextThumb) {
@@ -429,13 +401,14 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         await get().mark({ flag }, { ...options, ids })
         return
       }
-      // Every selected photo is already in `target`: toggle each out using its AI fallback.
       const buckets: Record<string, string[]> = {}
       for (const id of ids) {
         const photo = s.photos[id]
         if (!photo) continue
         const f = toggledFlagForDecision(photo, target)
-        ;(buckets[f] ??= []).push(id)
+        const bucket = buckets[f] ?? []
+        bucket.push(id)
+        buckets[f] = bucket
       }
       const changes: MarkChange[] = Object.entries(buckets).map(([f, list]) => ({
         ids: list,
@@ -484,12 +457,13 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         reviewerB: patch.reviewerB !== undefined ? patch.reviewerB.trim() : prev.reviewerB,
         sceneLabels: nextSceneLabels,
       }
+      const nextLabels = patch.sceneLabels
       const nextScenes =
-        patch.sceneLabels
+        nextLabels
           ? s.scenes.map((sc) => {
               const key = String(sc.id)
-              if (!(key in patch.sceneLabels!)) return sc
-              const trimmed = patch.sceneLabels![key].trim()
+              if (!(key in nextLabels)) return sc
+              const trimmed = nextLabels[key].trim()
               return { ...sc, label: trimmed || null }
             })
           : s.scenes
@@ -497,16 +471,15 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       try {
         const saved = await api().updateProjectMeta(s.projectId, patch)
         if (get().projectId === s.projectId) set({ project: saved })
-      } catch {
+      } catch (error) {
         if (get().projectId === s.projectId) set({ project: prev, scenes: s.scenes })
-        notify({ title: t('errors.generic'), tone: 'danger' })
+        notifyError(error)
       }
     },
     setColumns: (columns) => {
       if (columns !== get().columns) set({ columns })
     },
 
-    // A frame of the walked stack (the inspector's strip) keeps the walk going.
     focus: (id) => {
       if (id) moveTo(id, get().walkGroupId)
       else set({ focusId: null, focusSlot: null, walkGroupId: null, anchorId: null, selection: {}, selectionCount: 0 })
@@ -515,7 +488,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const s = get()
       const next = clickSelection(s, id, mods, s.visibleIds, burstOfState(s))
       const count = Object.keys(next.selection).length
-      // A single selected photo is just the focus.
       const selection = count > 1 ? next.selection : {}
       set({ ...next, ...placeFocus(s, s.visibleIds, next.focusId, s.walkGroupId), selection, selectionCount: count > 1 ? count : 0 })
     },
@@ -526,7 +498,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     },
     clearSelection: () => set({ selection: {}, selectionCount: 0 }),
 
-    // ← → leave a walked stack from its slot, to the neighbouring slots.
     move: (dir) => {
       const s = get()
       const burstOf = burstOfState(s)
@@ -542,8 +513,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       if (next && next !== (s.focusSlot ?? s.focusId)) moveTo(next, null)
     },
 
-    // The cursor goes through every frame, whatever its decision; a closed
-    // stack stays closed and shows the frame under the cursor (G unfolds it).
     moveInGroup: (delta) => {
       const s = get()
       const focusId = s.focusId
@@ -564,7 +533,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const ids = options.ids ?? markTargets(s, s.visibleIds)
       if (!ids.length) return
       let finalPatch = patch
-      // Pressing a colour label again removes it (Lightroom behaviour).
       if (patch.label && patch.label !== 'none' && ids.every((id) => s.photos[id]?.mark.label === patch.label)) {
         finalPatch = { ...patch, label: 'none' }
       }
@@ -577,7 +545,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const next = { ...s, photos }
       const derived = derive(next)
       const burstOf = burstOfState(next)
-      // Walking a closed stack: auto-advance goes to its next frame, then leaves it.
       const walked = single && s.walkGroupId !== null && ids[0] === s.focusId ? s.groups[s.walkGroupId] : undefined
       const walk = walked ? burstFrames(walked, s, s.filters, s.search.hits) : null
       const focusId = single ? focusAfterMark(prevVisible, derived.visibleIds, ids[0], advance, burstOf, walk) : settleFocus(prevVisible, derived.visibleIds, s.focusId, burstOf)
@@ -602,12 +569,10 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const pool = options.pool ?? (gid === null ? [] : (s.groups[gid]?.photoIds ?? []))
       const changes = chooseChanges(s.photos, winner, { seen: options.seen, pool })
       const rejected = changes[1]?.ids ?? []
-      // Nothing competes with it: a plain keep.
       if (!rejected.length) {
         await get().mark({ flag: 'pick' }, { ids: [winner], advance: options.advance })
         return
       }
-      // The burst is decided: auto-advance leaves it.
       const advance = options.advance ?? usePrefsStore.getState().autoAdvance
       const after = derive({ ...s, photos: applyLocal(changes).photos }).visibleIds
       const focusId = advance ? focusAfterMark(s.visibleIds, after, winner, true, burstOfState(s)) : winner
@@ -625,7 +590,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const s = get()
       const projectId = s.projectId
       if (!projectId) return
-      // Keeping the best of a burst rejects the others: one "keep" says it.
       const flags = changes.map((c) => c.patch.flag)
       if (flags.includes('pick')) playSound('keep')
       else if (flags.includes('reject')) playSound('reject')
@@ -639,7 +603,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const s = get()
       const entry = s.undoStack[s.undoStack.length - 1]
       if (!entry || entry.projectId !== s.projectId) return
-      // Group photos sharing the same previous mark: one engine call per value.
       const byMark = new Map<string, { ids: string[]; patch: UserMark }>()
       for (const [id, mark] of Object.entries(entry.before)) {
         const key = JSON.stringify(mark)
@@ -690,7 +653,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
           search: { query: q, status: 'done', hits, previousSort },
           filters: { ...cur.filters, sort: 'relevance' },
         })
-        // Results only in other tabs (the review opens on "to review"): show them all.
         const counts = get().tabCounts
         if (counts[get().filters.tab] === 0 && counts.all > 0) update({ filters: { ...get().filters, tab: 'all' } })
       } catch {

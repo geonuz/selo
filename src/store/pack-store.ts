@@ -5,17 +5,11 @@ import { formatBytes } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { useAppStore } from './app-store'
+import { notifyError } from '@/lib/notify-error'
 
-/**
- * The optional Maximum pack, part of Plus: its download, and the precision
- * the photographer picked. Choosing 'maximum' without Plus opens the Plus
- * dialog; with Plus it starts (or resumes) the download; going back to
- * 'standard' pauses a download in progress.
- */
 interface PackState {
   pack: ModelPack | null
   load: () => Promise<void>
-  /** engine event */
   onPack: (pack: ModelPack) => void
   choose: (precision: Precision) => Promise<void>
   download: () => Promise<void>
@@ -25,16 +19,13 @@ interface PackState {
 
 const busy = (pack: ModelPack | null) => pack?.state.status === 'downloading' || pack?.state.status === 'preparing'
 
-/** The engine keeps this much free beyond the pack (`DISK_MARGIN` in modelpack.rs). */
 const DISK_MARGIN = 256 * 1024 * 1024
 
-/** Free space the Maximum pack still needs: what is left to download, plus the margin. */
 export function packSpaceNeeded(pack: ModelPack): number {
   const received = pack.state.status === 'failed' || pack.state.status === 'downloading' ? pack.state.receivedBytes : 0
   return Math.max(0, pack.sizeBytes - received) + DISK_MARGIN
 }
 
-/** A full disk is said wherever the download was started from, not only in the precision card. */
 function notifyDiskFull(pack: ModelPack) {
   notify({
     title: t('errors.diskFullTitle'),
@@ -49,8 +40,8 @@ export const usePackStore = create<PackState>((set, get) => ({
   load: async () => {
     try {
       set({ pack: await api().modelPack() })
-    } catch {
-      /* an engine without the pack: the setting stays hidden */
+    } catch (error) {
+      notifyError(error)
     }
   },
 
@@ -58,7 +49,6 @@ export const usePackStore = create<PackState>((set, get) => ({
     const before = get().pack?.state.status
     set({ pack })
     if (pack.state.status === 'ready' && before !== 'ready') {
-      // The capabilities say whether the Maximum models load.
       void api()
         .appInfo()
         .then((appInfo) => useAppStore.setState({ appInfo }))
@@ -95,7 +85,7 @@ export const usePackStore = create<PackState>((set, get) => ({
     try {
       set({ pack: await api().cancelModelPack() })
     } catch (error) {
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     }
   },
 
@@ -104,7 +94,7 @@ export const usePackStore = create<PackState>((set, get) => ({
       set({ pack: await api().removeModelPack() })
       useAppStore.setState({ appInfo: await api().appInfo() })
     } catch (error) {
-      notify({ title: t('errors.generic'), description: toCullError(error).message, tone: 'danger' })
+      notifyError(error)
     }
   },
 }))

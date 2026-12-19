@@ -5,7 +5,6 @@ import { CRITERIA_GROUPS, type Criterion, type CriterionKey } from '@/lib/criter
 import { useT, type TKey } from '@/lib/i18n'
 import { CRITERION_TEXT, criterionDisabled, criterionHint, criterionIcon } from './CriteriaList'
 
-/** Short names, the review's own words for what it flags. */
 const CHIP_TEXT: Record<CriterionKey, TKey> = {
   detectBlur: 'reasonPlural.blurry',
   detectMotionBlur: 'reasonPlural.motionBlur',
@@ -20,12 +19,6 @@ const CHIP_TEXT: Record<CriterionKey, TKey> = {
 
 const ALL: Criterion[] = CRITERIA_GROUPS.flatMap((g) => g.criteria)
 
-/**
- * Every criterion at a glance, each chip a switch: a check is lit when on
- * and struck through when off; artistic blur, an option rather than a check,
- * comes last and lights up in violet. All chips are always there, so turning
- * one off never moves the others.
- */
 export function CriteriaChips({ value, onChange }: { value: CullSettings; onChange: (patch: Partial<CullSettings>) => void }) {
   const checks = ALL.filter((c) => c.reason !== null)
   const options = ALL.filter((c) => c.reason === null)

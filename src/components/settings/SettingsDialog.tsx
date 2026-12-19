@@ -96,7 +96,6 @@ function GeneralPanel() {
   const includeSubfolders = usePrefsStore((s) => s.includeSubfolders)
   const setIncludeSubfolders = usePrefsStore((s) => s.setIncludeSubfolders)
   if (!settings) return null
-  // Memory is sold in binary gigabytes: 16 GiB reads "16 Go".
   const machine = info?.memoryBytes
     ? t('settings.general.machine', {
         cores: info.cpuCores,
@@ -140,7 +139,6 @@ function GeneralPanel() {
   )
 }
 
-/** Default criteria: what the AI checks in every new shoot. */
 function AnalysisPanel() {
   const t = useT()
   const stored = useAppStore((s) => s.settings?.cull)

@@ -1,19 +1,8 @@
-//! Perceptual hashes (64 bits each).
-//!
-//! * pHash: luma area-resampled to 32×32 (aspect ignored), 2D DCT-II, the 8×8
-//!   lowest frequencies *excluding* the DC row and column (pHash.org layout:
-//!   coefficients 1..=8 × 1..=8), bit = coefficient > median of the 64.
-//!   Robust to resizing, recompression, mild exposure and colour changes.
-//! * dHash: luma resampled to 9×8, bit = pixel brighter than its right
-//!   neighbour. Cheap second opinion, used together with pHash for exact
-//!   duplicates.
-//!
-//! Bits are packed row-major, most significant bit first.
+//! pHash follows the pHash.org layout: DCT coefficients 1..=8 x 1..=8, without the DC row and column.
 
 use crate::prep::{resize_exact, Gray};
 use std::sync::OnceLock;
 
-/// Hamming distance between two 64-bit hashes.
 pub(crate) fn hamming(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
@@ -37,7 +26,6 @@ pub(crate) fn phash(g: &Gray) -> u64 {
         return 0;
     }
     let c = cos_table();
-    // Row transform: t[y][v] = Σ_x f[y][x] c[v][x], v in 1..=8.
     let mut t = [[0f32; 8]; 32];
     for (ty, row) in t.iter_mut().zip(small.px.as_chunks::<32>().0) {
         for (v, out) in ty.iter_mut().enumerate() {
@@ -54,8 +42,6 @@ pub(crate) fn phash(g: &Gray) -> u64 {
             coeffs[(u - 1) * 8 + (v - 1)] = acc;
         }
     }
-    // A flat image has only rounding noise in its AC coefficients: hash it
-    // to 0 instead of to random bits.
     if coeffs.iter().all(|v| v.abs() < 0.05) {
         return 0;
     }
@@ -76,13 +62,9 @@ pub(crate) fn dhash(g: &Gray) -> u64 {
     }))
 }
 
-/// Measurements of two exact copies may differ by at most this much (focus
-/// score, mean luma): a re-export or a resized copy keeps them, a blurred or
-/// re-exposed frame of the same scene (same hashes!) does not.
 pub(crate) const COPY_FOCUS_TOL: f32 = 0.02;
 pub(crate) const COPY_LUMA_TOL: f32 = 0.01;
 
-/// What exact-copy detection looks at for one photo.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CopyKey {
     pub phash: u64,
@@ -91,8 +73,6 @@ pub(crate) struct CopyKey {
     pub luma: f32,
 }
 
-/// Sets (size ≥ 2) of exact copies: identical pHash and dHash (flat frames,
-/// hashed to 0, excepted) and the same measurements within tolerance.
 pub(crate) fn exact_copy_sets(items: &[CopyKey]) -> Vec<Vec<usize>> {
     let mut buckets: std::collections::HashMap<(u64, u64), Vec<usize>> = Default::default();
     for (i, k) in items.iter().enumerate() {

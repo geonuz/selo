@@ -1,194 +1,3 @@
-//! Scoring and verdicts: the decision logic of Pelli Instant.
-//!
-//! Everything here is a pure function of the per-photo facts, the groups and
-//! the settings, cheap enough (≈1 ms for 5 000 photos) to be re-run live when
-//! the photographer moves the sensitivity slider. The score itself does not
-//! depend on the sensitivity, only the verdict thresholds do, so the ranking
-//! inside a group never changes when the slider moves.
-//!
-//! # 0. The subject
-//!
-//! The **main face** is the largest face detected with confidence ≥ 0.8
-//! (`MAIN_FACE_CONFIDENCE`) **that the face mesh recognises as a face**
-//! (presence ≥ 0.5), at least 0.15% of the frame. YuNet boxes a bicycle part
-//! or a hand at 0.6-0.75 now and then; the mesh does not see a face there.
-//! When the mesh never ran on the shoot (model missing),
-//! the confidence alone decides. Without a main face the photo is judged on
-//! the frame only.
-//!
-//! # 1. Sub-scores (all in `[0, 1]`, shown in the inspector)
-//!
-//! * **focus** — the frame focus score (sharpest tiles of the frame). With a
-//!   main face it is `0.6 × face + 0.4 × frame`, the face focus being that of
-//!   its sharpest eye at a fixed inter-ocular distance (`eye_sharpness`).
-//!   Then reduced by up to 50% for motion blur (`× (1 − 0.5 × motion_blur)`,
-//!   not when motion blur detection is off).
-//! * **exposure** — the exposure score (stops off, tolerant of low/high
-//!   key). With a main face covering ≥ 0.3% of the frame it is judged on the
-//!   face **skin**, the frame counting at most one stop beyond it
-//!   (`exposure::with_skin`): a backlit portrait on a blown sky, a lit face in
-//!   a dark workshop are well exposed. A face the skin finds badly exposed
-//!   in a frame that is not (shade, sunglasses, a blown face) goes to review
-//!   at most: rejecting needs the frame's own reading to block too.
-//! * **eyes** — openness of the main face's eyes: the **less open** of both
-//!   eyes when both are visible (a laugh closes both; one eye misread as open
-//!   must not win), as read by cull-ml (blendshapes, else eye aspect ratio). In
-//!   group photos (≥ 3 faces at least a quarter of the main face's size) it
-//!   is `0.5 × main openness + 0.5 × share of faces with open eyes`. `None`
-//!   without faces or eye data.
-//! * **aesthetic** — the LAION aesthetic score made relative to the shoot:
-//!   `z = (a − median) / spread` (spread = 1.48 × MAD, at least 0.35), mapped
-//!   through a logistic (`0.5` = the shoot's median photo). On small shoots
-//!   (< ~20 photos) it is blended with an absolute scale centred on 5.0.
-//! * **uniqueness** — `1 / √n` for a photo in a group of `n` similar shots,
-//!   1 for a unique moment (and in every group when grouping is off).
-//!
-//! # 2. Overall score (0..100)
-//!
-//! Weighted mean of the available sub-scores: focus 0.50, exposure 0.20,
-//! eyes 0.15, uniqueness 0.05, and the aesthetic, whose weight is set so it
-//! makes exactly **10%** of the mean whatever else is available (generic
-//! "pretty picture" scores prefer landscapes to product details and calm
-//! faces to laughter: a tie-breaker, not a judge). A detection disabled in
-//! the settings removes its sub-score from the mean: focus when the three
-//! blur detections are off, exposure when the detection of the photo's
-//! direction is off, eyes when closed-eye detection is off. Technical
-//! failures cannot be compensated by a nice composition: when the weaker of
-//! focus and exposure is below 0.5, the mean is multiplied by
-//! `0.6 + 0.8 × weakest`. Eyes and aesthetic are not part of this lock: a
-//! laugh with squinted eyes is not a technical failure.
-//!
-//! # 3. Defects
-//!
-//! Each technical quality `q` (frame focus, main face focus, exposure) is
-//! judged both **absolutely** and **relative to the shoot**: the shoot
-//! reference is the 75th percentile of `q` over the project (blended with a
-//! prior on small projects), i.e. "what a good frame looks like with this
-//! camera, lens and light". With the thresholds of the table below:
-//!
-//! * **blocking** (Reject) when `q < obvious`, or when `q < abs` *and*
-//!   `q < rel × reference`;
-//! * **soft** (Maybe) when `q < soft_abs` *and* `q < soft_rel × reference`.
-//!
-//! The relative test is what keeps a whole dim reception or a vintage-lens
-//! session from being rejected, while a frame far below its siblings is.
-//!
-//! | quality (reason)                 | | Strict | Balanced | Lenient |
-//! |----------------------------------|-|--------|----------|---------|
-//! | frame focus (`Blurry`)           | obvious / abs / rel | 0.20 / 0.50 / 0.75 | 0.12 / 0.30 / 0.60 | 0.05 / 0.12 / 0.40 |
-//! |                                  | soft abs / rel      | 0.70 / 0.88 | 0.50 / 0.80 | 0.25 / 0.55 |
-//! | face focus (`SubjectOutOfFocus`) | obvious / abs / rel | 0.15 / 0.40 / 0.70 | 0.08 / 0.28 / 0.55 | 0.03 / 0.12 / 0.35 |
-//! |                                  | soft abs / rel      | 0.55 / 0.85 | 0.42 / 0.72 | 0.22 / 0.50 |
-//! | exposure (`Under/Overexposed`)   | obvious / abs / rel | 0.15 / 0.40 / 0.65 | 0.06 / 0.25 / 0.50 | 0.02 / 0.08 / 0.30 |
-//! |                                  | soft abs / rel      | 0.65 / 0.80 | 0.50 / 0.70 | 0.25 / 0.50 |
-//! | motion blur (`MotionBlur`)       | soft / blocking / obvious | 0.30 / 0.50 / 0.85 | 0.40 / 0.65 / 0.90 | 0.60 / 0.85 / 0.97 |
-//! | eyes: openness below = closed    | | 0.50 | 0.35 | 0.20 |
-//! | eyes closed on a portrait        | | Reject (soft: Maybe below 0.65) | not flagged | not flagged |
-//! | eyes: share of closed faces (group photo) soft / blocking | | > 0 / 0.15 | 0.15 / (Maybe) 0.30 | 0.30 / (Maybe) 0.50 |
-//! | Maybe margin inside a burst (points) | | 2 | 4 | 7 |
-//!
-//! Notes:
-//! * **A sharp main face wins.** When the main face covers ≥ 0.5% of the
-//!   frame and its focus is ≥ 0.75, the subject is in focus: frame-level
-//!   `Blurry` and `MotionBlur` are not raised and motion does not lower the
-//!   focus sub-score (long hair, fur or a textured wall can look
-//!   directional; a shallow depth of field can leave little sharp area).
-//!   Under motion at the sensitivity's blocking level, the face must be
-//!   ≥ 0.9 to overrule it: camera shake smears the eyes across the movement,
-//!   but the lids along it stay sharp enough to read 0.8. Between 0.75 and
-//!   0.9 the frame-level defects only send the photo to review (flash
-//!   ghosting, a moving hand).
-//! * `SubjectOutOfFocus` is only raised when the frame itself is not blurry,
-//!   on a main face (confirmed by the mesh), and never when **another face**
-//!   of the photo is sharp (a blurred foreground figure, the subject sharp
-//!   behind) or when the **head is turned away or bent** (`|yaw| > 50°`,
-//!   `|pitch| > 25°`, `|roll| > 35°`: looking down at the work, a profile,
-//!   eyes out of view); it can only block when the main face covers ≥ 1.2%
-//!   of the frame (a smaller soft face may be a figure behind the subject
-//!   seen from the back: the photo goes to review).
-//! * Eyes are only read on faces covering at least `EYES_MIN_AREA` (0.3%) of
-//!   the frame: smaller ones never raise `EyesClosed` nor count in the eyes
-//!   sub-score.
-//! * `EyesClosed`: on a **group photo** (≥ 3 comparable faces), the share of
-//!   faces with closed eyes, on every sensitivity (Maybe only, except on
-//!   Strict). On a **portrait**, only Strict flags it (eyes closed, or almost
-//!   closed: below the threshold + 0.15): a kiss, a prayer, a look down at
-//!   the bouquet, a laugh or the sun close the eyes on purpose, and the eye
-//!   model cannot tell. In a burst the frame with open eyes wins through the
-//!   score (eyes are 15% of it); a frame left out of its group with its eyes
-//!   closed carries `EyesClosed` next to `Duplicate`, as an explanation.
-//! * Exposure direction: `Overexposed` when the photo reads bright (the
-//!   skin's over-reading wins, or the frame's mean luma ≥ 0.5), otherwise
-//!   `Underexposed`.
-//! * A detection disabled in the settings never produces its reason. Each
-//!   softness is first attributed to one cause (motion, frame defocus, the
-//!   subject), then dropped if that cause's detection is off: with motion blur
-//!   detection off, a frame softened by motion is not called `Blurry`
-//!   instead, and with frame blur detection off, a blurry frame is not called
-//!   `SubjectOutOfFocus` instead.
-//!
-//! ## Artistic blur (`artistic_blur`)
-//!
-//! For photographers who use a shallow depth of field, bokeh, a blurred
-//! foreground or blur on purpose: a soft area must not count against a photo.
-//! The frame score is that of its sharpest tiles (`PEAK_TILES`), so a
-//! very small sharp subject on bokeh can still read as soft; and the face
-//! focus measure, even on the eyes, cannot tell a focus missed by accident
-//! from a sharp plane chosen elsewhere. The option is therefore conservative
-//! and uses the frame only:
-//!
-//! * frame-level `Blurry` and `MotionBlur` reject only at the `obvious`
-//!   level of the table (nothing in the frame is sharp, or strong shake); a
-//!   blocking level only sends the photo to review; a soft level is not
-//!   flagged at all;
-//! * `SubjectOutOfFocus` is never raised (whatever its own switch says);
-//! * scores are unchanged: the face still weighs in the focus sub-score as
-//!   above, and a sharp main face still overrides the frame-level measures
-//!   as without the option.
-//!
-//! Limits: a photo whose only sharp spot is very small still goes to review
-//! when its frame score is blocking; a truly missed focus with a sharp
-//! background is no longer flagged (that is what `SubjectOutOfFocus` would
-//! catch); a soft photo made on purpose (dreamy effect, intentional camera
-//! movement) is still rejected when nothing in it is sharp: for such work,
-//! turn the blur detections off.
-//!
-//! # 4. Verdicts
-//!
-//! 1. **Exact copies** (identical pHash and dHash with the same focus score
-//!    and mean luma, or an `Exact` group): all but the best copy are
-//!    `Reject` + `ExactDuplicate`. With exact duplicate detection off, copies
-//!    are judged like any other photo (and, grouping on, as similar shots).
-//! 2. **Groups**, members ranked by score (`group_rank`: the review stacks
-//!    them best first). With grouping on (`group_similar`), the
-//!    `keep_per_group` best members without blocking defect are `Keep`
-//!    (`Maybe` if they carry a soft defect); members with a blocking defect
-//!    are `Reject` with its reasons. The other defect-free members carry
-//!    `Duplicate`, in a burst as in a series of poses of one set-up:
-//!    * the first `GROUP_ALTERNATE_MAX` with nothing to reproach, within
-//!      `GROUP_ALTERNATE_MARGIN` points of the best, are `Alternate` (swap
-//!      candidates);
-//!    * the others are `Maybe` within the sensitivity's margin of the last
-//!      kept one, otherwise `Reject`.
-//!
-//!    If *no* member is defect-free, the best one without an obvious defect
-//!    becomes `Maybe` (keeping its reasons), so a moment is never silently
-//!    thrown away. With grouping off, the members of bursts and series are
-//!    judged as singles: none carries `Duplicate`.
-//! 3. **Singles**: blocking defect → `Reject`; soft defect → `Maybe`;
-//!    otherwise `Keep`. The aesthetic score only ranks: `LowAesthetic` is no
-//!    longer raised (on delivered shoots it flagged product details,
-//!    changing rooms and laughs: the model has no idea what the shoot is
-//!    for).
-//! 4. **Target count**: when set and exceeded by the `Keep` photos, the best
-//!    ones stay, balanced between scenes and unlike each other (embeddings);
-//!    the rest become `Alternate`.
-//!
-//! On a typical wedding (half the frames in bursts of 3-6) Balanced keeps
-//! a little under half of the photos (≈42% on the simulated wedding of
-//! the tests; it was a third before closed eyes on portraits and a low
-//! aesthetic stopped sending photos to review).
-
 use crate::exposure;
 use crate::hash::{exact_copy_sets, CopyKey};
 use crate::{EmbeddingSpace, PhotoFacts};
@@ -198,45 +7,20 @@ use cull_types::{
 };
 use std::collections::HashMap;
 
-// ---------------------------------------------------------------------------
-// Constants (see the module documentation)
-// ---------------------------------------------------------------------------
-
 const FACE_MIN_CONFIDENCE: f32 = 0.5;
-/// The main face (the subject) is the largest face detected with at least
-/// this confidence and recognised by the face mesh.
 pub(crate) const MAIN_FACE_CONFIDENCE: f32 = 0.8;
-/// Face-mesh presence from which a detection is a face.
 pub(crate) const MESH_PRESENCE: f32 = 0.5;
 pub(crate) const MAIN_FACE_MIN_AREA: f32 = 0.0015;
 const FACE_RELIABLE_AREA: f32 = 0.005;
-/// `SubjectOutOfFocus` can only reject from this face size (share of the
-/// frame): below, a soft face may be a figure behind the subject, and the
-/// photo goes to review.
 const SUBJECT_BLOCK_AREA: f32 = 0.012;
-/// A main face measured at least this sharp (and at least
-/// `FACE_RELIABLE_AREA` of the frame) proves the subject is in focus: the
-/// frame-level blur and motion measures are then ignored (hair, fur or a
-/// textured wall can look directional; a shallow depth of field can leave
-/// little sharp area). Another face this sharp vetoes `SubjectOutOfFocus`.
 const SUBJECT_SHARP_FACE: f32 = 0.75;
-/// Strong frame-level motion (the sensitivity's blocking level) is only
-/// overruled by a face at least this sharp: camera shake smears the eyes
-/// across the movement, but an eye band keeps sharp lids along it.
 const SUBJECT_SHARP_UNDER_MOTION: f32 = 0.9;
-/// Head orientations (degrees) beyond which the face focus says nothing
-/// about the focus: looking down at the work, a profile, a strong tilt.
 const HEAD_AWAY_YAW: f32 = 50.0;
 const HEAD_AWAY_PITCH: f32 = 25.0;
 const HEAD_AWAY_ROLL: f32 = 35.0;
 const COMPARABLE_FACE_RATIO: f32 = 0.25;
-/// Smallest face (share of the frame) whose eyes and skin are judged.
 const EYES_MIN_AREA: f32 = 0.003;
-/// Face-mesh presence from which the skin of the main face judges the
-/// exposure.
 const SKIN_MESH_PRESENCE: f32 = 0.9;
-/// Smallest subject region (share of the frame) that judges a photo without
-/// a usable face.
 const SUBJECT_MIN_AREA: f32 = 0.01;
 const GROUP_PHOTO_MIN_FACES: usize = 3;
 const EYES_SCORE_CLOSED: f32 = 0.35;
@@ -245,16 +29,10 @@ const EYES_SOFT_MARGIN: f32 = 0.15;
 const W_FOCUS: f32 = 0.50;
 const W_EXPOSURE: f32 = 0.20;
 const W_EYES: f32 = 0.15;
-/// Smile / positive expression bonus from MediaPipe Face Blendshapes.
-/// Never gates a photo (a serious portrait is not a technical defect), but
-/// helps warm smiling frames win inside a burst/setup stack.
 const W_SMILE: f32 = 0.08;
 const W_UNIQUENESS: f32 = 0.05;
-/// Maximum number of runner-up frames per setup group kept as `Alternate`
-/// (swap candidates) when they are defect-free and close to the best.
 const GROUP_ALTERNATE_MAX: usize = 2;
 const GROUP_ALTERNATE_MARGIN: f32 = 6.0;
-/// Share of the mean given to the aesthetic sub-score when there is one.
 const AESTHETIC_SHARE: f32 = 0.10;
 const FACE_FOCUS_WEIGHT: f32 = 0.6;
 const MOTION_FOCUS_PENALTY: f32 = 0.5;
@@ -272,10 +50,6 @@ const AES_SLOPE: f32 = 1.3;
 const AES_ABS_CENTER: f32 = 5.0;
 const AES_ABS_SPREAD: f32 = 0.9;
 const AES_PRIOR_WEIGHT: f32 = 8.0;
-
-// ---------------------------------------------------------------------------
-// Sensitivity parameters
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
 struct Rule {
@@ -320,7 +94,6 @@ struct Params {
     eyes_group_soft: f32,
     eyes_group_block: f32,
     eyes_can_reject: bool,
-    /// Closed eyes on a portrait (fewer than 3 faces) are flagged.
     eyes_on_portraits: bool,
     group_margin: f32,
 }
@@ -374,10 +147,6 @@ impl Params {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Per-photo features (sensitivity independent)
-// ---------------------------------------------------------------------------
-
 fn finite_or(v: f32, default: f32) -> f32 {
     if v.is_finite() {
         v
@@ -394,19 +163,9 @@ fn clean(v: Option<f32>) -> Option<f32> {
     v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 1.0))
 }
 
-/// Head turn and downward nod (degrees) from which the less open eye's
-/// reading is not trusted (a foreshortened far eye, lids lowered over a
-/// downcast look read closed).
 const TURNED_HEAD_YAW: f32 = 25.0;
 const LOOKING_DOWN_PITCH: f32 = 15.0;
 
-/// Openness of a face's eyes: the less open of the two when both are known
-/// and the head faces the camera (a laugh closes both; an eye misread as open
-/// must not hide a closed one), the more open one when the head is turned or
-/// looks down (the far eye is foreshortened, lowered lids read closed). The
-/// probabilities come from cull-ml, which reads them on the blendshapes
-/// (blink, squint, smile) when that model ran, on the eye aspect ratio
-/// otherwise.
 pub(crate) fn openness(f: &FaceObservation) -> Option<f32> {
     let (r, l) = (clean(f.right_eye_open), clean(f.left_eye_open));
     let turned = f.pose.is_some_and(|p| {
@@ -420,12 +179,10 @@ pub(crate) fn openness(f: &FaceObservation) -> Option<f32> {
     }
 }
 
-/// The shoot's faces went through the face mesh (it can confirm faces).
 pub(crate) fn mesh_ran(photos: &[PhotoFacts<'_>]) -> bool {
     photos.iter().any(|p| p.faces.iter().any(|f| f.mesh_presence.is_some()))
 }
 
-/// A detection that can be a subject: confident, and a face for the mesh.
 fn is_subject(f: &FaceObservation, mesh: bool) -> bool {
     usable(f)
         && f.confidence >= MAIN_FACE_CONFIDENCE
@@ -439,7 +196,6 @@ fn usable(f: &FaceObservation) -> bool {
     f.confidence.is_finite() && f.confidence >= FACE_MIN_CONFIDENCE && f.area_ratio.is_finite() && f.area_ratio > 0.0
 }
 
-/// The main face: the largest subject face, big enough to judge.
 pub(crate) fn main_face(faces: &[FaceObservation], mesh: bool) -> Option<&FaceObservation> {
     faces
         .iter()
@@ -452,25 +208,16 @@ pub(crate) fn main_face(faces: &[FaceObservation], mesh: bool) -> Option<&FaceOb
 struct Features {
     frame_focus: f32,
     motion: f32,
-    /// Main face: (area ratio, focus).
     face_area: f32,
     face_focus: Option<f32>,
-    /// Another subject face of the photo is sharp.
     other_face_sharp: bool,
-    /// The main face looks away, down or is strongly tilted.
     head_away: bool,
-    /// Focus of the subject region of a photo without a main face.
     subject_focus: Option<f32>,
-    /// Openness of the main face (significant faces only).
     main_open: Option<f32>,
-    /// Openness of comparable faces when this is a group photo.
     group_open: Vec<f32>,
-    /// Smile score in `[0, 1]` from MediaPipe Face Blendshapes (`None` when unavailable).
     smile: Option<f32>,
     exposure: f32,
     bright: bool,
-    /// The frame's own exposure score when the face skin judged the
-    /// exposure (`None` otherwise).
     frame_exposure: Option<f32>,
     aesthetic: Option<f32>,
     time: Option<i64>,
@@ -481,10 +228,6 @@ impl Features {
         let s = &p.metrics.sharpness;
         let e = &p.metrics.exposure;
         let main = main_face(p.faces, mesh);
-        // Eyes are only judged on faces big enough to read them: below
-        // `EYES_MIN_AREA` (≈ 60 px wide in the analysed image) the landmarks
-        // are guesses — on real shoots, children far away in a pool were
-        // "eyes closed". A group photo of 8-10 people stays above it.
         let readable = |f: &FaceObservation| f.area_ratio >= EYES_MIN_AREA;
         let sharp = |f: &FaceObservation| clean(f.sharpness);
         let (face_area, face_focus, main_open) = match main {
@@ -528,15 +271,11 @@ impl Features {
         } else {
             main_smile
         };
-        // Without a main face, the subject region (a figure seen from the
-        // back, an animal) judges the focus and the overexposure.
         let subject =
             p.subject.filter(|s| main.is_none() && s.area_ratio.is_finite() && s.area_ratio >= SUBJECT_MIN_AREA);
         let subject_focus = subject.and_then(|s| clean(s.sharpness));
         let frame_exposure = unit(e.score, 0.0);
         let frame_bright = finite_or(e.mean_luma, 0.5) >= 0.5;
-        // The skin is only trusted on a face the mesh is sure of (a camera
-        // or a hand held in front of the face reads as dark skin).
         let sure = |f: &&FaceObservation| f.mesh_presence.is_none_or(|p| p >= SKIN_MESH_PRESENCE);
         let skin = main
             .filter(|f| readable(f))
@@ -568,9 +307,6 @@ impl Features {
         }
     }
 
-    /// The main face is big enough to trust its focus and is sharp (very
-    /// sharp under frame-level motion of at least `motion_block`: pass
-    /// infinity for the plain test, 0 for the very sharp one).
     fn subject_sharp(&self, motion_block: f32) -> bool {
         let needed = if self.motion >= motion_block { SUBJECT_SHARP_UNDER_MOTION } else { SUBJECT_SHARP_FACE };
         (self.face_area >= FACE_RELIABLE_AREA && self.face_focus.is_some_and(|f| f >= needed))
@@ -582,13 +318,11 @@ impl Features {
             Some(f) => FACE_FOCUS_WEIGHT * f + (1.0 - FACE_FOCUS_WEIGHT) * self.frame_focus,
             None => self.frame_focus,
         };
-        // Sensitivity independent: the Balanced blocking level of motion.
         let sharp = self.subject_sharp(Params::new(Sensitivity::Balanced).motion_block);
         let motion = if sharp || !settings.detect_motion_blur { 0.0 } else { self.motion };
         base * (1.0 - MOTION_FOCUS_PENALTY * motion)
     }
 
-    /// The exposure detection of this photo's direction is on.
     fn exposure_checked(&self, settings: &CullSettings) -> bool {
         if self.bright {
             settings.detect_overexposed
@@ -608,10 +342,6 @@ impl Features {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Shoot context
-// ---------------------------------------------------------------------------
 
 fn percentile(values: &mut [f32], q: f32) -> Option<f32> {
     if values.is_empty() {
@@ -662,8 +392,6 @@ impl ShootContext {
         }
     }
 
-    /// Aesthetic z-score: relative to the shoot, blended with an absolute
-    /// scale on small shoots.
     fn aesthetic_z(&self, a: f32) -> f32 {
         let z_rel = (a - self.aes_median) / self.aes_spread;
         let z_abs = (a - AES_ABS_CENTER) / AES_ABS_SPREAD;
@@ -674,10 +402,6 @@ impl ShootContext {
 fn logistic(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
-
-// ---------------------------------------------------------------------------
-// Scores
-// ---------------------------------------------------------------------------
 
 struct Scored {
     score: f32,
@@ -705,13 +429,10 @@ fn score_one(f: &Features, ctx: &ShootContext, settings: &CullSettings, group_si
         parts.push((W_EYES, e));
     }
     if let Some(sm) = f.smile {
-        // Gentle floor (0.35) so calm/serious portraits aren't penalised,
-        // while genuine smiles win ties inside a burst/setup stack.
         parts.push((W_SMILE, 0.35 + 0.65 * sm));
     }
     parts.push((W_UNIQUENESS, uniqueness));
     if let Some(a) = aesthetic {
-        // Exactly AESTHETIC_SHARE of the weighted mean.
         let others: f32 = parts.iter().map(|p| p.0).sum();
         parts.push((others * AESTHETIC_SHARE / (1.0 - AESTHETIC_SHARE), a));
     }
@@ -722,8 +443,6 @@ fn score_one(f: &Features, ctx: &ShootContext, settings: &CullSettings, group_si
     Scored { score: if score.is_finite() { score } else { 0.0 }, breakdown }
 }
 
-/// Ranking scores used to order group members (uniqueness excluded: it is
-/// the same for every member of a group).
 pub(crate) fn ranking_scores(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<f32> {
     let mesh = mesh_ran(photos);
     let feats: Vec<Features> = photos.iter().map(|p| Features::new(p, mesh)).collect();
@@ -731,7 +450,6 @@ pub(crate) fn ranking_scores(photos: &[PhotoFacts<'_>], settings: &CullSettings)
     feats.iter().map(|f| score_one(f, &ctx, settings, 1).score).collect()
 }
 
-/// Group ordering: score desc, then capture time asc (unknown last), then id.
 pub(crate) fn rank_cmp(a: (f32, Option<i64>, &str), b: (f32, Option<i64>, &str)) -> std::cmp::Ordering {
     b.0.total_cmp(&a.0)
         .then_with(|| match (a.1, b.1) {
@@ -743,17 +461,11 @@ pub(crate) fn rank_cmp(a: (f32, Option<i64>, &str), b: (f32, Option<i64>, &str))
         .then_with(|| a.2.cmp(b.2))
 }
 
-// ---------------------------------------------------------------------------
-// Defects
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Default, Clone)]
 struct Defects {
     block: Vec<Reason>,
     soft: Vec<Reason>,
     obvious: bool,
-    /// The main face's eyes read closed (whether or not this sensitivity
-    /// flags it): explains a frame left out of its group.
     eyes_closed: bool,
 }
 
@@ -775,8 +487,6 @@ impl Defects {
     }
 }
 
-/// Blur defects as measured, each softness attributed to one cause, before
-/// the settings drop the causes the photographer does not want flagged.
 fn blur_defects(f: &Features, ctx: &ShootContext, p: &Params, artistic: bool) -> Vec<(Level, Reason)> {
     let motion = if f.motion >= p.motion_obvious {
         Level::Obvious
@@ -788,10 +498,6 @@ fn blur_defects(f: &Features, ctx: &ShootContext, p: &Params, artistic: bool) ->
         Level::None
     };
     let blur = p.focus.level(f.frame_focus, ctx.focus_ref);
-    // Artistic blur: a soft frame may be a small sharp subject on bokeh, so
-    // the frame only rejects when nothing in it is sharp (obvious level),
-    // goes to review when clearly soft, and mild softness is not flagged.
-    // The face measure decides nothing (see the module docs).
     let frame = |level: Level| match level {
         _ if !artistic => level,
         Level::Obvious => Level::Obvious,
@@ -799,12 +505,9 @@ fn blur_defects(f: &Features, ctx: &ShootContext, p: &Params, artistic: bool) ->
         Level::Soft | Level::None => Level::None,
     };
     let mut out = vec![(frame(motion), Reason::MotionBlur)];
-    // Motion blur explains the softness better than "blurry" when both fire.
     if blur > motion {
         out.push((frame(blur), Reason::Blurry));
     }
-    // The subject: a main face (confirmed by the mesh), looking at us, and
-    // no other face sharp (the focus is on someone else, on purpose).
     if blur < Level::Block && !artistic && !f.other_face_sharp && !f.head_away {
         if let Some(ff) = f.face_focus {
             let mut level = p.face.level(ff, ctx.face_ref);
@@ -819,8 +522,6 @@ fn blur_defects(f: &Features, ctx: &ShootContext, p: &Params, artistic: bool) ->
 
 fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings) -> Defects {
     let mut d = Defects::default();
-    // A sharp main face: the frame-level measures are not about the subject.
-    // A sharp face under strong frame motion: to review at most.
     let capped = f.subject_sharp(f32::INFINITY) && !f.subject_sharp(p.motion_block);
     if settings.checks_sharpness() && !f.subject_sharp(p.motion_block) {
         for (level, reason) in blur_defects(f, ctx, p, settings.artistic_blur) {
@@ -861,9 +562,6 @@ fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings
     }
     if f.exposure_checked(settings) {
         let mut level = p.exposure.level(f.exposure, ctx.exposure_ref);
-        // The skin alone (a face in the shade, behind sunglasses, a blown
-        // face in a fine frame) sends to review; rejecting needs the frame
-        // to agree.
         if let Some(frame) = f.frame_exposure {
             if level > Level::Soft && p.exposure.level(frame, ctx.exposure_ref) < Level::Block {
                 level = Level::Soft;
@@ -873,10 +571,6 @@ fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings
     }
     d
 }
-
-// ---------------------------------------------------------------------------
-// assess_with_target
-// ---------------------------------------------------------------------------
 
 struct Decision {
     verdict: Verdict,
@@ -901,17 +595,6 @@ fn emb_cosine(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
     }
 }
 
-/// 4-tier event selection verdict engine (`Keep` / `Alternate` / `Maybe` / `Reject`):
-///
-/// * **Keep** (AI 추천 픽): when `target_count` is set, selects up to `target_count`
-///   photos from defect-free scene representatives using quality + chapter balance +
-///   visual diversity (MMR over DINOv2/CLIP embeddings). When `target_count` is
-///   `None`, every defect-free scene representative is `Keep`.
-/// * **Alternate** (대안 후보): other defect-free scene representatives beyond the
-///   target quota, plus up to 2 close defect-free runner-up frames inside each setup
-///   group (quick swap candidates).
-/// * **Maybe** (확인 필요): soft technical defects or borderline frames.
-/// * **Reject** (제외됨): blocking defects, exact copies, and inferior setup duplicates.
 pub(crate) fn assess_with_target(
     photos: &[PhotoFacts<'_>],
     groups: &[SimilarGroup],
@@ -972,10 +655,8 @@ pub(crate) fn assess_with_target(
     let mut decisions: Vec<Decision> =
         (0..n).map(|_| Decision { verdict: Verdict::Keep, reasons: Vec::new(), decided: false }).collect();
     let mut group_rank = vec![0u32; n];
-    // Defect-free representatives of each setup/single eligible for primary Keep picks.
     let mut scene_best: Vec<usize> = Vec::new();
 
-    // 1. Exact copies.
     let keys: Vec<CopyKey> = photos
         .iter()
         .map(|p| CopyKey {
@@ -1008,9 +689,6 @@ pub(crate) fn assess_with_target(
         }
     }
 
-    // 2. Setup groups: best `keep_per_group` enter `scene_best`, up to 2 close
-    //    defect-free runner-ups become `Alternate`, the rest become `Maybe` (if
-    //    borderline) or `Reject` + `Duplicate`.
     for (_, kind, members, sorts) in &stacks {
         let mut ranked = members.clone();
         ranked.sort_by(|&a, &b| rank_cmp(key(a), key(b)));
@@ -1075,7 +753,6 @@ pub(crate) fn assess_with_target(
         }
     }
 
-    // 3. Singles (and originals of exact copies).
     for i in 0..n {
         let d = &mut decisions[i];
         if d.decided {
@@ -1097,12 +774,9 @@ pub(crate) fn assess_with_target(
         }
     }
 
-    // 4. Quota-aware primary selection: pick `target_count` diverse, chapter-balanced
-    //    best shots as `Keep` (AI 추천 픽) and place remaining scene bests in `Alternate`.
     if let Some(target) = target_count.filter(|&k| k > 0) {
         let k = target as usize;
         if scene_best.len() > k {
-            // Map each photo index to its scene/chapter id.
             let mut scene_of: Vec<u32> = vec![0; n];
             for sc in scenes {
                 for id in &sc.photo_ids {
@@ -1125,7 +799,6 @@ pub(crate) fn assess_with_target(
             }
             let mut scene_picked: HashMap<u32, usize> = HashMap::new();
 
-            // Min-max score normalisation within `scene_best`.
             let (s_min, s_max) = scene_best
                 .iter()
                 .map(|&i| scored[i].score)
@@ -1177,7 +850,6 @@ pub(crate) fn assess_with_target(
                 picked_positions.push(bp);
                 let chosen = scene_best[bp];
                 *scene_picked.entry(scene_of[chosen]).or_default() += 1;
-                // Update max similarity to already-picked set.
                 if let Some(c_emb) = photos[chosen].embedding {
                     let c_norm = norms[bp];
                     let c_space = photos[chosen].embedding_space;
@@ -1195,7 +867,6 @@ pub(crate) fn assess_with_target(
                 }
             }
 
-            // Demote non-picked scene bests to `Alternate` (still surfaced as strong alternatives).
             for (pos, &idx) in scene_best.iter().enumerate() {
                 if !used[pos] {
                     decisions[idx].verdict = Verdict::Alternate;

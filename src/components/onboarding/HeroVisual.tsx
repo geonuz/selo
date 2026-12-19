@@ -8,16 +8,13 @@ import { PHOTOS } from './photos'
 
 interface Floating {
   src: string
-  /** Position of the centre, in px from the orb's centre. */
   x: number
   y: number
   w: number
   h: number
   rotate: number
-  /** 0 far … 1 near: how much it follows the pointer. */
   depth: number
   keep: boolean
-  /** object-position of the photo in its frame */
   pos?: string
 }
 
@@ -32,19 +29,12 @@ const SHOOT: Floating[] = [
   { src: PHOTOS.forest, x: 372, y: 94, w: 108, h: 72, rotate: -5, depth: 0.4, keep: true },
 ]
 
-/** When the photos start receiving their verdict, and the gap between two. */
 const SORT_AT = 1.5
 const SORT_STEP = 0.16
 
-/**
- * Welcome visual: a shoot bursts out of the orb, floats around it (with a
- * little parallax under the pointer), then each photo gets its verdict:
- * kept, or set aside and dimmed.
- */
 export function HeroVisual() {
   const ref = useRef<HTMLDivElement>(null)
 
-  // Pointer → CSS variables (-1 … 1): the photos drift by their depth.
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -70,7 +60,6 @@ export function HeroVisual() {
             animate={{ x: p.x, y: p.y, scale: 1, opacity: 1, rotate: p.rotate }}
             transition={{ type: 'spring', duration: 1.1, bounce: 0, delay: 0.25 + i * 0.05 }}
           >
-            {/* Parallax, then a slow float of its own. */}
             <div
               className="size-full transition-[translate] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{ translate: `calc(var(--mx) * ${p.depth * 16}px) calc(var(--my) * ${p.depth * 12}px)` }}

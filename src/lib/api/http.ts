@@ -2,11 +2,6 @@ import type { CullApi, CullEvents } from '@/lib/contract'
 import { CullError } from './errors'
 import { createInvokeApi, type Subscribe } from './invoke-api'
 
-/**
- * Development transport against the engine's HTTP bridge (`pelli-cull serve`):
- * `POST {base}/invoke/{command}` with the JSON arguments, events as SSE on
- * `GET {base}/events`.
- */
 export function createHttpApi(baseUrl: string): CullApi {
   const base = baseUrl.replace(/\/+$/, '')
 

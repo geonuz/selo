@@ -8,7 +8,6 @@ function engine(params = '') {
   return createMockApi({ thumbnails: false, storage: null, latency: 0, speed: 60, params: new URLSearchParams(params) })
 }
 
-/** Resolves once `ready()` holds, checked every 20 ms. */
 async function until(ready: () => boolean, timeout = 15_000): Promise<void> {
   const end = Date.now() + timeout
   while (!ready()) {
@@ -115,7 +114,6 @@ describe('mock engine', () => {
     expect(after.groups.length).toBeGreaterThan(0)
     expect(after.scenes.length).toBeGreaterThan(1)
     expect(after.scenes.every((s) => typeof s.label === 'string')).toBe(true)
-    // Groups are ordered best first and their members point back to them.
     const g = after.groups[0]
     const members = g.photoIds.map((id) => after.photos.find((p) => p.id === id))
     expect(members.every((m) => m?.assessment?.groupId === g.id)).toBe(true)
@@ -151,7 +149,6 @@ describe('mock engine', () => {
     expect(balanced.rejected).toBeGreaterThan(lenient.rejected)
     const keepTwo = (await api.recompute(id, { ...DEFAULT_SETTINGS, keepPerGroup: 2 })).project.counts
     expect(keepTwo.selected).toBeGreaterThan(balanced.selected)
-    // Off, bursts stay grouped (stacked) but no frame is set aside as a duplicate.
     const grouped = await api.recompute(id, DEFAULT_SETTINGS)
     const ungrouped = await api.recompute(id, { ...DEFAULT_SETTINGS, groupSimilar: false })
     expect(ungrouped.groups).toEqual(grouped.groups)
@@ -171,7 +168,6 @@ describe('mock engine', () => {
     expect(left.has('blurry') && left.has('overexposed') && left.has('duplicate')).toBe(true)
     expect(off.groups.some((g) => g.kind === 'exact')).toBe(false)
     expect(off.project.counts.rejected).toBeLessThan(all.project.counts.rejected)
-    // Artistic blur never rejects more, and keeps a blurry verdict only when obvious or on the face.
     const artistic = await api.recompute(id, { ...DEFAULT_SETTINGS, artisticBlur: true })
     expect(artistic.project.counts.rejected).toBeLessThanOrEqual(all.project.counts.rejected)
     expect(artistic.project.settings.artisticBlur).toBe(true)

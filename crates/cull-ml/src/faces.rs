@@ -1,19 +1,4 @@
-//! Face detection with YuNet 2023mar (OpenCV Zoo, MIT).
-//!
-//! Input: BGR, `0..255` floats, NCHW, H and W multiples of 32 (zero padded
-//! bottom/right). Outputs per stride s in {8, 16, 32}: `cls_s`, `obj_s`
-//! (`[1, n, 1]`), `bbox_s` (`[1, n, 4]`), `kps_s` (`[1, n, 10]`) with
-//! `n = (H/s) * (W/s)` anchors in row-major order. Decoding (as OpenCV's
-//! `FaceDetectorYN`): `score = sqrt(clamp(cls) * clamp(obj))`,
-//! `cx = (col + dx) * s`, `cy = (row + dy) * s`, `w = exp(dw) * s`,
-//! `h = exp(dh) * s`, landmark `j = ((col + kx_j) * s, (row + ky_j) * s)`,
-//! then greedy NMS.
-//!
-//! Passes: the whole photo at 640 px on its long side (≈6 ms on one core);
-//! when it finds small faces or a group, a second pass at 1280 px (≈4x the
-//! cost) recovers faces down to ~10 px at that scale, i.e. ~1 % of the
-//! photo's long side; when it finds nothing, a 320 px pass (≈2 ms) catches
-//! faces filling a close-up (YuNet is trained for ~10–300 px faces).
+//! Outputs are decoded like OpenCV's `FaceDetectorYN`.
 
 use crate::imgproc::{fit_long_side, resize, RgbView};
 use crate::runtime::{output_f32, SessionPool};
@@ -21,25 +6,16 @@ use crate::{MlError, Result};
 use fast_image_resize::{FilterType, ResizeAlg};
 use ort::value::TensorRef;
 
-/// Minimum detector score kept.
 pub(crate) const SCORE_THRESHOLD: f32 = 0.6;
 const NMS_IOU: f32 = 0.3;
 const MAX_CANDIDATES: usize = 2000;
-/// Long side of the first pass.
 const BASE_LONG: u32 = 640;
-/// Long side of the coarse pass run when the first pass finds nothing: YuNet
-/// is trained for faces of ~10–300 px, a face filling a close-up exceeds
-/// that at 640 px.
+/// YuNet is trained for faces of 10-300 px: a close-up needs a smaller input.
 const COARSE_LONG: u32 = 320;
-/// Long side of the second (fine) pass.
 pub(crate) const FINE_LONG: u32 = 1280;
-/// A face shorter than this (pixels at the 640 px base scale) triggers the
-/// fine pass.
 const SMALL_FACE_BASE_PX: f32 = 40.0;
-/// This many faces (a group) triggers the fine pass too.
 const GROUP_FACES: usize = 3;
 
-/// One detected face, in full-resolution pixel coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Face {
     pub score: f32,
@@ -82,7 +58,6 @@ fn iou(a: &Face, b: &Face) -> f32 {
     }
 }
 
-/// Greedy non-maximum suppression, highest score first.
 pub(crate) fn nms(mut faces: Vec<Face>, iou_threshold: f32) -> Vec<Face> {
     faces.sort_by(|a, b| b.score.total_cmp(&a.score));
     faces.truncate(MAX_CANDIDATES);
@@ -100,7 +75,6 @@ pub(crate) struct FaceDetector {
 }
 
 impl FaceDetector {
-    /// Run one YuNet pass on `img`; coordinates in `img` pixels.
     fn run(&self, img: RgbView<'_>) -> Result<Vec<Face>> {
         let w = img.w as usize;
         let h = img.h as usize;
@@ -159,9 +133,6 @@ impl FaceDetector {
         })
     }
 
-    /// Detect faces of the full-resolution photo `full` (`work` is the same
-    /// photo with its long side ≤ [`FINE_LONG`]). Coordinates in `full`
-    /// pixels, sorted by decreasing area.
     pub(crate) fn detect(&self, full: RgbView<'_>, work: RgbView<'_>) -> Result<Vec<Face>> {
         let (bw, bh) = fit_long_side(work.w, work.h, BASE_LONG);
         let base_buf;
@@ -178,7 +149,6 @@ impl FaceDetector {
             let (cw, ch) = fit_long_side(base.w, base.h, COARSE_LONG);
             let coarse = resize(base, cw, ch, ResizeAlg::Convolution(FilterType::Bilinear))?;
             let (csx, csy) = (full.w as f32 / cw as f32, full.h as f32 / ch as f32);
-            // Only large faces are trusted at this scale.
             faces = self.run(coarse.view())?.into_iter().filter(|f| f.h >= 64.0).map(|f| f.scaled(csx, csy)).collect();
         }
 

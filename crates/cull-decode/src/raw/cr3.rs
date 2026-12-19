@@ -29,7 +29,6 @@ pub(crate) const UUID_CANON: [u8; 16] = *b"\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\
 pub(crate) const UUID_XMP: [u8; 16] = *b"\xbe\x7a\xcf\xcb\x97\xa9\x42\xe8\x9c\x71\x99\x94\x91\xe3\xaf\xac";
 pub(crate) const UUID_PREVIEW: [u8; 16] = *b"\xea\xf4\x2b\x5e\x1c\x98\x4b\x88\xb9\xfb\xb7\xdc\x40\x6e\x4d\x16";
 
-/// Largest metadata box we load into memory.
 const MAX_META_BOX: u64 = 4 * 1024 * 1024;
 const MAX_BOXES: usize = 256;
 
@@ -38,12 +37,10 @@ pub(crate) struct BoxHdr {
     pub start: u64,
     pub typ: [u8; 4],
     pub uuid: Option<[u8; 16]>,
-    /// First byte after the header (and the uuid).
     pub payload: u64,
     pub end: u64,
 }
 
-/// Reads the box header at `pos` inside a parent ending at `parent_end`.
 pub(crate) fn read_box(src: &mut dyn ByteSource, pos: u64, parent_end: u64) -> FResult<Option<BoxHdr>> {
     if pos.saturating_add(8) > parent_end {
         return Ok(None);
@@ -74,7 +71,6 @@ pub(crate) fn read_box(src: &mut dyn ByteSource, pos: u64, parent_end: u64) -> F
     Ok(Some(BoxHdr { start: pos, typ, uuid, payload: pos + hdr, end }))
 }
 
-/// Iterates over the children of a box (or of the file).
 fn children(src: &mut dyn ByteSource, start: u64, end: u64) -> FResult<Vec<BoxHdr>> {
     let mut out = Vec::new();
     let mut pos = start;
@@ -93,8 +89,6 @@ pub(super) fn probe(src: &mut dyn ByteSource, probe: &mut RawProbe, cands: &mut 
     let mut hevc = false;
     let mut pos = 0;
     let mut count = 0;
-    // Top level: stop at the first unreadable box (truncated files still
-    // expose their moov and previews).
     loop {
         let b = match read_box(src, pos, len) {
             Ok(Some(b)) => b,
@@ -162,7 +156,6 @@ fn canon_uuid(
     hevc: &mut bool,
 ) -> FResult<()> {
     let boxes = children(src, uuid.payload, uuid.end)?;
-    // Read in priority order: IFD0, EXIF, MakerNote, GPS.
     for name in [b"CMT1", b"CMT2", b"CMT3", b"CMT4"] {
         let Some(b) = boxes.iter().find(|b| &b.typ == name) else { continue };
         let size = b.end - b.payload;
@@ -187,10 +180,7 @@ fn canon_uuid(
     Ok(())
 }
 
-/// THMB / PRVW: a 16-byte header then the image (a JPEG in version 0, HEVC
-/// in version 1 / HDR PQ files). The image size is at `size_at` from the box
-/// start: +16 in THMB (`ver/flags, w, h, size, ?`), +20 in PRVW
-/// (`ver/flags, ?, w, h, ?, size`).
+/// Image size at +16 in THMB (`ver/flags, w, h, size, ?`), +20 in PRVW (`ver/flags, ?, w, h, ?, size`).
 fn image_box(
     src: &mut dyn ByteSource,
     b: &BoxHdr,
@@ -213,7 +203,6 @@ fn image_box(
     Ok(())
 }
 
-/// First sample of a track (track 1 holds the full-size JPEG).
 fn trak(src: &mut dyn ByteSource, trak: &BoxHdr) -> FResult<Option<Candidate>> {
     let Some(mdia) = child(src, trak, b"mdia")? else { return Ok(None) };
     let Some(minf) = child(src, &mdia, b"minf")? else { return Ok(None) };

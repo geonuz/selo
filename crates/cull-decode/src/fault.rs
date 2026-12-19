@@ -1,6 +1,3 @@
-//! Internal error type: parsers report what went wrong without knowing the
-//! file path; the public API attaches it when converting to [`DecodeError`].
-
 use std::io;
 use std::path::Path;
 
@@ -38,10 +35,7 @@ impl Fault {
     }
 }
 
-/// Runs a third-party decoder, turning a panic on hostile input into an error.
-///
-/// Our own parsers never panic on bad data; this is defence in depth around
-/// external decoders fed with bytes straight from the file.
+/// Third-party decoders may panic on hostile input.
 pub(crate) fn guard<T>(what: &str, f: impl FnOnce() -> FResult<T>) -> FResult<T> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(r) => r,

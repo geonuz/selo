@@ -13,7 +13,6 @@ describe('preferences', () => {
   it('brings the export mapping of earlier versions up to date', () => {
     const migrated = migratePrefs({ thumbSize: 240, xmpMapping: v1Mapping })
     expect(migrated.thumbSize).toBe(240)
-    // Their stars and colours stay; the names follow the app language, as before.
     expect(migrated.xmpMapping).toEqual({ ...v1Mapping, labelLanguage: null })
     expect(migratePrefs({ xmpMapping: { ...v1Mapping, labelLanguage: 'ko' } }).xmpMapping?.labelLanguage).toBe('ko')
     expect(migratePrefs({ xmpMapping: { ...v1Mapping, labelLanguage: 'ja' } }).xmpMapping?.labelLanguage).toBeNull()
@@ -63,7 +62,6 @@ describe('preferences', () => {
     const prefs = usePrefsStore.getState()
     expect(xmpExportMapping(usePrefsStore.getState().xmpMapping, 'ko')).toEqual({ ...DEFAULT_XMP_MAPPING, labelLanguage: 'ko' })
     prefs.setLabelLanguage('en')
-    // Editing a decision's colour keeps the language.
     prefs.setXmpMapping('toReview', { label: 'blue' })
     const mapping = usePrefsStore.getState().xmpMapping
     expect(mapping.labelLanguage).toBe('en')

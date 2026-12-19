@@ -1,22 +1,13 @@
-//! EXIF extraction into [`ExifInfo`].
-//!
-//! Metadata may come from several TIFF streams of one file (RAW IFDs, CR3
-//! `CMT1..4` blocks, the EXIF of an embedded JPEG, a MakerNote). They are
-//! merged into a [`MetaBuilder`] in priority order: the first source that
-//! provides a field wins.
-
 use cull_types::{ExifInfo, GpsPosition};
 
 use crate::makernote;
 use crate::source::{ByteSource, MemSource};
 use crate::tiff::{Ifd, Tiff};
 
-/// A JPEG preview found in a MakerNote (offset/length absolute in the file).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NotePreview {
     pub offset: u64,
     pub len: u64,
-    /// Second guess for the offset (MakerNote offset bases vary by model).
     pub alt_offset: Option<u64>,
 }
 
@@ -37,19 +28,12 @@ pub(crate) struct MetaBuilder {
     pub orientation: Option<u8>,
     pub rating: Option<i8>,
     pub gps: Option<GpsPosition>,
-    /// EXIF PixelXDimension/PixelYDimension.
     pub exif_dims: Option<(u32, u32)>,
-    /// DNG/ARW DefaultCropSize of the raw image.
     pub crop_dims: Option<(u32, u32)>,
-    /// Sensor active area declared by the container (RW2 borders, RAF).
     pub sensor_dims: Option<(u32, u32)>,
-    /// Raw image IFD size (may include masked borders).
     pub raw_dims: Option<(u32, u32)>,
-    /// Largest embedded preview.
     pub preview_dims: Option<(u32, u32)>,
-    /// Pixel size of a plain image file (JPEG/PNG/TIFF).
     pub image_dims: Option<(u32, u32)>,
-    /// MakerNote previews collected while reading metadata.
     pub note_previews: Vec<NotePreview>,
 }
 
@@ -88,7 +72,6 @@ mod tag {
 }
 
 impl MetaBuilder {
-    /// Reads IFD0 of `tiff`, its EXIF and GPS IFDs and the MakerNote.
     pub(crate) fn read_tiff(&mut self, src: &mut dyn ByteSource, tiff: &Tiff, ifd0: &Ifd) {
         self.read_main_ifd(src, tiff, ifd0);
         if let Some(e) = ifd0.get(tag::EXIF_IFD) {
@@ -108,7 +91,6 @@ impl MetaBuilder {
         }
     }
 
-    /// Reads a complete in-memory TIFF stream (APP1 EXIF, PNG eXIf, …).
     pub(crate) fn read_tiff_bytes(&mut self, bytes: &[u8]) {
         let mut src = MemSource::new(bytes);
         let Ok(tiff) = Tiff::parse(&mut src, 0) else { return };
@@ -117,7 +99,6 @@ impl MetaBuilder {
         }
     }
 
-    /// IFD0-level tags (also found in DNG/NEF IFD0 for some EXIF fields).
     pub(crate) fn read_main_ifd(&mut self, src: &mut dyn ByteSource, tiff: &Tiff, ifd: &Ifd) {
         let s = |src: &mut dyn ByteSource, t: u16| ifd.get(t).and_then(|e| tiff.string(src, e));
         fill(&mut self.make, s(src, tag::MAKE));
@@ -140,9 +121,7 @@ impl MetaBuilder {
             }
         }
         fill(&mut self.serial, s(src, tag::DNG_CAMERA_SERIAL));
-        // Some RAWs (NEF, DNG) repeat EXIF fields in IFD0. Their capture
-        // date is only a fallback: NEF's IFD0 copy lacks the sub-seconds the
-        // EXIF IFD has (bursts need them).
+        // NEF's IFD0 date lacks the sub-seconds that bursts need: only a fallback.
         self.read_capture_fields(src, tiff, ifd, false);
         if let Some(t) = s(src, tag::DATE_TIME).and_then(|d| parse_datetime(&d, None)) {
             fill(&mut self.captured_fallback, Some(t));
@@ -170,7 +149,6 @@ impl MetaBuilder {
         }
     }
 
-    /// Merges what a MakerNote provided.
     pub(crate) fn apply_note(&mut self, note: makernote::MakerNote) {
         fill(&mut self.note_serial, note.serial);
         fill(&mut self.note_lens, note.lens);
@@ -196,7 +174,7 @@ impl MetaBuilder {
         fill(&mut self.focal, n(src, tag::FOCAL_LENGTH).filter(|v| *v > 0.0).map(|v| v as f32));
         if self.iso.is_none() {
             let iso = ifd.get(tag::ISO).and_then(|e| tiff.uint(src, e));
-            // ISOSpeedRatings saturates at 65535: prefer the 32-bit tags then.
+            // ISOSpeedRatings saturates at 65535.
             self.iso = match iso {
                 Some(v) if v > 0 && v < 65535 => Some(v),
                 _ => ifd
@@ -244,18 +222,14 @@ impl MetaBuilder {
         }
     }
 
-    /// Whether the essential fields are known (used to decide whether a
-    /// secondary source such as an embedded JPEG's EXIF is worth reading).
     pub(crate) fn has_core(&self) -> bool {
         self.captured.is_some() && self.make.is_some() && self.orientation.is_some()
     }
 
-    /// Orientation as read from the file, `None` when no source had one.
     pub(crate) fn orientation_tag(&self) -> Option<u8> {
         self.orientation
     }
 
-    /// Final metadata. `raw` selects the RAW dimension policy.
     pub(crate) fn finish(&self, raw: bool) -> ExifInfo {
         let orientation = self.orientation.unwrap_or(1);
         let dims = if raw { self.raw_dimensions() } else { self.image_dims.or(self.exif_dims) };
@@ -282,7 +256,6 @@ impl MetaBuilder {
         }
     }
 
-    /// Full-resolution size of a RAW (sensor orientation).
     fn raw_dimensions(&self) -> Option<(u32, u32)> {
         let area = |d: Option<(u32, u32)>| d.map_or(0, |(w, h)| w as u64 * h as u64);
         if self.crop_dims.is_some() {
@@ -291,12 +264,10 @@ impl MetaBuilder {
         if self.sensor_dims.is_some() {
             return self.sensor_dims;
         }
-        // EXIF PixelX/YDimension of RAWs is sometimes the preview size: only
-        // trust it when it is at least as large as every preview.
+        // Some RAWs store the preview size here.
         if self.exif_dims.is_some() && area(self.exif_dims) >= area(self.preview_dims) {
             return self.exif_dims;
         }
-        // A full-size embedded JPEG is the best estimate of the developed size.
         if self.preview_dims.is_some() && area(self.preview_dims) * 10 >= area(self.raw_dims) * 7 {
             return self.preview_dims;
         }
@@ -304,12 +275,11 @@ impl MetaBuilder {
     }
 }
 
-/// Values that some cameras write instead of leaving a tag out.
 fn is_placeholder(v: &str) -> bool {
     v.bytes().all(|b| b == b'0' || b == b' ' || b == b'-') || v.eq_ignore_ascii_case("unknown")
 }
 
-/// EXIF `Rating` (0x4746): 0..=5 stars; some tools store -1 (0xFFFF) as rejected.
+/// Some tools store a rejected photo as 0xFFFF (-1).
 fn rating_from_exif(v: u32) -> Option<i8> {
     match v {
         0..=5 => Some(v as i8),
@@ -318,8 +288,6 @@ fn rating_from_exif(v: u32) -> Option<i8> {
     }
 }
 
-/// `xmp:Rating` from an XMP packet, as attribute (`xmp:Rating="3"`) or
-/// element (`<xmp:Rating>3</xmp:Rating>`).
 pub(crate) fn xmp_rating(xmp: &[u8]) -> Option<i8> {
     const KEYS: [&[u8]; 2] = [b"xmp:Rating", b"xap:Rating"];
     for key in KEYS {
@@ -327,7 +295,6 @@ pub(crate) fn xmp_rating(xmp: &[u8]) -> Option<i8> {
         while let Some(rel) = find(&xmp[from..], key) {
             let mut i = from + rel + key.len();
             from = i;
-            // Skip `="`, `='` or `>` plus whitespace.
             while i < xmp.len() && matches!(xmp[i], b'=' | b'"' | b'\'' | b'>' | b' ' | b'\t' | b'\n' | b'\r') {
                 i += 1;
             }
@@ -360,9 +327,6 @@ pub(crate) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Parses an EXIF date (`YYYY:MM:DD HH:MM:SS`, also tolerating `-`/`/`/`T`
-/// separators and missing seconds) plus optional sub-second digits, as UTC
-/// Unix milliseconds.
 pub(crate) fn parse_datetime(s: &str, subsec: Option<&str>) -> Option<i64> {
     let nums: Vec<i64> = s
         .split(|c: char| !c.is_ascii_digit())
@@ -393,7 +357,7 @@ pub(crate) fn parse_datetime(s: &str, subsec: Option<&str>) -> Option<i64> {
     Some(ms)
 }
 
-/// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant).
+/// Howard Hinnant's algorithm.
 pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = (if y >= 0 { y } else { y - 399 }) / 400;
@@ -404,7 +368,6 @@ pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Inverse of [`days_from_civil`]: (year, month, day).
 pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;

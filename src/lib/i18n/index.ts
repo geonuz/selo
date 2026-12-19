@@ -9,10 +9,8 @@ export type TKey = MessageKey<typeof en>
 export type Translate = (key: TKey, vars?: Vars) => string
 
 export const CATALOGUES: Record<Language, Messages> = { ko, en }
-/** Languages supported by selo (Korean & English). */
 export const LANGUAGES: Language[] = ['ko', 'en']
 
-/** Each language in its own words, for the language menu. */
 export const LANGUAGE_NAMES: Record<Language, string> = {
   ko: '한국어',
   en: 'English',
@@ -27,7 +25,6 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === 'string' && (LANGUAGES as string[]).includes(value)
 }
 
-/** The first of the computer's preferred languages the app speaks, else English. */
 export function detectLanguage(preferred: readonly string[] = typeof navigator === 'undefined' ? [] : (navigator.languages ?? [navigator.language])): Language {
   for (const tag of preferred) {
     const base = tag.toLowerCase().split(/[-_]/)[0]
@@ -65,7 +62,6 @@ function numberFormat(language: Language): Intl.NumberFormat {
   return nf
 }
 
-/** Translates `key` in `language`; numbers in `vars` are formatted for the locale. */
 export function translate(language: Language, key: TKey, vars?: Vars): string {
   let value = lookup(CATALOGUES[language] as unknown as MessageTree, key) ?? lookup(en as unknown as MessageTree, key)
   if (value === undefined) return key
@@ -101,7 +97,6 @@ export const useI18nStore = create<I18nState>((set) => ({
   },
 }))
 
-/** Non-React access (stores, toasts). */
 export function t(key: TKey, vars?: Vars): string {
   return translate(useI18nStore.getState().language, key, vars)
 }
@@ -117,7 +112,6 @@ export function translatorFor(language: Language): Translate {
   return fn
 }
 
-/** React access: re-renders when the language changes (stable per language). */
 export function useT(): Translate {
   return translatorFor(useI18nStore((s) => s.language))
 }

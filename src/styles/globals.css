@@ -3,7 +3,6 @@
 @source '../../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}';
 @source '../**/*.{ts,tsx}';
 @custom-variant dark (&:is(.dark *));
-/* Short windows (down to the 680 px minimum): tighter vertical rhythm. */
 @custom-variant short (@media (max-height: 820px));
 
 @font-face {
@@ -63,7 +62,6 @@
 
 :root,
 .dark {
-  /* Neutral darkroom surface used behind photos (object-fit: contain). */
   --photo-well: #1c1c1c;
   --photo-well-strong: #171717;
   --loupe-bg: #0e0e0e;
@@ -91,7 +89,6 @@ body {
   line-height: 1.45;
   letter-spacing: 0.005em;
   font-feature-settings: 'ss01', 'ss02';
-  /* Desktop app: chrome is not selectable, text fields are. */
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
@@ -113,7 +110,6 @@ img {
   font-variant-numeric: tabular-nums;
 }
 
-/* Thin, quiet scrollbars (WebView2 shows chunky ones by default). */
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, currentColor 18%, transparent) transparent;
@@ -135,14 +131,6 @@ img {
   background-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 
-/*
- * selo Warm Editorial Darkroom charter:
- * - Review surfaces stay strictly neutral charcoal grey so photo skin tones
- *   and white balance are judged accurately without a color cast.
- * - Brand accents use Burnished Champagne Gold (#dfa24e) with high-contrast
- *   espresso ink (#16110b, 8.4:1 AAA) on solid CTAs and soft gold (#f0ca8e)
- *   for dark-surface emphasis.
- */
 :root {
   --brand: #dfa24e;
   --brand-light: #eab366;
@@ -155,12 +143,6 @@ img {
   --ring-hairline-hover: inset 0 0 0 1px rgba(255, 255, 255, 0.13), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
-/*
- * Background of the immersive screens (home, analysis, onboarding): a deep
- * warm obsidian night with two slow golden-hour glows that breathe and lean
- * towards the pointer (--px / --py, set by <Backdrop />), fine film grain,
- * and a soft vignette. The review workspace stays neutral grey around photos.
- */
 .ambient {
   position: absolute;
   inset: 0;
@@ -217,13 +199,7 @@ img {
   100% { transform: translate3d(-8vw, -6vh, 0) scale(0.92); }
 }
 
-/*
- * Frosted glass: a faint white body, a light hairline ring and a top edge
- * catching the light (shadows as borders: no dark outline on a dark screen).
- * `.glass-strong` for panels floating over photos and dialogs.
- * Kept out of Tailwind's layers on purpose: they must win over HeroUI's
- * utility backgrounds; their states are the classes below, not utilities.
- */
+/* Outside Tailwind's layers: these rules must win over HeroUI's utility classes. */
 .glass {
   background-color: rgba(255, 255, 255, 0.04);
   box-shadow: var(--ring-hairline);
@@ -263,11 +239,6 @@ img {
     inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
-/*
- * Brand fills. `.btn-brand` is the one primary action of a screen: solid
- * champagne gold with high-contrast espresso ink (#16110b, 8.4:1 AAA),
- * a warm specular top edge, and a soft golden lift.
- */
 .brand-fill {
   background-color: var(--brand);
   color: var(--brand-ink);
@@ -302,7 +273,6 @@ img {
   color: var(--brand-muted);
 }
 
-/* Skeleton for photos whose preview is not generated yet. */
 .photo-shimmer {
   background-color: var(--photo-well);
   background-image: linear-gradient(100deg, transparent 20%, var(--shimmer) 50%, transparent 80%);
@@ -315,7 +285,6 @@ img {
   background-color: var(--photo-well);
 }
 
-/* Visible focus for custom (non HeroUI) interactive elements. */
 .focus-ring {
   outline: none;
 }
@@ -330,7 +299,6 @@ img {
     0 0 0 4px var(--brand-muted);
 }
 
-/* Welcome tour: photos floating. */
 @keyframes float-y {
   0%,
   100% {
@@ -340,7 +308,6 @@ img {
     transform: translateY(4px);
   }
 }
-/* Maximum pack: the full bar breathes while the models are checked and loaded. */
 .pack-preparing {
   animation: pack-pulse 1.4s ease-in-out infinite;
 }
@@ -354,7 +321,6 @@ img {
   }
 }
 
-/* Drop zone outline: the dashes march while a folder is dragged over. */
 @keyframes dash-march {
   to {
     stroke-dashoffset: -32;

@@ -1,5 +1,3 @@
-//! Documents handed to the studio: retouching order (CSV) and contact sheet (HTML).
-
 use super::Item;
 use base64::Engine as _;
 use cull_types::SelectionStage;
@@ -21,7 +19,6 @@ fn stage_label(stage: SelectionStage, is_ko: bool) -> &'static str {
 }
 
 pub(super) fn csv_escape(field: &str) -> String {
-    // Prevent Excel formula evaluation for retouching notes like "-5kg 팔뚝" or "+밝게".
     let safe: std::borrow::Cow<'_, str> =
         if field.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{field}").into() } else { field.into() };
     if safe.contains([',', '"', '\n', '\r']) {

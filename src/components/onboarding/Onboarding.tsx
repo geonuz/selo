@@ -21,7 +21,6 @@ import { EASE, Scene, STEP } from './Scene'
 const STEPS = ['welcome', 'eye', 'keys', 'export', 'precision', 'ready'] as const
 type Step = (typeof STEPS)[number]
 
-/** The promise: free, unlimited, no account (the eyebrow), then three facts (copy facts of the 1.0 contract). */
 const FACTS: { key: 'local' | 'offline' | 'fast'; icon: LucideIcon }[] = [
   { key: 'local', icon: Laptop },
   { key: 'offline', icon: WifiOff },
@@ -101,7 +100,6 @@ function PrecisionStep() {
   return <Scene visual={<PrecisionVisual />} title={t('onboarding.precision.title')} body={t('onboarding.precision.body')} />
 }
 
-/** Segments that fill as the tour goes; each one jumps to its step. */
 function Progress({ index, onGo }: { index: number; onGo: (to: number) => void }) {
   const t = useT()
   return (
@@ -130,13 +128,6 @@ function Progress({ index, onGo }: { index: number; onGo: (to: number) => void }
   )
 }
 
-/**
- * The welcome, shown at the first launch (and from Settings → About). Apple
- * keynote style: the promise first (free, unlimited, no account, on your
- * computer), then one idea per step, shown live with real photos (what the
- * analysis catches, the keyboard, the export to Lightroom), the precision
- * (Standard free, Maximum with Plus), and ready to start.
- */
 export function Onboarding() {
   const t = useT()
   const finishOnboarding = useAppStore((s) => s.finishOnboarding)
@@ -164,7 +155,6 @@ export function Onboarding() {
         e.preventDefault()
         go(index + 1)
       }
-      // The keyboard step uses the arrows for its demo.
       if (step !== 'keys' && !onControl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         e.preventDefault()
         go(index + (e.key === 'ArrowRight' ? 1 : -1))
@@ -184,7 +174,6 @@ export function Onboarding() {
         <AnimatePresence initial={false}>
           {!last && (
             <motion.div className="ml-auto" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }}>
-              {/* Skipping lands on the last step, which starts the app. */}
               <Button size="sm" radius="full" variant="light" className="text-white/50 hover:text-white" onPress={() => go(STEPS.length - 1)}>
                 {t('onboarding.skip')}
               </Button>

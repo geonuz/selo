@@ -16,15 +16,9 @@ export interface ViewTransform {
   height: number
 }
 
-/**
- * Fit / Zoom transform keeping the zoom centre in view (clamped to the image).
- * `band`: height kept free at the bottom for a floating bar. The photo fits
- * above it, and when zoomed its bottom edge can always be panned above it.
- */
 export function computeTransform(cw: number, ch: number, iw: number, ih: number, zoom: ZoomState, padding = PADDING, band = 0): ViewTransform {
   const vh = Math.max(1, ch - band)
   const fit = Math.min((cw - padding * 2) / iw, (vh - padding * 2) / ih)
-  // "100 %": one preview pixel per CSS pixel (at least 2.5× the fitted size).
   const actual = Math.max(1, fit * 2.5)
   const level = zoom.level ?? 1
   const scale = zoom.active ? Math.max(fit, actual * level) : Math.max(0.01, fit)
@@ -38,11 +32,6 @@ export function computeTransform(cw: number, ch: number, iw: number, ih: number,
   return { scale, width, height, tx: place(cw, width, zoom.x), ty: place(vh, height, zoom.y) }
 }
 
-/**
- * Pointer-anchored mouse wheel / trackpad pinch zoom step.
- * Scrolling up zooms in smoothly up to `MAX_ZOOM_LEVEL` (400% of default click zoom);
- * scrolling down snaps cleanly back to Fit once close to the fitted size.
- */
 export function computeWheelZoom(
   cw: number,
   ch: number,
@@ -85,17 +74,11 @@ export function computeWheelZoom(
   return { active: true, x: nextX, y: nextY, level: nextLevel }
 }
 
-/** Preview box of a photo in CSS px (long edge = preview size), from its aspect. */
 export function previewBox(width: number | null, height: number | null): { iw: number; ih: number } {
   const aspect = width && height ? width / height : 3 / 2
   return aspect >= 1 ? { iw: PREVIEW_EDGE, ih: PREVIEW_EDGE / aspect } : { iw: PREVIEW_EDGE * aspect, ih: PREVIEW_EDGE }
 }
 
-/**
- * Large preview with click-to-zoom (100 %), mouse-wheel continuous zoom (up to 400 %)
- * and drag-to-pan. Keeps `fallbackSrc` visible until the high-res image is fully
- * decoded so navigating pages never flashes a black frame.
- */
 export function ZoomableImage({
   src,
   fallbackSrc,
@@ -120,7 +103,6 @@ export function ZoomableImage({
   highlight?: number | null
   faces?: FaceView[]
   padding?: number
-  /** height kept free at the bottom (the loupe's floating bar) */
   band?: number
   label: string
 }) {
@@ -132,7 +114,6 @@ export function ZoomableImage({
   const [wheeling, setWheeling] = useState(false)
   const [decodedSrc, setDecodedSrc] = useState<string | null>(() => (src && isImageDecoded(src) ? src : null))
 
-  // Keep latest values for the non-passive wheel listener without re-binding on every pan/zoom frame.
   const latest = useRef({ cw, ch, iw: PREVIEW_EDGE, ih: PREVIEW_EDGE, zoom, onZoom, padding, band })
   const { iw, ih } = previewBox(photoWidth, photoHeight)
   latest.current = { cw, ch, iw, ih, zoom, onZoom, padding, band }

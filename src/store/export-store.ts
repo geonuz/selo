@@ -6,13 +6,9 @@ import { playSound } from '@/lib/sound'
 
 export type ExportPhase = 'configure' | 'exporting' | 'done'
 
-/** What the report needs from the export that ran, whatever project is open when it ends. */
 export interface ExportContext {
-  /** the folder "Reveal in Explorer" opens */
   revealPath: string
-  /** name of the rejects folder */
   rejectsFolder: string
-  /** XMP sidecars were asked for (the Lightroom hint) */
   xmp: boolean
 }
 

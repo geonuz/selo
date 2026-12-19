@@ -2,10 +2,7 @@ import type { ColorLabel, Language } from '@/lib/contract'
 
 type Color = Exclude<ColorLabel, 'none'>
 
-/**
- * Colour names of Lightroom Classic's default Color Label Set for each
- * supported app language. Matches `LabelLanguage::names` in `crates/cull-types`.
- */
+// Names of Lightroom Classic's default Color Label Set.
 export const LABEL_NAMES: Record<Language, Record<Color, string>> = {
   ko: { red: '빨강', yellow: '노랑', green: '초록', blue: '파랑', purple: '보라' },
   en: { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' },

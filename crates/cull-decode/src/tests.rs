@@ -1,6 +1,3 @@
-//! API-level tests on synthetic fixtures: small TIFF/RAW-like containers,
-//! CR3/RAF/RW2 skeletons and JPEGs generated in code.
-
 use super::*;
 use crate::jpeg::test_util::{jpeg, pattern};
 use crate::tiff::build::{tiff_le, IfdSpec, Val};
@@ -35,20 +32,14 @@ fn source(path: &Path) -> SourceFile {
     SourceFile { path: path.to_path_buf(), kind, size: 0, modified_ms: 0 }
 }
 
-/// EXIF APP1 → JPEG.
 fn jpeg_with_exif(w: u32, h: u32, info: &ExifInfo) -> Vec<u8> {
     let data = jpeg(w, h);
     let hdr = jpeg::read_header_mem(&data).unwrap();
     with_exif(&data, &hdr, info)
 }
 
-/// A NEF/DNG-like TIFF RAW: IFD0 (metadata, 160×120 RGB thumbnail, EXIF and
-/// SubIFD pointers), SubIFD0 = big JPEG via 0x0201/0x0202, SubIFD1 = raw CFA,
-/// IFD1 = small JPEG thumbnail; `padding` zero bytes of fake raw data sit
-/// between the structure and the big JPEG (to check minimal I/O).
 fn tiff_raw(big: &[u8], small: &[u8], orientation: u16, padding: usize) -> Vec<u8> {
     let build = |p: [u32; 6]| {
-        // p = [exif ifd, subifd0, subifd1, thumb rgb, small jpeg, big jpeg]
         let ifds = [
             IfdSpec {
                 entries: vec![
@@ -108,14 +99,12 @@ fn tiff_raw(big: &[u8], small: &[u8], orientation: u16, padding: usize) -> Vec<u
         ];
         tiff_le(42, &ifds, false)
     };
-    // Pass 1 for the layout, pass 2 with the real pointers.
     let (first, offs) = build([0; 6]);
     let thumb_at = first.len() as u32;
     let small_at = thumb_at + 160 * 120 * 3;
     let big_at = small_at + small.len() as u32 + padding as u32;
     let (mut out, offs2) = build([offs[1], offs[2], offs[3], thumb_at, small_at, big_at]);
     assert_eq!(offs, offs2);
-    // IFD0 → IFD1 chain (the small JPEG IFD is the last one built).
     let next_pos = 8 + 2 + 14 * 12;
     out[next_pos..next_pos + 4].copy_from_slice(&offs[4].to_le_bytes());
     out.extend(pattern(160, 120).into_raw());
@@ -135,7 +124,6 @@ fn tiff_raw_preview_exif_and_best_jpeg() {
 
     let p = load_preview(&file, 400).unwrap();
     assert_eq!(p.source, PreviewSource::EmbeddedJpeg);
-    // 1600×1000 decoded at 1/4 (400 px long edge) then rotated 90°.
     assert_eq!(p.image.dimensions(), (250, 400));
     assert_eq!((p.source_width, p.source_height), (1000, 1600));
     let e = &p.exif;
@@ -149,18 +137,14 @@ fn tiff_raw_preview_exif_and_best_jpeg() {
     assert_eq!(e.f_number, Some(2.8));
     assert_eq!(e.focal_length_mm, Some(85.0));
     assert_eq!(e.captured_at_ms, exif::parse_datetime("2024:06:15 14:30:05", Some("42")));
-    // Full size: raw IFD 4000×3000 (the 1600 px JPEG is too small to be it), upright.
     assert_eq!((e.width, e.height), (Some(3000), Some(4000)));
     assert_eq!(read_exif(&path).unwrap(), p.exif);
 
-    // Tiny request: the thumbnail would do but the cheapest sufficient wins.
     let p = load_preview(&file, 100).unwrap();
     assert_eq!(p.image.dimensions(), (100, 160));
-    // Bigger than any preview: the largest one, at full size.
     let p = load_preview(&file, 5000).unwrap();
     assert_eq!(p.image.dimensions(), (1000, 1600));
 
-    // best_jpeg_bytes: the big JPEG, gaining an EXIF with orientation 6.
     let b = best_jpeg_bytes(&file).unwrap();
     let h = jpeg::read_header_mem(&b).unwrap();
     assert_eq!((h.width, h.height), (1600, 1000));
@@ -171,7 +155,6 @@ fn tiff_raw_preview_exif_and_best_jpeg() {
     let carried = m.finish(false);
     assert_eq!(carried.camera_model.as_deref(), Some("NIKON Z 6"));
     assert_eq!(carried.captured_at_ms, e.captured_at_ms);
-    // Pixel data untouched: same scan bytes as the embedded JPEG.
     assert!(b.ends_with(&big[big.len() - 1000..]));
 }
 
@@ -180,13 +163,12 @@ fn minimal_io_on_big_raw() {
     let dir = TempDir::new("io");
     let big = jpeg(1600, 1000);
     let small = jpeg(160, 100);
-    let pad = 30 << 20; // 30 MB of "raw data"
+    let pad = 30 << 20;
     let path = dir.write("DSC_0002.NEF", &tiff_raw(&big, &small, 1, pad));
     let probe = probe_previews(&path, 400).unwrap();
     assert_eq!(probe.previews.len(), 3, "{probe:?}");
     let chosen = probe.chosen.unwrap();
     assert_eq!((chosen.width, chosen.height), (1600, 1000));
-    // Structure + candidate headers only: a few 64 KiB blocks.
     assert!(probe.bytes_read < 512 * 1024, "read {} bytes", probe.bytes_read);
     let p = load_preview(&source(&path), 400).unwrap();
     assert_eq!(p.image.dimensions(), (400, 250));
@@ -196,7 +178,6 @@ fn minimal_io_on_big_raw() {
 
 #[test]
 fn rgb_thumbnail_only() {
-    // A DNG whose only preview is an uncompressed RGB strip.
     let dir = TempDir::new("rgb");
     let (first, _) = tiff_le(
         42,
@@ -240,7 +221,6 @@ fn rgb_thumbnail_only() {
     assert_eq!(jpeg::read_header_mem(&b).unwrap().width, 256);
 }
 
-/// ISOBMFF box.
 fn bx(typ: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     let mut v = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
     v.extend_from_slice(typ);
@@ -318,7 +298,6 @@ fn cr3(full: &[u8], prvw: &[u8], thmb: &[u8], orientation: u16) -> Vec<u8> {
     prvw_payload.extend(prvw_box(0, 1620, 1080, prvw));
     let preview = uuid_box(&crate::raw::test_uuids::PREVIEW, &prvw_payload);
 
-    // The track points into mdat: compute the layout with a placeholder.
     let trak = |off: u64| {
         let mut stsz = vec![0u8; 4];
         stsz.extend_from_slice(&(full.len() as u32).to_be_bytes());
@@ -352,8 +331,6 @@ fn cr3_previews_and_metadata() {
     let mut sizes: Vec<u32> = probe.previews.iter().map(|p| p.width).collect();
     sizes.sort();
     assert_eq!(sizes, vec![160, 1620, 2400], "{probe:?}");
-    // Whichever is cheaper (PRVW at 1/1 or the full JPEG at 1/2), the
-    // decoded size follows from it (rotated by orientation 8).
     let chosen = probe.chosen.unwrap();
     assert!(chosen.width >= 1620);
     let d = jpeg::scale_denominator(chosen.width, 1000);
@@ -361,7 +338,6 @@ fn cr3_previews_and_metadata() {
     let p = load_preview(&file, 1000).unwrap();
     assert_eq!(p.image.dimensions(), (ch, cw));
     assert_eq!(p.exif.orientation, 8);
-    // Thumbnail-sized request: the THMB.
     assert_eq!(load_preview(&file, 100).unwrap().image.dimensions(), (120, 160));
     assert_eq!(p.exif.camera_model.as_deref(), Some("Canon EOS R6"));
     assert_eq!(p.exif.lens.as_deref(), Some("RF24-70mm F2.8 L IS USM"));
@@ -371,7 +347,6 @@ fn cr3_previews_and_metadata() {
     assert_eq!(p.exif.captured_at_ms, exif::parse_datetime("2023:09:02 16:45:10", Some("37")));
     assert_eq!((p.exif.width, p.exif.height), (Some(1600), Some(2400)));
 
-    // 1/2 of the full JPEG is 1200 px: not enough for 1700, so the full one at 1/1.
     let p = load_preview(&file, 1700).unwrap();
     assert_eq!(p.image.dimensions(), (1600, 2400));
 
@@ -412,7 +387,6 @@ fn raf_preview_and_exif_from_embedded_jpeg() {
     assert_eq!(p.exif.camera_model.as_deref(), Some("X-T3"));
     assert_eq!(p.exif.captured_at_ms, info.captured_at_ms);
     assert_eq!((p.exif.width, p.exif.height), (Some(4160), Some(6240)));
-    // The embedded JPEG already has the right orientation: returned as is.
     assert_eq!(best_jpeg_bytes(&source(&path)).unwrap(), embedded);
 }
 
@@ -440,9 +414,8 @@ fn rw2_jpg_from_raw() {
         )
         .0
     };
-    // Make JpgFromRaw point at the appended JPEG: patch its count/offset.
     let mut data = build(0);
-    let entry = 8 + 2 + 4 * 12; // 5th entry (sorted by tag) = 0x002E
+    let entry = 8 + 2 + 4 * 12;
     let at = data.len() as u32;
     data[entry + 4..entry + 8].copy_from_slice(&(embedded.len() as u32).to_le_bytes());
     data[entry + 8..entry + 12].copy_from_slice(&at.to_le_bytes());
@@ -487,7 +460,6 @@ fn jpeg_png_tiff_files() {
     assert_eq!(read_exif(&tif).unwrap().height, Some(300));
     assert!(best_jpeg_bytes(&source(&tif)).is_ok());
 
-    // HEIF: metadata only.
     let heic = dir.write("D.HEIC", &bx(b"ftyp", b"heic\0\0\0\0mif1heic"));
     assert!(matches!(load_preview(&source(&heic), 100), Err(DecodeError::Unsupported(_))));
     assert_eq!(read_exif(&heic).unwrap().orientation, 1);
@@ -536,7 +508,6 @@ fn corrupt_inputs_never_panic() {
     };
     let mut checked = 0;
     for (name, data) in &samples {
-        // Truncations.
         let n = data.len();
         let cuts: Vec<usize> = [0, 1, 2, 4, 7, 8, 9, 16, 30, 64, 100, 200, 500, 1000, n / 3, n / 2, n - 1]
             .into_iter()
@@ -549,7 +520,6 @@ fn corrupt_inputs_never_panic() {
             let _ = read_exif(&p);
             checked += 1;
         }
-        // Random byte flips.
         for k in 0..40 {
             let mut d = data.clone();
             for _ in 0..1 + k % 8 {
@@ -563,14 +533,12 @@ fn corrupt_inputs_never_panic() {
             checked += 1;
         }
     }
-    // Pure garbage under every RAW extension.
     for ext in ["cr2", "cr3", "nef", "arw", "raf", "dng", "orf", "rw2", "pef", "srw", "jpg", "png", "tif"] {
         let d: Vec<u8> = (0..3000).map(|_| rnd() as u8).collect();
         let p = dir.write(&format!("garbage.{ext}"), &d);
         assert!(load_preview(&source(&p), 200).is_err());
         let _ = read_exif(&p);
     }
-    // An empty file and a missing file.
     let p = dir.write("empty.nef", b"");
     assert!(load_preview(&source(&p), 200).is_err());
     let missing = dir.0.join("missing.cr3");
@@ -650,14 +618,11 @@ fn scan_pairs_sidecars_and_skips() {
     assert_eq!(a1.id, scan::asset_id("img_1.cr3"));
     assert_eq!(a1.primary.size, 1);
     assert!(a1.primary.modified_ms > 0);
-    // The exact `IMG_2.NEF.xmp` wins over `IMG_2.xmp`.
     assert_eq!(get("IMG_2.NEF").xmp_sidecar.as_ref().unwrap().file_name().unwrap(), "IMG_2.NEF.xmp");
-    // Camera RAW over DNG.
     assert_eq!(get("IMG_3.CR2").companions[0].path.file_name().unwrap(), "IMG_3.dng");
     assert_eq!(get("IMG_4.jpg").companions[0].kind, FileKind::Heif);
     assert!(get("IMG_5.jpg").companions.is_empty());
 
-    // Unpaired: the stem sidecar goes to the RAW.
     let opts = ScanOptions { pair_raw_jpeg: false, recursive: false, ..Default::default() };
     let flat = scan_folder(&dir.0, &opts).unwrap();
     assert_eq!(flat.len(), 10);
@@ -701,7 +666,6 @@ fn scan_skips_folders_filled_by_the_export() {
         scan_folder(root, &ScanOptions::default()).unwrap().into_iter().map(|a| a.rel_path).collect()
     };
     assert_eq!(rels(&dir.0), ["Day 2/IMG_3.CR3", "IMG_1.CR3"]);
-    // Opened on its own, an export folder is a shoot like another.
     assert_eq!(rels(&dir.0.join("Selects")), ["Day 2/IMG_3.CR3", "IMG_1.CR3"]);
 }
 
@@ -722,7 +686,6 @@ fn scan_is_fast_on_10k_files() {
     assert_eq!(all[0].rel_path, "card0/IMG_0000.CR3");
     assert_eq!(all[4999].rel_path, "card9/IMG_0499.CR3");
     eprintln!("scan_folder: 10 000 files in {ms} ms");
-    // Generous bound for slow CI disks.
     assert!(ms < 2000, "scan of 10 000 files took {ms} ms");
 }
 
@@ -736,10 +699,7 @@ fn resize_and_encode_api() {
     assert_eq!(back.dimensions(), (125, 63));
 }
 
-/// A camera JPEG: the main image, then a smaller copy listed in an APP2
-/// Multi-Picture Format index (as Sony, Nikon, Canon write them).
 fn camera_jpeg_with_mpf(main: &[u8], preview: &[u8], preview_type: u32) -> Vec<u8> {
-    // MPF TIFF: header, IFD with one MP Entry tag pointing at two entries.
     let tiff_len = 8 + 2 + 12 + 4 + 32;
     let app2_len = 2 + 4 + tiff_len;
     let main_len = main.len() + 2 + app2_len;
@@ -750,10 +710,8 @@ fn camera_jpeg_with_mpf(main: &[u8], preview: &[u8], preview_type: u32) -> Vec<u
     t.extend_from_slice(&0xB002u16.to_le_bytes());
     t.extend_from_slice(&7u16.to_le_bytes());
     t.extend_from_slice(&32u32.to_le_bytes());
-    t.extend_from_slice(&26u32.to_le_bytes()); // entries right after the IFD
+    t.extend_from_slice(&26u32.to_le_bytes());
     t.extend_from_slice(&0u32.to_le_bytes());
-    // Entry 1: the primary image; entry 2: the preview, offset from the TIFF
-    // header (APP2 payload after "MPF\0", 2 + 2 + 2 + 4 bytes into the file).
     let tiff_start = 2 + 4 + 4;
     for (attr, size, offset) in
         [(0x2003_0000u32, main_len as u32, 0u32), (preview_type, preview.len() as u32, (main_len - tiff_start) as u32)]
@@ -777,21 +735,17 @@ fn camera_jpeg_with_mpf(main: &[u8], preview: &[u8], preview_type: u32) -> Vec<u
 #[test]
 fn camera_jpeg_mpf_preview_is_used_when_large_enough() {
     let dir = TempDir::new("mpf");
-    // Main 3000x2000 (decoded at 1/2 = 1500x1000), camera copy 1620x1080.
     let main = jpeg(3000, 2000);
     let path = dir.write("cam.jpg", &camera_jpeg_with_mpf(&main, &jpeg(1620, 1080), 0x0001_0002));
     let p = load_preview(&source(&path), 1440).unwrap();
     assert_eq!(p.image.dimensions(), (1620, 1080), "the MPF copy");
     assert_eq!((p.source_width, p.source_height), (3000, 2000));
-    // Too small for the request: the main image, DCT-scaled.
     let p = load_preview(&source(&path), 1700).unwrap();
     assert_eq!(p.image.dimensions(), (3000, 2000));
-    // A letterboxed preview (other aspect ratio) or another MP type is ignored.
     let path = dir.write("box.jpg", &camera_jpeg_with_mpf(&main, &jpeg(1920, 1080), 0x0001_0002));
     assert_eq!(load_preview(&source(&path), 1440).unwrap().image.dimensions(), (1500, 1000));
     let path = dir.write("pano.jpg", &camera_jpeg_with_mpf(&main, &jpeg(1620, 1080), 0x0002_0001));
     assert_eq!(load_preview(&source(&path), 1440).unwrap().image.dimensions(), (1500, 1000));
-    // Damaged index: never fails the decode.
     let mut bad = camera_jpeg_with_mpf(&main, &jpeg(1620, 1080), 0x0001_0002);
     bad[14..18].copy_from_slice(&[0xFF; 4]);
     let path = dir.write("bad.jpg", &bad);

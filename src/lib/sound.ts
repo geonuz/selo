@@ -1,13 +1,5 @@
-/**
- * Small interface sounds, synthesised with Web Audio (no audio file, no
- * licence): a bright bell arpeggio when an analysis ends, a softer two-note
- * chime when an export ends, and a tiny wooden tap when a photo is kept
- * (high, bright) or rejected (low, muted), a soft breath that blooms
- * into a glassy chord when the home screen arrives, and a faint crystal
- * "tock" per letter for text typed by the welcome tour. Quiet by design, off
- * with the "Sounds" setting.
- */
 import { usePrefsStore } from '@/store/prefs-store'
+import { ignoreFailure } from '@/lib/ignore-failure'
 
 export type SoundName = 'analysisDone' | 'exportDone' | 'keep' | 'reject' | 'startup'
 type Chime = 'analysisDone' | 'exportDone'
@@ -28,7 +20,6 @@ function context(): AudioContext | null {
     } catch {
       return null
     }
-    // Soft room: a short feedback echo, low-passed, under the dry signal.
     master = ctx.createGain()
     master.gain.value = 0.9
     const delay = ctx.createDelay(1)
@@ -51,16 +42,13 @@ function context(): AudioContext | null {
   return ctx
 }
 
-/**
- * WebKit starts audio suspended until a user gesture: resume on the first
- * pointer or key press so a sound at the end of a long analysis can play.
- */
+// Audio stays suspended until a user gesture.
 export function unlockAudioOnFirstGesture(): void {
   if (typeof window === 'undefined') return
   const unlock = () => {
     if (!usePrefsStore.getState().sounds) return
     const c = context()
-    if (c && c.state === 'suspended') void c.resume().catch(() => {})
+    if (c && c.state === 'suspended') void c.resume().catch(ignoreFailure)
     window.removeEventListener('pointerdown', unlock)
     window.removeEventListener('keydown', unlock)
   }
@@ -68,7 +56,6 @@ export function unlockAudioOnFirstGesture(): void {
   window.addEventListener('keydown', unlock)
 }
 
-/** One bell note: sine fundamental + soft overtones, quick attack, long decay. */
 function bell(
   c: AudioContext,
   out: AudioNode,
@@ -91,7 +78,6 @@ function bell(
     const peak = volume * level
     gain.gain.setValueAtTime(0, at)
     gain.gain.linearRampToValueAtTime(peak, at + 0.008)
-    // Higher partials fade faster, like a real bell.
     gain.gain.exponentialRampToValueAtTime(
       0.0001,
       at + length / Math.sqrt(ratio),
@@ -107,14 +93,12 @@ const NOTES: Record<
   Chime,
   { freqs: number[]; step: number; length: number; volume: number }
 > = {
-  // E major arpeggio climbing to the octave: "done, and it went well".
   analysisDone: {
     freqs: [659.25, 830.61, 987.77, 1318.51],
     step: 0.085,
     length: 1.6,
     volume: 0.16,
   },
-  // Two calm notes (fifth): "sent".
   exportDone: {
     freqs: [783.99, 1174.66],
     step: 0.11,
@@ -123,14 +107,8 @@ const NOTES: Record<
   },
 }
 
-/**
- * A tuned wooden tap: inharmonic partials that die within a few tens of
- * milliseconds, a faint click of noise on the strike, an optional pitch
- * drop. Dry (no echo): it plays at every keep or reject, in quick bursts.
- */
 interface Tap {
   freq: number
-  /** pitch at the strike, gliding to `freq` */
   from: number
   decay: number
   volume: number
@@ -139,13 +117,10 @@ interface Tap {
 }
 
 const TAPS: Record<'keep' | 'reject', Tap> = {
-  // E6, bright: "yes".
   keep: { freq: 1318.51, from: 1318.51, decay: 0.035, volume: 0.2, lowpass: 9000, click: 4000 },
-  // B4, muted and falling slightly: "set aside".
   reject: { freq: 493.88, from: 560, decay: 0.045, volume: 0.32, lowpass: 1800, click: 1200 },
 }
 
-/** Wooden bar partials (ratio, level). */
 const WOOD: [number, number][] = [
   [1, 1],
   [2.76, 0.18],
@@ -154,7 +129,6 @@ const WOOD: [number, number][] = [
 
 let noiseBuffer: AudioBuffer | null = null
 
-/** 20 ms of white noise, made once. */
 function whiteNoise(c: AudioContext): AudioBuffer {
   if (!noiseBuffer) {
     noiseBuffer = c.createBuffer(1, Math.round(c.sampleRate * 0.02), c.sampleRate)
@@ -184,7 +158,6 @@ function tap(c: AudioContext, { freq, from, decay, volume, lowpass, click }: Tap
     osc.start(at)
     osc.stop(at + decay + 0.02)
   }
-  // The strike: a 2 ms grain of band-passed noise.
   const noise = c.createBufferSource()
   noise.buffer = whiteNoise(c)
   const band = c.createBiquadFilter()
@@ -201,16 +174,10 @@ function tap(c: AudioContext, { freq, from, decay, volume, lowpass, click }: Tap
   noise.stop(at + 0.02)
 }
 
-/**
- * Arrival of the home screen, timed with the orb coming from afar: a breath
- * of air that rises for ARRIVAL_S, then a soft A major (add 9) chord of
- * glass bells blooming where the orb lands.
- */
 export const ARRIVAL_S = 0.85
 
 function startup(c: AudioContext, out: AudioNode): void {
   const at = c.currentTime + 0.03
-  // Breath: band-passed noise sweeping up, swelling, then gone at landing.
   const length = ARRIVAL_S + 0.25
   const buffer = c.createBuffer(1, Math.round(c.sampleRate * length), c.sampleRate)
   const data = buffer.getChannelData(0)
@@ -231,7 +198,6 @@ function startup(c: AudioContext, out: AudioNode): void {
   swell.connect(out)
   air.start(at)
   air.stop(at + length)
-  // Bloom: the chord, notes a breath apart.
   const land = at + ARRIVAL_S
   ;[440, 554.37, 659.25, 987.77].forEach((f, i) => bell(c, out, f, land + i * 0.035, 2.2, 0.085 - i * 0.012))
 }
@@ -242,15 +208,16 @@ export function playSound(name: SoundName): void {
   if (!usePrefsStore.getState().sounds) return
   const c = context()
   if (!c || !master) return
-  if (c.state === 'suspended') void c.resume().catch(() => {})
+  if (c.state === 'suspended') void c.resume().catch(ignoreFailure)
   if (name === 'keep' || name === 'reject') {
     tap(c, TAPS[name])
     return
   }
   if (name === 'startup') {
-    // At launch the context may start suspended: only play if it wakes up
-    // now, never late at the first click.
-    if (c.state === 'running') return startup(c, master)
+    if (c.state === 'running') {
+        startup(c, master)
+        return
+      }
     if (pendingStartup) return
     pendingStartup = true
     const asked = performance.now()
@@ -259,7 +226,7 @@ export function playSound(name: SoundName): void {
       .then(() => {
         if (c.state === 'running' && master && performance.now() - asked < 400) startup(c, master)
       })
-      .catch(() => {})
+      .catch(ignoreFailure)
       .finally(() => {
         pendingStartup = false
       })

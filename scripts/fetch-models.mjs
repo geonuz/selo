@@ -1,29 +1,7 @@
 #!/usr/bin/env node
-// Download the models of Pelli Instant listed in models/manifest.json into
-// models/ (or --dir), verifying sizes and SHA-256 checksums. Idempotent: a
-// file already present with the right checksum is left alone.
-//
-// Node >= 20, no dependencies. Honours HTTPS_PROXY / https_proxy (CONNECT
-// tunnel) and NO_PROXY; extra CAs via NODE_EXTRA_CA_CERTS.
-//
-//   node scripts/fetch-models.mjs            # models of the desktop bundle
-//   node scripts/fetch-models.mjs --gpu      # + fp16 CLIP for DirectML/CUDA
-//   node scripts/fetch-models.mjs --maximum  # + the Maximum pack, into <dir>/maximum (development:
-//                                            #   the app downloads it into its data folder itself)
-//   node scripts/fetch-models.mjs --maximum --arch x64  # the pack of another processor (arm64, x64;
-//                                            #   default: this one's): some of its models differ
-//   node scripts/fetch-models.mjs --all      # everything in the manifest
-//   node scripts/fetch-models.mjs --only yunet,face-mesh
-//   node scripts/fetch-models.mjs --check    # verify only (exit 1 when missing/corrupt)
-//   node scripts/fetch-models.mjs --dir /path/to/models
-//   node scripts/fetch-models.mjs --strict   # an optional model that cannot be fetched is an error
-//                                            #   (installers); otherwise a warning
-//
-//   SELO_MODELS_BASE_URL=<your own copy>    overrides every URL with <base>/<file name> (http allowed)
-//
-// Converted models (face_blendshapes_v2, rfdetr-seg-small-384-w16, retinaface-r50-w16)
-// can also be built directly from upstream Apache-2.0 / MIT weights via:
-//   python scripts/export-models.py --target all --out-dir models --update-manifest
+// node scripts/fetch-models.mjs [--gpu | --maximum | --all | --only id,id] [--check] [--strict]
+//                              [--dir DIR] [--arch arm64|x64]
+// SELO_MODELS_BASE_URL=<copy> downloads <copy>/<file name> instead of the public URLs.
 
 import { createHash } from 'node:crypto'
 import {
@@ -58,7 +36,6 @@ function parseArgs(argv) {
     only: null,
     check: false,
     strict: false,
-    // The manifest's names (`arch` of the Maximum pack's models).
     arch: process.arch === 'arm64' ? 'arm64' : 'x64',
   }
   for (let i = 0; i < argv.length; i++) {
@@ -82,10 +59,6 @@ function parseArgs(argv) {
   return opts
 }
 
-// ---------------------------------------------------------------------------
-// HTTP(S) with optional CONNECT proxy and redirects
-// ---------------------------------------------------------------------------
-
 function proxyFor(url) {
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy
   if (!proxy) return null
@@ -94,7 +67,7 @@ function proxyFor(url) {
     .map((s) => s.trim().replace(/^\*?\./, ''))
     .filter(Boolean)
   const host = url.hostname
-  if (noProxy.some((n) => host === n || host.endsWith('.' + n))) return null
+  if (noProxy.some((n) => host === n || host.endsWith(`.${n}`))) return null
   return new URL(proxy.includes('://') ? proxy : `http://${proxy}`)
 }
 
@@ -126,8 +99,6 @@ function tunnel(proxy, url) {
   })
 }
 
-// HTTPS, or plain HTTP for a URL given in the environment (a local copy, a
-// local Pelli); the proxy only tunnels HTTPS.
 async function send(url, { method = 'GET', body } = {}) {
   const secure = url.protocol === 'https:'
   const proxy = secure ? proxyFor(url) : null
@@ -169,10 +140,6 @@ async function urlsOf(m, _arch) {
   if (m.url) return [m.url, ...(m.mirrors ?? [])]
   throw new Error(`no URL for ${m.file}: set SELO_MODELS_BASE_URL or generate it with scripts/export-models.py`)
 }
-
-// ---------------------------------------------------------------------------
-// Files
-// ---------------------------------------------------------------------------
 
 async function sha256File(file) {
   const h = createHash('sha256')
@@ -225,8 +192,6 @@ async function download(urls, dest, size, sha256) {
   throw lastErr ?? new Error('no URL')
 }
 
-// Extract one regular file of a .tar.gz (ustar, GNU long names, pax paths).
-// Archives here are small (tens of MB): parsed in memory.
 function extractTarMember(archive, member, dest) {
   const tar = zlib.gunzipSync(readFileSync(archive))
   let pos = 0
@@ -299,7 +264,7 @@ async function fetchModel(m, dir, arch) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
-  // Read, not imported: an absolute Windows path (D:\…) is not an import URL.
+  // An absolute Windows path (D:\…) is not an import URL.
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const selected = manifest.models.filter((m) => {
     if (opts.only) return opts.only.includes(m.id)
@@ -318,7 +283,6 @@ async function main() {
   console.log(`${opts.check ? 'Checking' : 'Fetching'} ${selected.length} model(s) into ${opts.dir}`)
   let failed = 0
   for (const m of selected) {
-    // The Maximum pack lives in its own folder, like in the app's data dir.
     const dir = m.bundle === 'maximum' ? path.join(opts.dir, 'maximum') : opts.dir
     mkdirSync(dir, { recursive: true })
     try {
@@ -334,7 +298,6 @@ async function main() {
         failed++
         console.error(`  FAILED    ${m.file}: ${e.message}`)
       } else {
-        // Optional: the app works without it (see models/README.md).
         console.warn(`  SKIPPED   ${m.file} (optional): ${e.message}`)
       }
     }

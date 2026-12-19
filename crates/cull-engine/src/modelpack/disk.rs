@@ -1,9 +1,5 @@
-//! Free disk space.
-
 use std::path::Path;
 
-/// Free space (bytes) on the disk holding `path` (or its nearest existing
-/// parent).
 pub fn free_space(path: &Path) -> Option<u64> {
     let mut p = path;
     while !p.exists() {
@@ -13,11 +9,11 @@ pub fn free_space(path: &Path) -> Option<u64> {
 }
 
 #[cfg(unix)]
-// The `statvfs` field types differ between systems (u32 / u64).
-#[allow(clippy::useless_conversion)]
+#[allow(clippy::useless_conversion, reason = "the field types differ between Unix systems")]
 fn free_space_of(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: an all-zero statvfs is valid.
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: valid NUL-terminated path and a zeroed out-struct.
     let rc = unsafe { libc::statvfs(c.as_ptr(), &mut s) };

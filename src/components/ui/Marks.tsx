@@ -16,7 +16,6 @@ export function LabelSwatch({ label, size = 8, className }: { label: ColorLabel;
   return <span aria-hidden className={cn('inline-block shrink-0 rounded-[3px]', className)} style={{ width: size, height: size, background: LABEL_COLOR[label] }} />
 }
 
-/** Compact read-only star rating. */
 export function StarsBadge({ rating, className }: { rating: number; className?: string }) {
   const t = useT()
   if (rating <= 0) return null

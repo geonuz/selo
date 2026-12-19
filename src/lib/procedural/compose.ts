@@ -1,7 +1,6 @@
 import { clamp, type Rng } from './random'
 import type { DetailKind, HairStyle, Person, Role, SceneKind, Shot } from './types'
 
-/** Base composition of a moment; each frame of a burst jitters it. */
 export interface MomentPlan {
   kind: SceneKind
   backdrop: number
@@ -15,7 +14,6 @@ export interface FrameDefects {
   subjectDefocus: number
   motion: number
   exposure: number
-  /** probability that each face blinks on this frame */
   blink: number
 }
 
@@ -181,7 +179,6 @@ export function composeMoment(kind: SceneKind, rng: Rng): MomentPlan {
   return { kind, backdrop, aspect, people, detail }
 }
 
-/** One frame of a moment: small framing/pose variations + defects. */
 export function frameFromMoment(plan: MomentPlan, rng: Rng, defects: FrameDefects): Shot {
   const dx = rng.range(-0.012, 0.012)
   const dy = rng.range(-0.008, 0.008)
