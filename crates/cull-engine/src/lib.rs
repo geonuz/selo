@@ -681,7 +681,6 @@ impl Engine {
     /// reviewer names, and custom chapter/scene labels).
     pub fn update_project_meta(&self, project_id: &str, patch: ProjectMetaPatch) -> Result<ProjectSummary> {
         let mut row = self.project_row(project_id)?;
-        let prev_target = row.target_count;
         if let Some(target) = patch.target_count {
             row.target_count = target.filter(|&n| n > 0);
         }
@@ -708,11 +707,6 @@ impl Engine {
             }
         }
         self.store.lock().upsert_project(&row)?;
-        if row.target_count != prev_target {
-            if let Ok(state) = self.state(project_id) {
-                state.lock().decide(&row.settings, row.target_count);
-            }
-        }
         self.summary(&row)
     }
 

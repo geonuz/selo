@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { BadgeCheck, Ban, CircleHelp, CircleX, FlagOff, Heart, Star, ThumbsUp } from 'lucide-react'
+import { Bookmark, Check, CheckCircle2, CircleDashed, FlagOff, MinusCircle, Star } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LABEL_COLOR } from '@/components/ui/Marks'
 import { resolveReviewerNames } from '@/lib/chapters'
@@ -14,7 +14,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
     if (patch.voteA === 'pick') {
       return (
         <>
-          <ThumbsUp className="size-[18px] text-emerald-400" strokeWidth={2.4} aria-hidden />
+          <Check className="size-[18px] text-emerald-400" strokeWidth={2.5} aria-hidden />
           {t('selo.joint.votePicked', { name: reviewers.a })}
         </>
       )
@@ -22,7 +22,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
     if (patch.voteA === 'veto') {
       return (
         <>
-          <Ban className="size-[18px] text-rose-400" strokeWidth={2.4} aria-hidden />
+          <MinusCircle className="size-[18px] text-rose-300" strokeWidth={2.2} aria-hidden />
           {t('selo.joint.voteVetoed', { name: reviewers.a })}
         </>
       )
@@ -38,7 +38,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
     if (patch.voteB === 'pick') {
       return (
         <>
-          <ThumbsUp className="size-[18px] text-sky-400" strokeWidth={2.4} aria-hidden />
+          <Check className="size-[18px] text-sky-300" strokeWidth={2.5} aria-hidden />
           {t('selo.joint.votePicked', { name: reviewers.b })}
         </>
       )
@@ -46,7 +46,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
     if (patch.voteB === 'veto') {
       return (
         <>
-          <Ban className="size-[18px] text-rose-400" strokeWidth={2.4} aria-hidden />
+          <MinusCircle className="size-[18px] text-rose-300" strokeWidth={2.2} aria-hidden />
           {t('selo.joint.voteVetoed', { name: reviewers.b })}
         </>
       )
@@ -61,16 +61,16 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.stage === 'final') {
     return (
       <>
-        <BadgeCheck className="size-[18px] text-[#f0ca8e]" strokeWidth={2.4} aria-hidden />
-        {t('selo.funnel.stageFinal')}
+        <CheckCircle2 className="size-[18px] text-[#f0ca8e]" strokeWidth={2.3} aria-hidden />
+        {t('verdict.selected')}
       </>
     )
   }
   if (patch.stage === 'shortlist') {
     return (
       <>
-        <Heart className="size-[18px] fill-rose-400 text-rose-400" strokeWidth={2.2} aria-hidden />
-        {t('selo.funnel.stageShortlist')}
+        <Bookmark className="size-[18px] fill-sky-300 text-sky-300" strokeWidth={2.1} aria-hidden />
+        {t('verdict.alternative')}
       </>
     )
   }
@@ -85,7 +85,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.flag === 'pick') {
     return (
       <>
-        <BadgeCheck className="size-[18px] text-[#f0ca8e]" strokeWidth={2.4} aria-hidden />
+        <CheckCircle2 className="size-[18px] text-[#f0ca8e]" strokeWidth={2.3} aria-hidden />
         {t('verdict.selected')}
       </>
     )
@@ -93,7 +93,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.flag === 'alternative') {
     return (
       <>
-        <Heart className="size-[18px] fill-rose-400 text-rose-400" strokeWidth={2.2} aria-hidden />
+        <Bookmark className="size-[18px] fill-sky-300 text-sky-300" strokeWidth={2.1} aria-hidden />
         {t('verdict.alternative')}
       </>
     )
@@ -101,7 +101,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.flag === 'review') {
     return (
       <>
-        <CircleHelp className="size-[18px] text-amber-300" strokeWidth={2.2} aria-hidden />
+        <CircleDashed className="size-[18px] text-amber-300" strokeWidth={2.1} aria-hidden />
         {t('verdict.toReview')}
       </>
     )
@@ -109,7 +109,7 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
   if (patch.flag === 'reject') {
     return (
       <>
-        <CircleX className="size-[18px] text-danger" strokeWidth={2.4} aria-hidden />
+        <MinusCircle className="size-[18px] text-rose-300" strokeWidth={2.2} aria-hidden />
         {t('marks.flash.rejected')}
       </>
     )

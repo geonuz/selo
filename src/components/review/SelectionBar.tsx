@@ -1,5 +1,5 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
-import { Clock, Heart, Play, Scissors, SlidersHorizontal, Sparkles, Target, Trophy, Users } from 'lucide-react'
+import { Bookmark, Clock, Columns2, Play, RefreshCw, SlidersHorizontal, Sparkles, Target, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { resolveReviewerNames } from '@/lib/chapters'
 import { cn } from '@/lib/cn'
@@ -41,6 +41,8 @@ export function SelectionBar() {
   const analyzedCount = useReviewStore((s) => Object.values(s.photos).filter((p) => p.status === 'analyzed').length)
   const scenesCount = useReviewStore((s) => s.scenes.length)
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
+  const recompute = useReviewStore((s) => s.recompute)
+  const recomputing = useReviewStore((s) => s.recomputing)
 
   const chaptersOpen = useWorkspaceStore((s) => s.chaptersOpen)
   const toggleChapters = useWorkspaceStore((s) => s.toggleChapters)
@@ -104,6 +106,20 @@ export function SelectionBar() {
       reviewerA: draftReviewerA,
       reviewerB: draftReviewerB,
     })
+    setOpen(false)
+  }
+
+  const saveAndRefillAi = async () => {
+    const parsed = Number.parseInt(draftTarget.trim(), 10)
+    const targetCount = Number.isFinite(parsed) && parsed > 0 ? parsed : null
+    await updateProjectMeta({
+      targetCount,
+      reserveCount: draftReserve,
+      eventType: draftEvent,
+      reviewerA: draftReviewerA,
+      reviewerB: draftReviewerB,
+    })
+    await recompute(project.settings)
     setOpen(false)
   }
 
@@ -203,17 +219,17 @@ export function SelectionBar() {
               <DropdownTrigger>
                 <button
                   type="button"
-                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/16 px-2.5 text-xs font-medium text-[#f5d7a3] ring-1 ring-[#dfa24e]/40 transition-all duration-150 hover:bg-[#dfa24e]/25"
                 >
-                  <Trophy className="size-3.5" aria-hidden />
+                  <Columns2 className="size-3.5" aria-hidden />
                   <span>{t('selo.worldcup.startBtn')}</span>
                 </button>
               </DropdownTrigger>
               <DropdownMenu aria-label={t('selo.worldcup.startBtn')} variant="flat">
-                <DropdownItem key="trim" startContent={<Scissors className="size-4 text-[#dfa24e]" />} onPress={launchTrimWorldCup}>
+                <DropdownItem key="trim" startContent={<SlidersHorizontal className="size-4 text-[#dfa24e]" />} onPress={launchTrimWorldCup}>
                   {t('selo.worldcup.menuTrim', { current: formatNumber(selectedCount), target: formatNumber(project.targetCount ?? 0) })}
                 </DropdownItem>
-                <DropdownItem key="promote" startContent={<Heart className="size-4 text-rose-400" />} onPress={launchPromoteWorldCup}>
+                <DropdownItem key="promote" startContent={<Bookmark className="size-4 text-sky-300" />} onPress={launchPromoteWorldCup}>
                   {t('selo.worldcup.menuPromote', { count: formatNumber(tabCounts.alternative) })}
                 </DropdownItem>
               </DropdownMenu>
@@ -222,18 +238,18 @@ export function SelectionBar() {
             <button
               type="button"
               onClick={launchTrimWorldCup}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/16 px-2.5 text-xs font-medium text-[#f5d7a3] ring-1 ring-[#dfa24e]/40 transition-all duration-150 hover:bg-[#dfa24e]/25"
             >
-              <Trophy className="size-3.5" aria-hidden />
+              <Columns2 className="size-3.5" aria-hidden />
               <span>{t('selo.worldcup.menuTrim', { current: formatNumber(selectedCount), target: formatNumber(project.targetCount ?? 0) })}</span>
             </button>
           ) : canPromoteWorldCup ? (
             <button
               type="button"
               onClick={launchPromoteWorldCup}
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.03] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.06] transition-all duration-150 hover:bg-[#dfa24e]/18 hover:text-[#f5d7a3] hover:ring-[#dfa24e]/45"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-white/[0.03] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.06] transition-all duration-150 hover:bg-[#dfa24e]/16 hover:text-[#f5d7a3] hover:ring-[#dfa24e]/40"
             >
-              <Trophy className="size-3.5" aria-hidden />
+              <Columns2 className="size-3.5" aria-hidden />
               <span>{t('selo.worldcup.startBtn')}</span>
               <span className="tabular rounded-full bg-black/25 px-1.5 py-px text-[10px] font-semibold">{formatNumber(tabCounts.alternative)}</span>
             </button>
@@ -404,6 +420,21 @@ export function SelectionBar() {
                 </div>
               </div>
 
+              {analyzedCount > 0 && Number.parseInt(draftTarget.trim(), 10) > 0 && (
+                <div className="border-t border-white/[0.07] pt-3">
+                  <button
+                    type="button"
+                    disabled={recomputing}
+                    onClick={() => void saveAndRefillAi()}
+                    className="focus-ring flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-medium text-default-300 ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.1] hover:text-foreground disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn('size-3.5 text-[#dfa24e]', recomputing && 'animate-spin')} aria-hidden />
+                    <span>{t('selo.goal.refillAi', { target: formatNumber(Number.parseInt(draftTarget.trim(), 10)) })}</span>
+                  </button>
+                  <p className="mt-1.5 text-[11px] leading-snug text-default-400">{t('selo.goal.refillAiHint')}</p>
+                </div>
+              )}
+
               <div className="flex justify-end gap-1.5 pt-1">
                 <Button size="sm" variant="light" radius="full" onPress={() => setOpen(false)}>
                   {t('common.cancel')}
@@ -417,9 +448,9 @@ export function SelectionBar() {
         </Popover>
       </div>
 
-      {/* 2-person Joint Selection Mode sub-bar */}
+      {/* 2-person Collaborative Review sub-bar */}
       {jointMode && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] bg-emerald-950/20 px-4 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] bg-white/[0.02] px-4 py-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium text-default-400">{t('selo.joint.activeVoter')}</span>
             <div className="inline-flex items-center rounded-full bg-black/35 p-0.5 ring-1 ring-white/10">
@@ -429,11 +460,11 @@ export function SelectionBar() {
                 onClick={() => setActiveReviewer('a')}
                 className={cn(
                   'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all',
-                  activeReviewer === 'a' ? 'bg-rose-500 text-white shadow-sm' : 'text-default-400 hover:text-white',
+                  activeReviewer === 'a' ? 'bg-[#dfa24e] text-[#16110b] shadow-sm' : 'text-default-400 hover:text-white',
                 )}
               >
                 <span>{reviewers.a}</span>
-                <span className="tabular rounded-full bg-black/25 px-1.5 text-[10px]">{formatNumber(consensusCounts.votedA)}</span>
+                <span className="tabular rounded-full bg-black/20 px-1.5 text-[10px]">{formatNumber(consensusCounts.votedA)}</span>
               </button>
               <button
                 type="button"
@@ -441,17 +472,17 @@ export function SelectionBar() {
                 onClick={() => setActiveReviewer('b')}
                 className={cn(
                   'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all',
-                  activeReviewer === 'b' ? 'bg-sky-500 text-white shadow-sm' : 'text-default-400 hover:text-white',
+                  activeReviewer === 'b' ? 'bg-sky-400 text-[#0c1926] shadow-sm' : 'text-default-400 hover:text-white',
                 )}
               >
                 <span>{reviewers.b}</span>
-                <span className="tabular rounded-full bg-black/25 px-1.5 text-[10px]">{formatNumber(consensusCounts.votedB)}</span>
+                <span className="tabular rounded-full bg-black/20 px-1.5 text-[10px]">{formatNumber(consensusCounts.votedB)}</span>
               </button>
             </div>
 
             <span className="hidden text-[11px] text-default-400 xl:inline">
-              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">Y</kbd> {t('marks.pick')} ·{' '}
-              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">V</kbd> Veto ·{' '}
+              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">Y</kbd> {t('verdict.selected')} ·{' '}
+              <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">V</kbd> {t('marks.reject')} ·{' '}
               <kbd className="rounded bg-white/10 px-1 py-px font-sans text-[10px] text-white/80">W</kbd> A↔B
             </span>
 

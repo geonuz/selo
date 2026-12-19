@@ -176,13 +176,13 @@ export const PhotoCard = memo(function PhotoCard({
                   )}
                 >
                   {photo.mark.voteA !== 'none' && (
-                    <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-rose-300') : 'text-rose-400 line-through')}>
+                    <span className={cn(photo.mark.voteA === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-[#f5d7a3]') : 'text-rose-300 line-through')}>
                       {reviewers.a.slice(0, 2)}
                       {photo.mark.voteA === 'pick' ? '✓' : '✕'}
                     </span>
                   )}
                   {photo.mark.voteB !== 'none' && (
-                    <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-400 line-through')}>
+                    <span className={cn(photo.mark.voteB === 'pick' ? (mutualPick ? 'text-[#052110]' : 'text-sky-300') : 'text-rose-300 line-through')}>
                       {reviewers.b.slice(0, 2)}
                       {photo.mark.voteB === 'pick' ? '✓' : '✕'}
                     </span>

@@ -1,26 +1,26 @@
-import { BadgeCheck, CircleHelp, CircleX, Heart, type LucideIcon } from 'lucide-react'
+import { Bookmark, CheckCircle2, CircleDashed, MinusCircle, type LucideIcon } from 'lucide-react'
 import type { FinalDecision, PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 
 export const DECISION_TEXT: Record<FinalDecision, string> = {
   selected: 'text-[#dfa24e]',
-  alternative: 'text-rose-400',
-  toReview: 'text-amber-300',
+  alternative: 'text-sky-300',
+  toReview: 'text-amber-300/90',
   rejected: 'text-default-400',
 }
 
 export const DECISION_BG: Record<FinalDecision, string> = {
   selected: 'bg-[#dfa24e]',
-  alternative: 'bg-rose-400',
+  alternative: 'bg-sky-300',
   toReview: 'bg-amber-300',
   rejected: 'bg-default-500',
 }
 
 export const DECISION_ICON: Record<FinalDecision, LucideIcon> = {
-  selected: BadgeCheck,
-  alternative: Heart,
-  toReview: CircleHelp,
-  rejected: CircleX,
+  selected: CheckCircle2,
+  alternative: Bookmark,
+  toReview: CircleDashed,
+  rejected: MinusCircle,
 }
 
 export function isUserDecision(photo: PhotoView): boolean {
@@ -28,9 +28,8 @@ export function isUserDecision(photo: PhotoView): boolean {
 }
 
 /**
- * Distinct shape-coded category icon so the 4 selection buckets never clash
- * with the 5 Lightroom color label swatches (red/yellow/green/blue/purple).
- * User-adjusted photos render with a crisp filled accent; AI proposals stay light.
+ * Shape-coded editorial status icon so the 4 curation states stay visually distinct
+ * from the 5 Lightroom color label swatches (red/yellow/green/blue/purple).
  */
 export function DecisionDot({
   decision,
@@ -65,11 +64,11 @@ export function DecisionDot({
         'shrink-0',
         DECISION_TEXT[decision],
         filled && 'fill-current',
-        user ? 'opacity-100 drop-shadow-[0_0_4px_rgba(0,0,0,0.45)]' : 'opacity-85',
+        user ? 'opacity-100 drop-shadow-[0_0_4px_rgba(0,0,0,0.45)]' : 'opacity-80',
         className,
       )}
       style={{ width: iconSize, height: iconSize }}
-      strokeWidth={user ? 2.4 : 2}
+      strokeWidth={user ? 2.3 : 1.9}
     />
   )
 }

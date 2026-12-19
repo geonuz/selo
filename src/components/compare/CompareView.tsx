@@ -2,18 +2,19 @@ import { Button } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Award,
-  BadgeCheck,
+  Bookmark,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Heart,
+  Columns2,
   ImageIcon,
+  Layers,
   LayoutGrid,
   Link2,
+  MinusCircle,
   Plus,
   RotateCcw,
   ScanFace,
-  Swords,
-  Trophy,
   X,
 } from 'lucide-react'
 import { memo, useMemo } from 'react'
@@ -79,13 +80,13 @@ const Pane = memo(function Pane({
         <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5">
           {draftState === 'winner' && (
             <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[#dfa24e] px-2.5 text-[11px] font-semibold text-[#16110b] shadow-lg shadow-black/30">
-              <BadgeCheck className="size-3.5" aria-hidden />
+              <CheckCircle2 className="size-3.5" aria-hidden />
               {t('compare.draftWinnerBadge')}
             </span>
           )}
           {draftState === 'eliminated' && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-black/75 px-2.5 text-[11px] font-medium text-white/75 backdrop-blur-md">
-              <X className="size-3" aria-hidden />
+            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-black/75 px-2.5 text-[11px] font-medium text-white/70 backdrop-blur-md">
+              <MinusCircle className="size-3" aria-hidden />
               {t('compare.draftOutBadge')}
             </span>
           )}
@@ -220,9 +221,9 @@ export function CompareView() {
         </Button>
 
         <div className="flex items-center gap-2">
-          {compareMode !== 'burst' && <Trophy className="size-4 text-[#dfa24e]" aria-hidden />}
+          {compareMode !== 'burst' && <Columns2 className="size-4 text-[#dfa24e]" aria-hidden />}
           <h2 className="text-[13px] font-semibold text-foreground">{title}</h2>
-          <span className="rounded-full bg-[#dfa24e]/16 px-2 py-0.5 text-[11px] font-semibold text-[#f5d7a3]">
+          <span className="rounded-full bg-white/[0.07] px-2.5 py-0.5 text-[11px] font-medium text-default-300 ring-1 ring-white/[0.08]">
             {isFinalRound ? t('compare.finalRound') : t('compare.roundLabel', { round: formatNumber(round) })}
           </span>
           <span className="text-xs text-default-400">{t('common.photos', { count: ids.length })}</span>
@@ -299,10 +300,10 @@ export function CompareView() {
       {/* Floating tournament draft dock: winners tray + eliminated tray + batch apply/cancel */}
       <div className="shrink-0 border-t border-white/[0.07] bg-[#141414]/95 px-4 py-2.5 backdrop-blur-xl">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Winners tray */}
+          {/* Kept tray */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 py-1 text-xs font-semibold text-[#f5d7a3]">
-              <BadgeCheck className="size-3.5" aria-hidden />
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#dfa24e]/15 px-2.5 py-1 text-xs font-medium text-[#f5d7a3] ring-1 ring-[#dfa24e]/30">
+              <CheckCircle2 className="size-3.5" aria-hidden />
               {t('compare.trayWinners', { count: formatNumber(draftWinners.length) })}
             </span>
             <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-0.5">
@@ -337,10 +338,10 @@ export function CompareView() {
 
           <span className="hidden h-7 w-px bg-white/[0.08] md:block" aria-hidden />
 
-          {/* Eliminated tray */}
+          {/* Excluded tray */}
           <div className="flex shrink-0 items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-default-400">
-              <X className="size-3" aria-hidden />
+              <MinusCircle className="size-3" aria-hidden />
               {t('compare.trayEliminated', { count: formatNumber(draftEliminated.length) })}
             </span>
             <div className="hidden items-center -space-x-2 sm:flex">
@@ -393,12 +394,12 @@ export function CompareView() {
                 radius="full"
                 variant="flat"
                 className={cn(
-                  'h-8 px-3 text-xs font-semibold',
+                  'h-8 px-3 text-xs font-medium',
                   roundDone
-                    ? 'bg-[#dfa24e]/25 text-[#f5d7a3] ring-1 ring-[#dfa24e]/55 hover:bg-[#dfa24e]/35'
+                    ? 'bg-[#dfa24e]/20 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 hover:bg-[#dfa24e]/30'
                     : 'bg-white/[0.07] text-foreground hover:bg-white/[0.12]',
                 )}
-                startContent={<Swords className="size-3.5" />}
+                startContent={<Layers className="size-3.5" />}
                 onPress={advanceCompareRound}
               >
                 {t('compare.nextRound', { count: formatNumber(draftWinners.length) })}
@@ -412,8 +413,8 @@ export function CompareView() {
                   radius="full"
                   variant="flat"
                   isDisabled={draftWinners.length === 0}
-                  className="h-8 bg-rose-500/20 px-3 text-xs font-semibold text-rose-200 ring-1 ring-rose-400/40 hover:bg-rose-500/30 disabled:opacity-35"
-                  startContent={<Heart className="size-3.5" />}
+                  className="h-8 bg-sky-400/15 px-3 text-xs font-medium text-sky-200 ring-1 ring-sky-400/35 hover:bg-sky-400/25 disabled:opacity-35"
+                  startContent={<Bookmark className="size-3.5" />}
                   onPress={() => void applyCompareDraft('alternative')}
                 >
                   {t('compare.applyAlternative')}
@@ -423,7 +424,7 @@ export function CompareView() {
                   radius="full"
                   isDisabled={draftWinners.length === 0}
                   className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                  startContent={<BadgeCheck className="size-3.5" />}
+                  startContent={<CheckCircle2 className="size-3.5" />}
                   onPress={() => void applyCompareDraft('selected')}
                 >
                   {t('compare.applySelected')}
@@ -435,7 +436,7 @@ export function CompareView() {
                 radius="full"
                 isDisabled={draftWinners.length === 0}
                 className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                startContent={<BadgeCheck className="size-3.5" />}
+                startContent={<CheckCircle2 className="size-3.5" />}
                 onPress={() => void applyCompareDraft('selected')}
               >
                 {t('selo.worldcup.applyPromote', { count: formatNumber(draftWinners.length) })}
@@ -446,7 +447,7 @@ export function CompareView() {
                 radius="full"
                 isDisabled={draftWinners.length === 0}
                 className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                startContent={<BadgeCheck className="size-3.5" />}
+                startContent={<CheckCircle2 className="size-3.5" />}
                 onPress={() => void applyCompareDraft('selected')}
               >
                 {t('selo.worldcup.applyTrim', { count: formatNumber(draftWinners.length) })}

@@ -494,14 +494,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       set({ project: optimistic, scenes: nextScenes })
       try {
         const saved = await api().updateProjectMeta(s.projectId, patch)
-        if (get().projectId !== s.projectId) return
-        if ('targetCount' in patch && saved.targetCount !== prev.targetCount) {
-          // Engine recomputed 4-tier quota picks (Keep vs Alternate): reload project views.
-          const fresh = await api().getProject(s.projectId)
-          if (get().projectId === s.projectId) get().load(fresh, { keepView: true })
-        } else {
-          set({ project: saved })
-        }
+        if (get().projectId === s.projectId) set({ project: saved })
       } catch {
         if (get().projectId === s.projectId) set({ project: prev, scenes: s.scenes })
         notify({ title: t('errors.generic'), tone: 'danger' })
