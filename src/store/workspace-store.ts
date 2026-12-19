@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { FinalDecision } from '@/lib/contract'
 
 export type WorkspaceMode = 'grid' | 'loupe' | 'compare'
 export type CompareMode = 'burst' | 'promote' | 'trim'
@@ -14,24 +15,32 @@ export interface ZoomState {
 export const COMPARE_PAGE_SIZE = 4
 export const COMPARE_TOP_LIMIT = 12
 
+/** Keyboard 1–4 rotation order requested by user: 제외 -> 보류 -> 후보 -> 선택. */
+export const COMPARE_ROTATION: readonly FinalDecision[] = ['rejected', 'toReview', 'alternative', 'selected']
+
+export function nextRotatedDecision(current: FinalDecision): FinalDecision {
+  const idx = COMPARE_ROTATION.indexOf(current)
+  return COMPARE_ROTATION[(idx + 1) % COMPARE_ROTATION.length]
+}
+
 interface WorkspaceState {
   mode: WorkspaceMode
   /** where the compare view was opened from: closing it goes back there */
   compareFrom: 'grid' | 'loupe'
-  /** burst = similar-shots compare; promote = Alternative -> Selected world cup; trim = over-quota Selected diet */
+  /** burst = similar-shots compare; promote = Alternative -> Selected curate; trim = over-quota Selected refine */
   compareMode: CompareMode
-  /** full source pool before optional top-N cap */
+  /** full source pool before optional top-N cap or re-compare narrowing */
   compareFullIds: string[]
   /** when true on large bursts (>12), focus on the top 12 AI-ranked frames first */
   compareTopOnly: boolean
-  /** active round pool */
+  /** active round pool shown in the compare grid */
   compareIds: string[]
   comparePage: number
   compareRound: number
-  /** draft winners chosen in the current round (not persisted until Apply) */
-  draftWinners: string[]
-  /** draft eliminated frames across rounds (not persisted until Apply) */
-  draftEliminated: string[]
+  /** per-photo draft overrides (only modified photos live here; nothing persisted until Apply) */
+  draftDecisions: Record<string, FinalDecision>
+  /** currently inspected category bucket in the bottom dock (used by the Re-compare button) */
+  activeDraftBucket: FinalDecision
   /** Timeline chapter bar visibility. */
   chaptersOpen: boolean
   /** Opens the Group Photo Face Audit modal inside Loupe. */
@@ -45,10 +54,10 @@ interface WorkspaceState {
   toggleLoupe: () => void
   openCompare: (ids: string[], mode?: CompareMode) => void
   toggleCompareTopOnly: () => void
-  pickCompareDraft: (winnerId: string, pageIds: string[]) => void
-  toggleCompareWinner: (photoId: string) => void
-  restoreCompareEliminated: (photoId: string) => void
-  advanceCompareRound: () => void
+  setDraftDecision: (photoId: string, decision: FinalDecision) => void
+  cycleDraftDecision: (photoId: string, currentDecision: FinalDecision) => void
+  setActiveDraftBucket: (bucket: FinalDecision) => void
+  recompareBucket: (bucketIds: string[]) => void
   resetCompareDraft: () => void
   setComparePage: (page: number) => void
   toggleChapters: () => void
@@ -72,8 +81,8 @@ const EMPTY_COMPARE = {
   compareIds: [] as string[],
   comparePage: 0,
   compareRound: 1,
-  draftWinners: [] as string[],
-  draftEliminated: [] as string[],
+  draftDecisions: {} as Record<string, FinalDecision>,
+  activeDraftBucket: 'selected' as FinalDecision,
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -118,8 +127,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       compareIds: activeIds,
       comparePage: 0,
       compareRound: 1,
-      draftWinners: [],
-      draftEliminated: [],
+      draftDecisions: {},
+      activeDraftBucket: 'selected',
       zoom: NO_ZOOM,
       fullscreen: false,
     })
@@ -134,59 +143,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       compareIds: nextTop ? s.compareFullIds.slice(0, COMPARE_TOP_LIMIT) : [...s.compareFullIds],
       comparePage: 0,
       compareRound: 1,
-      draftWinners: [],
-      draftEliminated: [],
       zoom: NO_ZOOM,
     })
   },
 
-  pickCompareDraft: (winnerId, pageIds) => {
-    const s = get()
-    const winners = s.draftWinners.includes(winnerId) ? [...s.draftWinners] : [...s.draftWinners, winnerId]
-    const winnerSet = new Set(winners)
-    const eliminatedSet = new Set(s.draftEliminated.filter((id) => !winnerSet.has(id)))
-    for (const id of pageIds) {
-      if (id !== winnerId && !winnerSet.has(id)) eliminatedSet.add(id)
-    }
-    const pages = Math.max(1, Math.ceil(s.compareIds.length / COMPARE_PAGE_SIZE))
-    const nextPage = s.comparePage + 1 < pages ? s.comparePage + 1 : s.comparePage
-    set({
-      draftWinners: winners,
-      draftEliminated: [...eliminatedSet],
-      comparePage: nextPage,
-    })
+  setDraftDecision: (photoId, decision) => {
+    set((s) => ({
+      draftDecisions: { ...s.draftDecisions, [photoId]: decision },
+      activeDraftBucket: decision,
+    }))
   },
 
-  toggleCompareWinner: (photoId) => {
-    const s = get()
-    if (s.draftWinners.includes(photoId)) {
-      set({ draftWinners: s.draftWinners.filter((id) => id !== photoId) })
-    } else {
-      set({
-        draftWinners: [...s.draftWinners, photoId],
-        draftEliminated: s.draftEliminated.filter((id) => id !== photoId),
-      })
-    }
+  cycleDraftDecision: (photoId, currentDecision) => {
+    const next = nextRotatedDecision(currentDecision)
+    set((s) => ({
+      draftDecisions: { ...s.draftDecisions, [photoId]: next },
+      activeDraftBucket: next,
+    }))
   },
 
-  restoreCompareEliminated: (photoId) => {
-    const s = get()
-    set({
-      draftEliminated: s.draftEliminated.filter((id) => id !== photoId),
-      draftWinners: s.draftWinners.includes(photoId) ? s.draftWinners : [...s.draftWinners, photoId],
-    })
-  },
+  setActiveDraftBucket: (bucket) => set({ activeDraftBucket: bucket }),
 
-  advanceCompareRound: () => {
-    const s = get()
-    if (s.draftWinners.length < 2) return
-    set({
-      compareIds: [...s.draftWinners],
+  recompareBucket: (bucketIds) => {
+    if (bucketIds.length < 2) return
+    set((s) => ({
+      compareIds: [...bucketIds],
       comparePage: 0,
       compareRound: s.compareRound + 1,
-      draftWinners: [],
       zoom: NO_ZOOM,
-    })
+    }))
   },
 
   resetCompareDraft: () => {
@@ -196,8 +181,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       compareIds: activeIds,
       comparePage: 0,
       compareRound: 1,
-      draftWinners: [],
-      draftEliminated: [],
+      draftDecisions: {},
+      activeDraftBucket: 'selected',
       zoom: NO_ZOOM,
     })
   },

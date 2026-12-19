@@ -28,46 +28,58 @@ export function zoomTarget(photoId: string | null): { x: number; y: number } {
 }
 
 /**
- * Draft-pick (1–4) in the compare view: adds the chosen photo to the draft winners
- * tray, sends the other photos of this page to the draft eliminated tray, and
- * advances to the next page without writing to the database until the user applies.
+ * Keyboard 1–4 in the compare view: rotates the photo at `index` on the current page
+ * through 제외 -> 보류 -> 후보 -> 선택 without writing to the database until applied.
  */
 export function pickCompareWinner(index: number): void {
   const ws = useWorkspaceStore.getState()
+  const review = useReviewStore.getState()
   const page = ws.compareIds.slice(ws.comparePage * COMPARE_PAGE_SIZE, ws.comparePage * COMPARE_PAGE_SIZE + COMPARE_PAGE_SIZE)
-  const winner = page[index]
-  if (!winner) return
-  ws.pickCompareDraft(winner, page)
+  const photoId = page[index]
+  if (!photoId) return
+  const photo = review.photos[photoId]
+  if (!photo) return
+  const current = ws.draftDecisions[photoId] ?? photo.decision
+  ws.cycleDraftDecision(photoId, current)
 }
 
 /**
- * Applies the completed compare tournament draft in one undoable batch, then closes compare.
- * - `burst`: winners -> `selected` or `alternative`; eliminated -> `rejected`
- * - `promote`: winners -> `selected` (candidates not chosen stay `alternative`)
- * - `trim`: winners stay `selected`; eliminated -> `alternative`
+ * Applies all modified per-photo 4-tier decisions in one undoable batch, then closes compare.
  */
-export async function applyCompareDraft(target: 'selected' | 'alternative' = 'selected'): Promise<void> {
+export async function applyCompareDraft(): Promise<void> {
   const ws = useWorkspaceStore.getState()
-  const winners = ws.draftWinners
-  if (!winners.length) return
-  const winnerSet = new Set(winners)
-  const eliminated = ws.draftEliminated.filter((id) => !winnerSet.has(id))
-  const changes: { ids: string[]; patch: { flag: 'pick' | 'alternative' | 'reject' } }[] = []
+  const review = useReviewStore.getState()
+  const buckets: Record<'pick' | 'alternative' | 'review' | 'reject', string[]> = {
+    pick: [],
+    alternative: [],
+    review: [],
+    reject: [],
+  }
+  let changedCount = 0
+  let firstChangedId: string | undefined
 
-  if (ws.compareMode === 'promote') {
-    changes.push({ ids: winners, patch: { flag: 'pick' } })
-  } else if (ws.compareMode === 'trim') {
-    changes.push({ ids: winners, patch: { flag: 'pick' } })
-    if (eliminated.length) changes.push({ ids: eliminated, patch: { flag: 'alternative' } })
-  } else {
-    changes.push({ ids: winners, patch: { flag: target === 'alternative' ? 'alternative' : 'pick' } })
-    if (eliminated.length) changes.push({ ids: eliminated, patch: { flag: 'reject' } })
+  for (const [id, next] of Object.entries(ws.draftDecisions)) {
+    const photo = review.photos[id]
+    if (!photo || photo.decision === next) continue
+    changedCount += 1
+    if (!firstChangedId) firstChangedId = id
+    const flag = next === 'selected' ? 'pick' : next === 'alternative' ? 'alternative' : next === 'toReview' ? 'review' : 'reject'
+    buckets[flag].push(id)
   }
 
-  await useReviewStore.getState().markMany(changes, winners[0])
+  if (changedCount === 0) {
+    ws.closeOverlay()
+    return
+  }
+
+  const changes = (Object.entries(buckets) as [('pick' | 'alternative' | 'review' | 'reject'), string[]][])
+    .filter(([, ids]) => ids.length > 0)
+    .map(([flag, ids]) => ({ ids, patch: { flag } }))
+
+  await review.markMany(changes, firstChangedId)
   ws.closeOverlay()
   notify({
-    title: t('compare.appliedToast', { count: winners.length }),
+    title: t('compare.appliedToast', { count: changedCount }),
     tone: 'success',
     action: { label: t('marks.undo'), run: () => void useReviewStore.getState().undo() },
   })

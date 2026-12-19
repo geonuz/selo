@@ -2,7 +2,6 @@ import { Button } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Award,
-  Bookmark,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -10,56 +9,72 @@ import {
   ImageIcon,
   Layers,
   LayoutGrid,
-  Link2,
-  MinusCircle,
-  Plus,
   RotateCcw,
   ScanFace,
-  X,
 } from 'lucide-react'
 import { memo, useMemo } from 'react'
 import { ZoomableImage } from '@/components/loupe/ZoomableImage'
-import { DecisionDot, DECISION_TEXT } from '@/components/ui/Decision'
+import { DecisionDot, DECISION_ICON } from '@/components/ui/Decision'
 import { ReasonIcon } from '@/components/ui/ReasonIcon'
-import { applyCompareDraft, pickCompareWinner, zoomTarget } from '@/hooks/use-workspace-keyboard'
+import { applyCompareDraft, zoomTarget } from '@/hooks/use-workspace-keyboard'
 import { useLargePreview } from '@/hooks/use-large-preview'
 import { cn } from '@/lib/cn'
+import type { FinalDecision } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { useReviewStore } from '@/store/review-store'
-import { COMPARE_PAGE_SIZE, COMPARE_TOP_LIMIT, useWorkspaceStore } from '@/store/workspace-store'
+import { COMPARE_PAGE_SIZE, COMPARE_ROTATION, COMPARE_TOP_LIMIT, useWorkspaceStore } from '@/store/workspace-store'
+
+const DECISION_ACTIVE_STYLE: Record<FinalDecision, string> = {
+  rejected: 'bg-white/[0.14] text-rose-300 ring-1 ring-rose-400/40',
+  toReview: 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/40',
+  alternative: 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/45',
+  selected: 'bg-[#dfa24e] font-semibold text-[#16110b] shadow-sm',
+}
+
+const DECISION_RING_STYLE: Record<FinalDecision, string> = {
+  selected: 'ring-2 ring-[#dfa24e] shadow-[0_0_20px_rgba(223,162,78,0.18)]',
+  alternative: 'ring-2 ring-sky-400/75',
+  toReview: 'ring-2 ring-amber-300/70',
+  rejected: 'opacity-50 ring-1 ring-white/[0.08]',
+}
+
+const DOCK_BUCKET_ORDER: readonly FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
 const Pane = memo(function Pane({
   id,
   index,
   best,
-  draftState,
 }: {
   id: string
   index: number
   best: boolean
-  draftState: 'winner' | 'eliminated' | 'none'
 }) {
   const t = useT()
   const projectId = useReviewStore((s) => s.projectId)
   const photo = useReviewStore((s) => s.photos[id])
   const zoom = useWorkspaceStore((s) => s.zoom)
   const setZoom = useWorkspaceStore((s) => s.setZoom)
-  const toggleCompareWinner = useWorkspaceStore((s) => s.toggleCompareWinner)
+  const draft = useWorkspaceStore((s) => s.draftDecisions[id])
+  const setDraftDecision = useWorkspaceStore((s) => s.setDraftDecision)
   const url = useLargePreview(projectId, id)
   if (!photo) return null
-  const reasons = photo.assessment?.reasons ?? []
+
+  const effectiveDecision: FinalDecision = draft ?? photo.decision
+  const modified = draft !== undefined && draft !== photo.decision
+  // Omit duplicate/exactDuplicate icons inside the Similar Shots Compare view (redundant noise).
+  const defects = (photo.assessment?.reasons ?? []).filter((r) => r !== 'duplicate' && r !== 'exactDuplicate')
 
   return (
     <div
       className={cn(
         'relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--loupe-bg)] transition-all duration-200',
-        draftState === 'winner'
-          ? 'ring-2 ring-[#dfa24e] shadow-[0_0_24px_rgba(223,162,78,0.2)]'
-          : draftState === 'eliminated'
-            ? 'opacity-45 ring-1 ring-white/[0.06]'
+        modified
+          ? DECISION_RING_STYLE[effectiveDecision]
+          : effectiveDecision === 'rejected'
+            ? 'opacity-55 ring-1 ring-white/[0.06]'
             : best
-              ? 'ring-2 ring-[#b87725]/60 dark:ring-[#f0ca8e]/55'
+              ? 'ring-2 ring-[#b87725]/55 dark:ring-[#f0ca8e]/50'
               : 'ring-1 ring-default-200/70 dark:ring-white/[0.07]',
       )}
     >
@@ -74,83 +89,84 @@ const Pane = memo(function Pane({
           padding={14}
           label={photo.fileName}
         />
-        <span className="pointer-events-none absolute left-3 top-3 flex size-6 items-center justify-center rounded-md bg-black/55 text-xs font-semibold text-white backdrop-blur-md">
+        <span
+          title={t('compare.rotateKeyHint', { key: index + 1 })}
+          className="pointer-events-none absolute left-3 top-3 flex size-6 items-center justify-center rounded-md bg-black/60 text-xs font-semibold text-white backdrop-blur-md"
+        >
           {index + 1}
         </span>
         <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5">
-          {draftState === 'winner' && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[#dfa24e] px-2.5 text-[11px] font-semibold text-[#16110b] shadow-lg shadow-black/30">
-              <CheckCircle2 className="size-3.5" aria-hidden />
-              {t('compare.draftWinnerBadge')}
-            </span>
-          )}
-          {draftState === 'eliminated' && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-black/75 px-2.5 text-[11px] font-medium text-white/70 backdrop-blur-md">
-              <MinusCircle className="size-3" aria-hidden />
-              {t('compare.draftOutBadge')}
-            </span>
-          )}
-          {best && draftState !== 'winner' && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-white/15 px-2.5 text-[11px] font-semibold text-[#f5d7a3] backdrop-blur-md">
+          {best && (
+            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-white/15 px-2.5 text-[11px] font-medium text-[#f5d7a3] backdrop-blur-md">
               <Award className="size-3.5" aria-hidden />
               {t('compare.best')}
+            </span>
+          )}
+          {modified && (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-black/75 px-2.5 text-[11px] font-medium text-white ring-1 ring-white/15 backdrop-blur-md">
+              <DecisionDot decision={effectiveDecision} user size={12} />
+              <span>{t(`verdict.${effectiveDecision}`)}</span>
             </span>
           )}
         </div>
       </div>
 
-      <div className="flex h-12 shrink-0 items-center gap-2 border-t border-default-200/60 bg-background/80 px-3 backdrop-blur dark:border-white/[0.06]">
-        <DecisionDot decision={photo.decision} user={photo.mark.flag !== 'none'} pending={photo.status !== 'analyzed'} size={13} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-medium text-foreground">{photo.fileName}</p>
-          <p className={cn('truncate text-[11px]', DECISION_TEXT[photo.decision])}>{t(`verdict.${photo.decision}`)}</p>
-        </div>
-        <div className="flex items-center gap-1 text-default-400">
-          {reasons.slice(0, 3).map((r) => (
-            <span key={r} title={t(`reason.${r}`)}>
-              <ReasonIcon reason={r} className="size-3.5" />
-            </span>
-          ))}
-        </div>
-        {photo.assessment && <span className="tabular w-8 text-right text-sm font-semibold text-foreground">{formatNumber(Math.round(photo.assessment.score))}</span>}
-        <Button
-          isIconOnly
-          size="sm"
-          variant="flat"
-          radius="lg"
-          className={cn(
-            'h-7 w-7 min-w-7',
-            draftState === 'winner' ? 'bg-[#dfa24e]/25 text-[#f5d7a3]' : 'bg-white/[0.06] text-default-400 hover:text-foreground',
-          )}
-          onPress={() => toggleCompareWinner(id)}
-          title={t('compare.keepAlsoHint')}
-          aria-label={t('compare.keepAlsoHint')}
+      {/* Bottom control bar: filename + defects + explicit AI score + 4-tier selector */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-t border-default-200/60 bg-background/85 px-3 backdrop-blur dark:border-white/[0.06]">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{photo.fileName}</p>
+
+        {defects.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1 text-rose-300/85">
+            {defects.slice(0, 3).map((r) => (
+              <span key={r} title={t(`reason.${r}`)}>
+                <ReasonIcon reason={r} className="size-3.5" />
+              </span>
+            ))}
+          </div>
+        )}
+
+        {photo.assessment && (
+          <span className="inline-flex shrink-0 items-baseline gap-1 rounded-md bg-white/[0.04] px-2 py-0.5 text-[11px] text-default-400">
+            <span>{t('compare.aiScoreLabel')}</span>
+            <span className="tabular text-[13px] font-semibold text-foreground">{formatNumber(Math.round(photo.assessment.score))}</span>
+          </span>
+        )}
+
+        <div
+          role="radiogroup"
+          aria-label={t('review.tabsLabel')}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5 ring-1 ring-white/[0.08]"
         >
-          <Plus className="size-3.5" />
-        </Button>
-        <Button
-          size="sm"
-          variant="flat"
-          radius="lg"
-          className={cn(
-            'h-7 min-w-0 px-2.5 text-xs font-semibold',
-            draftState === 'winner' ? 'bg-[#dfa24e] text-[#16110b]' : '',
-          )}
-          onPress={() => pickCompareWinner(index)}
-          title={t('compare.pickKey', { key: index + 1 })}
-        >
-          {t('compare.pick')}
-          <kbd className="font-sans text-[10px] opacity-60">{index + 1}</kbd>
-        </Button>
+          {COMPARE_ROTATION.map((tier) => {
+            const active = effectiveDecision === tier
+            const Icon = DECISION_ICON[tier]
+            return (
+              <button
+                key={tier}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setDraftDecision(id, tier)}
+                className={cn(
+                  'focus-ring inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-all duration-150',
+                  active ? DECISION_ACTIVE_STYLE[tier] : 'text-default-400 hover:bg-white/[0.07] hover:text-foreground',
+                )}
+              >
+                <Icon className="size-3 shrink-0" aria-hidden />
+                <span>{t(`verdict.${tier}`)}</span>
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
 })
 
 /**
- * 2–4 photos side by side with synced zoom/pan and a non-destructive tournament draft bar.
- * Picking a frame sends it to the bottom winners tray and the other frames on the page to
- * the eliminated tray; nothing is written to the database until the user clicks Apply.
+ * 2–4 photos side by side with synced zoom/pan and per-photo 4-tier draft controls.
+ * Keys 1–4 rotate each frame through 제외 -> 보류 -> 후보 -> 선택.
+ * Selecting a category chip in the bottom dock filters its tray and enables Re-comparing that group.
  */
 export function CompareView() {
   const t = useT()
@@ -161,12 +177,11 @@ export function CompareView() {
   const ids = useWorkspaceStore((s) => s.compareIds)
   const page = useWorkspaceStore((s) => s.comparePage)
   const round = useWorkspaceStore((s) => s.compareRound)
-  const draftWinners = useWorkspaceStore((s) => s.draftWinners)
-  const draftEliminated = useWorkspaceStore((s) => s.draftEliminated)
+  const draftDecisions = useWorkspaceStore((s) => s.draftDecisions)
+  const activeBucket = useWorkspaceStore((s) => s.activeDraftBucket)
+  const setActiveBucket = useWorkspaceStore((s) => s.setActiveDraftBucket)
+  const recompareBucket = useWorkspaceStore((s) => s.recompareBucket)
   const setPage = useWorkspaceStore((s) => s.setComparePage)
-  const toggleCompareWinner = useWorkspaceStore((s) => s.toggleCompareWinner)
-  const restoreCompareEliminated = useWorkspaceStore((s) => s.restoreCompareEliminated)
-  const advanceCompareRound = useWorkspaceStore((s) => s.advanceCompareRound)
   const resetCompareDraft = useWorkspaceStore((s) => s.resetCompareDraft)
   const zoom = useWorkspaceStore((s) => s.zoom)
   const setZoom = useWorkspaceStore((s) => s.setZoom)
@@ -181,13 +196,41 @@ export function CompareView() {
     () => ids.reduce<string | null>((best, id) => ((photos[id]?.assessment?.score ?? -1) > (best ? (photos[best]?.assessment?.score ?? -1) : -1) ? id : best), null),
     [ids, photos],
   )
-  const winnerSet = useMemo(() => new Set(draftWinners), [draftWinners])
-  const eliminatedSet = useMemo(() => new Set(draftEliminated), [draftEliminated])
   const cols = pageIds.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
   const rows = pageIds.length === 4 ? 'grid-rows-2' : 'grid-rows-1'
   const hasFace = pageIds.some((id) => (photos[id]?.faces.length ?? 0) > 0)
   const isFinalRound = ids.length <= COMPARE_PAGE_SIZE && round > 1
-  const roundDone = page === pages - 1 && (draftWinners.length > 0 || draftEliminated.length > 0)
+
+  const bucketMap = useMemo(() => {
+    const map: Record<FinalDecision, string[]> = {
+      selected: [],
+      alternative: [],
+      toReview: [],
+      rejected: [],
+    }
+    for (const id of ids) {
+      const p = photos[id]
+      if (!p) continue
+      const eff = draftDecisions[id] ?? p.decision
+      map[eff].push(id)
+    }
+    return map
+  }, [ids, photos, draftDecisions])
+
+  const changedCount = useMemo(() => {
+    let n = 0
+    for (const [id, next] of Object.entries(draftDecisions)) {
+      if (photos[id] && photos[id].decision !== next) n += 1
+    }
+    return n
+  }, [draftDecisions, photos])
+
+  const activeBucketIds = bucketMap[activeBucket]
+
+  const jumpToPhoto = (photoId: string) => {
+    const idx = ids.indexOf(photoId)
+    if (idx >= 0) setPage(Math.floor(idx / COMPARE_PAGE_SIZE))
+  }
 
   const toggleFaceZoom = () => {
     if (zoom.active) {
@@ -246,11 +289,6 @@ export function CompareView() {
           </button>
         )}
 
-        <span className="hidden items-center gap-1 text-xs text-default-400 lg:inline-flex">
-          <Link2 className="size-3.5" aria-hidden />
-          {t('compare.syncedZoom')}
-        </span>
-
         {hasFace && (
           <button
             type="button"
@@ -268,7 +306,7 @@ export function CompareView() {
           </button>
         )}
 
-        <p className="mx-auto hidden text-xs text-default-400 2xl:block">{t('compare.hint')}</p>
+        <p className="mx-auto hidden text-xs text-default-400 xl:block">{t('compare.hint')}</p>
 
         {pages > 1 && (
           <div className="ml-auto flex items-center gap-1">
@@ -287,95 +325,76 @@ export function CompareView() {
 
       <div className={cn('grid min-h-0 flex-1 gap-2.5 p-3', cols, rows)}>
         {pageIds.map((id, i) => (
-          <Pane
-            key={id}
-            id={id}
-            index={i}
-            best={id === bestId}
-            draftState={winnerSet.has(id) ? 'winner' : eliminatedSet.has(id) ? 'eliminated' : 'none'}
-          />
+          <Pane key={id} id={id} index={i} best={id === bestId} />
         ))}
       </div>
 
-      {/* Floating tournament draft dock: winners tray + eliminated tray + batch apply/cancel */}
+      {/* Bottom dock: 4-tier category buckets + thumbnail strip of active bucket + Re-compare & Apply */}
       <div className="shrink-0 border-t border-white/[0.07] bg-[#141414]/95 px-4 py-2.5 backdrop-blur-xl">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Kept tray */}
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#dfa24e]/15 px-2.5 py-1 text-xs font-medium text-[#f5d7a3] ring-1 ring-[#dfa24e]/30">
-              <CheckCircle2 className="size-3.5" aria-hidden />
-              {t('compare.trayWinners', { count: formatNumber(draftWinners.length) })}
-            </span>
-            <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-0.5">
-              <AnimatePresence initial={false}>
-                {draftWinners.map((id) => {
-                  const p = photos[id]
-                  if (!p) return null
-                  return (
-                    <motion.button
-                      key={id}
-                      layout
-                      type="button"
-                      initial={{ opacity: 0, scale: 0.55, y: -16 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.55, y: 10 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                      onClick={() => toggleCompareWinner(id)}
-                      title={`${p.fileName} — ${t('compare.removeWinnerHint')}`}
-                      className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-black/50 ring-2 ring-[#dfa24e] transition-transform hover:scale-105"
-                    >
-                      {p.thumbUrl && <img src={p.thumbUrl} alt="" className="h-full w-full object-cover" />}
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100">
-                        <X className="size-3.5 text-white" />
-                      </span>
-                    </motion.button>
-                  )
-                })}
-              </AnimatePresence>
-              {draftWinners.length === 0 && <span className="truncate text-xs text-default-500">{t('compare.trayEmptyHint')}</span>}
-            </div>
+          <div className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-white/[0.07]" role="tablist" aria-label={t('review.tabsLabel')}>
+            {DOCK_BUCKET_ORDER.map((bucket) => {
+              const active = activeBucket === bucket
+              const count = bucketMap[bucket].length
+              return (
+                <button
+                  key={bucket}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveBucket(bucket)}
+                  className={cn(
+                    'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-all duration-150',
+                    active ? DECISION_ACTIVE_STYLE[bucket] : 'text-default-400 hover:bg-white/[0.07] hover:text-foreground',
+                  )}
+                >
+                  <DecisionDot decision={bucket} user={active} size={12} className={active && bucket === 'selected' ? 'text-[#16110b]' : undefined} />
+                  <span>{t(`verdict.${bucket}`)}</span>
+                  <span className={cn('tabular rounded-full px-1.5 py-px text-[10px] font-semibold', active ? 'bg-black/20' : 'bg-white/[0.06]')}>
+                    {formatNumber(count)}
+                  </span>
+                </button>
+              )
+            })}
           </div>
 
-          <span className="hidden h-7 w-px bg-white/[0.08] md:block" aria-hidden />
-
-          {/* Excluded tray */}
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-default-400">
-              <MinusCircle className="size-3" aria-hidden />
-              {t('compare.trayEliminated', { count: formatNumber(draftEliminated.length) })}
-            </span>
-            <div className="hidden items-center -space-x-2 sm:flex">
-              <AnimatePresence initial={false}>
-                {draftEliminated.slice(-5).map((id) => {
-                  const p = photos[id]
-                  if (!p) return null
-                  return (
-                    <motion.button
-                      key={id}
-                      layout
-                      type="button"
-                      initial={{ opacity: 0, scale: 0.5, y: -14 }}
-                      animate={{ opacity: 0.65, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                      whileHover={{ opacity: 1, scale: 1.1, zIndex: 10 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                      onClick={() => restoreCompareEliminated(id)}
-                      title={`${p.fileName} — ${t('compare.restoreHint')}`}
-                      className="relative h-8 w-8 overflow-hidden rounded-md bg-black/60 ring-1 ring-white/20"
-                    >
-                      {p.thumbUrl && <img src={p.thumbUrl} alt="" className="h-full w-full object-cover grayscale-[40%]" />}
-                    </motion.button>
-                  )
-                })}
-              </AnimatePresence>
-            </div>
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+            <AnimatePresence initial={false}>
+              {activeBucketIds.slice(0, 14).map((id) => {
+                const p = photos[id]
+                if (!p) return null
+                const onCurrentPage = pageIds.includes(id)
+                return (
+                  <motion.button
+                    key={id}
+                    layout
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.65, y: -12 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.65, y: 8 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    onClick={() => jumpToPhoto(id)}
+                    title={p.fileName}
+                    className={cn(
+                      'relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-black/50 transition-transform hover:scale-105',
+                      onCurrentPage ? 'ring-2 ring-[#dfa24e]' : 'ring-1 ring-white/15 opacity-80 hover:opacity-100',
+                    )}
+                  >
+                    {p.thumbUrl && <img src={p.thumbUrl} alt="" className="h-full w-full object-cover" />}
+                  </motion.button>
+                )
+              })}
+            </AnimatePresence>
+            {activeBucketIds.length > 14 && (
+              <span className="shrink-0 text-[11px] font-medium text-default-400">+{formatNumber(activeBucketIds.length - 14)}</span>
+            )}
+            {activeBucketIds.length === 0 && (
+              <span className="truncate text-xs text-default-500">{t('compare.bucketEmpty', { label: t(`verdict.${activeBucket}`) })}</span>
+            )}
           </div>
 
-          <span className="hidden h-7 w-px bg-white/[0.08] md:block" aria-hidden />
-
-          {/* Round & Batch Apply Actions */}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            {(draftWinners.length > 0 || draftEliminated.length > 0 || round > 1) && (
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {(changedCount > 0 || round > 1) && (
               <Button
                 size="sm"
                 variant="light"
@@ -388,71 +407,28 @@ export function CompareView() {
               </Button>
             )}
 
-            {draftWinners.length >= 2 && (
-              <Button
-                size="sm"
-                radius="full"
-                variant="flat"
-                className={cn(
-                  'h-8 px-3 text-xs font-medium',
-                  roundDone
-                    ? 'bg-[#dfa24e]/20 text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 hover:bg-[#dfa24e]/30'
-                    : 'bg-white/[0.07] text-foreground hover:bg-white/[0.12]',
-                )}
-                startContent={<Layers className="size-3.5" />}
-                onPress={advanceCompareRound}
-              >
-                {t('compare.nextRound', { count: formatNumber(draftWinners.length) })}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              radius="full"
+              variant="flat"
+              isDisabled={activeBucketIds.length < 2 || (activeBucketIds.length === ids.length && round > 1)}
+              className="h-8 bg-white/[0.07] px-3 text-xs font-medium text-foreground ring-1 ring-white/[0.1] hover:bg-white/[0.12] disabled:opacity-35"
+              startContent={<Layers className="size-3.5 text-[#dfa24e]" />}
+              onPress={() => recompareBucket(activeBucketIds)}
+            >
+              {t('compare.recompareBucket', { label: t(`verdict.${activeBucket}`), count: formatNumber(activeBucketIds.length) })}
+            </Button>
 
-            {compareMode === 'burst' ? (
-              <>
-                <Button
-                  size="sm"
-                  radius="full"
-                  variant="flat"
-                  isDisabled={draftWinners.length === 0}
-                  className="h-8 bg-sky-400/15 px-3 text-xs font-medium text-sky-200 ring-1 ring-sky-400/35 hover:bg-sky-400/25 disabled:opacity-35"
-                  startContent={<Bookmark className="size-3.5" />}
-                  onPress={() => void applyCompareDraft('alternative')}
-                >
-                  {t('compare.applyAlternative')}
-                </Button>
-                <Button
-                  size="sm"
-                  radius="full"
-                  isDisabled={draftWinners.length === 0}
-                  className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                  startContent={<CheckCircle2 className="size-3.5" />}
-                  onPress={() => void applyCompareDraft('selected')}
-                >
-                  {t('compare.applySelected')}
-                </Button>
-              </>
-            ) : compareMode === 'promote' ? (
-              <Button
-                size="sm"
-                radius="full"
-                isDisabled={draftWinners.length === 0}
-                className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                startContent={<CheckCircle2 className="size-3.5" />}
-                onPress={() => void applyCompareDraft('selected')}
-              >
-                {t('selo.worldcup.applyPromote', { count: formatNumber(draftWinners.length) })}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                radius="full"
-                isDisabled={draftWinners.length === 0}
-                className="btn-brand h-8 px-3.5 text-xs font-semibold disabled:opacity-35"
-                startContent={<CheckCircle2 className="size-3.5" />}
-                onPress={() => void applyCompareDraft('selected')}
-              >
-                {t('selo.worldcup.applyTrim', { count: formatNumber(draftWinners.length) })}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              radius="full"
+              isDisabled={changedCount === 0}
+              className="btn-brand h-8 px-4 text-xs font-semibold disabled:opacity-35"
+              startContent={<CheckCircle2 className="size-3.5" />}
+              onPress={() => void applyCompareDraft()}
+            >
+              {changedCount > 0 ? t('compare.applyChangesCount', { count: formatNumber(changedCount) }) : t('compare.applyChanges')}
+            </Button>
 
             <Button size="sm" variant="light" radius="full" className="h-8 px-3 text-xs text-default-400 hover:text-foreground" onPress={close}>
               {t('common.cancel')}

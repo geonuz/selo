@@ -230,36 +230,46 @@ describe('review store', () => {
     setNotifier(() => {})
   })
 
-  it('stages picks in compare tournament draft without mutating until applied, and supports undo', async () => {
+  it('rotates per-photo 4-tier draft classifications in compare without mutating until applied, and supports undo', async () => {
     await setup()
     const s = useReviewStore.getState()
     const page = s.visibleIds.slice(0, 6)
-    const beforeFlags = Object.fromEntries(page.map((id) => [id, s.photos[id].mark.flag]))
+    await useReviewStore.getState().markMany([{ ids: page, patch: { flag: 'reject' } }])
+
     useWorkspaceStore.getState().reset()
     useWorkspaceStore.getState().openCompare(page, 'burst')
-    pickCompareWinner(1)
-    await flush()
-    // Drafted only: database/store marks have not changed yet, and compare moved to page 2.
-    expect(useWorkspaceStore.getState().mode).toBe('compare')
-    expect(useWorkspaceStore.getState().comparePage).toBe(1)
-    expect(useWorkspaceStore.getState().draftWinners).toEqual([page[1]])
-    expect(useWorkspaceStore.getState().draftEliminated).toEqual([page[0], page[2], page[3]])
-    expect(useReviewStore.getState().photos[page[1]].mark.flag).toBe(beforeFlags[page[1]])
+    // Rotation from rejected: 1st press -> toReview, 2nd -> alternative, 3rd -> selected
+    pickCompareWinner(0)
+    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('toReview')
+    pickCompareWinner(0)
+    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('alternative')
+    pickCompareWinner(0)
+    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('selected')
+    // Set photo 1 directly to alternative (mixed selected + alternative in one session!)
+    useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
+
+    // Still unapplied in review store.
+    expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
+    expect(useReviewStore.getState().photos[page[1]].decision).toBe('rejected')
 
     // Cancel discards draft completely.
     useWorkspaceStore.getState().closeOverlay()
-    expect(useReviewStore.getState().photos[page[0]].mark.flag).toBe(beforeFlags[page[0]])
+    expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
 
-    // Re-open, pick, and apply in batch -> winners picked, eliminated rejected, one undo restores all.
+    // Re-open, assign mixed statuses, and apply in one undoable batch.
     useWorkspaceStore.getState().openCompare(page, 'burst')
-    pickCompareWinner(1)
-    await applyCompareDraft('selected')
+    useWorkspaceStore.getState().setDraftDecision(page[0], 'selected')
+    useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
+    await applyCompareDraft()
     const now = useReviewStore.getState()
-    expect(now.photos[page[1]].mark.flag).toBe('pick')
-    for (const id of [page[0], page[2], page[3]]) expect(now.photos[id].decision).toBe('rejected')
+    expect(now.photos[page[0]].decision).toBe('selected')
+    expect(now.photos[page[1]].decision).toBe('alternative')
+    expect(now.photos[page[2]].decision).toBe('rejected')
     expect(useWorkspaceStore.getState().mode).toBe('grid')
+
     await useReviewStore.getState().undo()
-    expect(useReviewStore.getState().photos[page[0]].mark.flag).toBe(beforeFlags[page[0]])
+    expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
+    expect(useReviewStore.getState().photos[page[1]].decision).toBe('rejected')
   })
 
   it('flashes the mark of a single photo, not of a multi-selection', async () => {
@@ -413,7 +423,7 @@ describe('review store', () => {
     expect(persisted.scenes[0].label).toBe('신부대기실')
   })
 
-  it('supports multi-round Selection World Cup (promote from Shortlist and trim Final picks)', async () => {
+  it('supports re-comparing a selected category bucket in Curate mode and batch-applying mixed results', async () => {
     await setup()
     const ids = useReviewStore.getState().visibleIds.slice(0, 6)
     await useReviewStore.getState().markMany([{ ids, patch: { flag: 'alternative' } }])
@@ -421,20 +431,17 @@ describe('review store', () => {
     useWorkspaceStore.getState().openCompare(ids, 'promote')
     expect(useWorkspaceStore.getState().compareMode).toBe('promote')
 
-    // Round 1: page 0 -> pick index 0, page 1 -> pick index 0
-    pickCompareWinner(0)
-    expect(useWorkspaceStore.getState().comparePage).toBe(1)
-    pickCompareWinner(0)
-    expect(useWorkspaceStore.getState().draftWinners).toEqual([ids[0], ids[4]])
-
-    // Advance to Round 2 (Final) with the 2 winners, pick ids[4]
-    useWorkspaceStore.getState().advanceCompareRound()
+    // Promote 2 candidates to selected in draft, then re-compare just those 2 selected photos.
+    useWorkspaceStore.getState().setDraftDecision(ids[0], 'selected')
+    useWorkspaceStore.getState().setDraftDecision(ids[4], 'selected')
+    useWorkspaceStore.getState().recompareBucket([ids[0], ids[4]])
     expect(useWorkspaceStore.getState().compareRound).toBe(2)
     expect(useWorkspaceStore.getState().compareIds).toEqual([ids[0], ids[4]])
-    pickCompareWinner(1)
-    await applyCompareDraft('selected')
 
-    // Winner promoted to Final Pick (`selected`), others remain Shortlist (`alternative`).
+    // Demote ids[0] back to alternative, keep ids[4] as selected, and apply.
+    useWorkspaceStore.getState().setDraftDecision(ids[0], 'alternative')
+    await applyCompareDraft()
+
     expect(useReviewStore.getState().photos[ids[4]].decision).toBe('selected')
     expect(useReviewStore.getState().photos[ids[0]].decision).toBe('alternative')
     expect(useWorkspaceStore.getState().mode).toBe('grid')
