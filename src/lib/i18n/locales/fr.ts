@@ -95,6 +95,7 @@ export const fr = {
     errorTitle: 'L’analyse s’est interrompue',
     rerun: 'Relancer l’analyse',
     rerunMaximum: 'Relancer en précision maximale',
+    resume: 'Reprendre ({done}/{total})',
     maximum: 'Précision maximale',
   },
   analysisScreen: {
@@ -110,6 +111,7 @@ export const fr = {
     backToProjects: 'Projets',
     tabs: {
       selected: 'Sélectionnées',
+      alternative: "Alternatives",
       toReview: 'À vérifier',
       rejected: 'Rejetées',
       all: 'Toutes',
@@ -159,10 +161,12 @@ export const fr = {
   },
   verdict: {
     keep: 'Gardée par l’IA',
+    alternate: "Alternative",
     maybe: 'À vous de décider',
     reject: 'Écartée par l’IA',
     pending: 'En attente',
     selected: 'Sélectionnée',
+    alternative: "Alternative",
     toReview: 'À vérifier',
     rejected: 'Rejetée',
     yourChoice: 'Votre choix',
@@ -261,6 +265,7 @@ export const fr = {
       focus: 'Netteté',
       exposure: 'Exposition',
       eyes: 'Yeux',
+      smile: "Sourire",
       aesthetic: 'Esthétique',
       uniqueness: 'Unicité',
     },

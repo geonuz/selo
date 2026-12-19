@@ -129,9 +129,25 @@ impl ExpressionModel {
                     .map_err(|e| MlError::Runtime(format!("blendshapes input: {e}")))?;
                 let outputs =
                     session.run(ort::inputs![tensor]).map_err(|e| MlError::Runtime(format!("blendshapes: {e}")))?;
-                let v = output_f32(&outputs, "blendshapes", OUTPUTS)?;
                 let mut scores = [0f32; OUTPUTS];
-                scores.copy_from_slice(&v[..OUTPUTS]);
+                if let Ok(v) = output_f32(&outputs, "blendshapes", OUTPUTS) {
+                    scores.copy_from_slice(&v[..OUTPUTS]);
+                } else {
+                    let (_, first) = outputs
+                        .iter()
+                        .next()
+                        .ok_or_else(|| MlError::Runtime("missing model output blendshapes".into()))?;
+                    let (_, data) = first
+                        .try_extract_tensor::<f32>()
+                        .map_err(|e| MlError::Runtime(format!("model output blendshapes: {e}")))?;
+                    if data.len() < OUTPUTS {
+                        return Err(MlError::Runtime(format!(
+                            "model output blendshapes: {} values, expected {OUTPUTS}",
+                            data.len()
+                        )));
+                    }
+                    scores.copy_from_slice(&data[..OUTPUTS]);
+                }
                 out.push(Some(scores));
             }
             Ok(out)

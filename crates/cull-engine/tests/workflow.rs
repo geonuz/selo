@@ -541,7 +541,7 @@ fn sidecars_speak_lightrooms_language_and_carry_its_flags() {
     let decision = data.photos.iter().find(|p| p.file_name == "IMG_0300.dng").unwrap().decision;
     let (pick, label) = match decision {
         FinalDecision::Selected => ("1", ColorLabel::Green),
-        FinalDecision::ToReview => ("0", ColorLabel::Yellow),
+        FinalDecision::Alternative | FinalDecision::ToReview => ("0", ColorLabel::Yellow),
         FinalDecision::Rejected => ("-1", ColorLabel::Red),
     };
     let after = read("IMG_0300.xmp");

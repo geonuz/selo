@@ -27,6 +27,8 @@ pub struct FaceView {
     pub left_eye_open: Option<f32>,
     pub eyes_closed: Option<bool>,
     pub sharpness: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smile: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -76,6 +78,8 @@ pub struct PhotoView {
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCounts {
     pub selected: u32,
+    #[serde(default)]
+    pub alternative: u32,
     pub to_review: u32,
     pub rejected: u32,
 }
@@ -84,6 +88,7 @@ impl DecisionCounts {
     pub fn add(&mut self, d: FinalDecision) {
         match d {
             FinalDecision::Selected => self.selected += 1,
+            FinalDecision::Alternative => self.alternative += 1,
             FinalDecision::ToReview => self.to_review += 1,
             FinalDecision::Rejected => self.rejected += 1,
         }
@@ -97,6 +102,8 @@ pub struct ProjectSummary {
     pub name: String,
     pub root_path: String,
     pub photo_count: u32,
+    #[serde(default)]
+    pub analyzed_count: u32,
     pub raw_count: u32,
     pub created_at: i64,
     pub last_opened_at: i64,
@@ -240,7 +247,7 @@ impl<T: Copy> PerDecision<T> {
     pub fn get(&self, d: FinalDecision) -> T {
         match d {
             FinalDecision::Selected => self.selected,
-            FinalDecision::ToReview => self.to_review,
+            FinalDecision::Alternative | FinalDecision::ToReview => self.to_review,
             FinalDecision::Rejected => self.rejected,
         }
     }

@@ -98,6 +98,7 @@ export const de: Catalogue<typeof fr> = {
     errorTitle: 'Die Analyse wurde unterbrochen',
     rerun: 'Analyse erneut starten',
     rerunMaximum: 'Mit maximaler Präzision erneut analysieren',
+    resume: 'Fortsetzen ({done}/{total})',
     maximum: 'Maximale Präzision',
   },
   analysisScreen: {
@@ -113,6 +114,7 @@ export const de: Catalogue<typeof fr> = {
     backToProjects: 'Projekte',
     tabs: {
       selected: 'Ausgewählt',
+      alternative: "Alternativen",
       toReview: 'Zu prüfen',
       rejected: 'Aussortiert',
       all: 'Alle',
@@ -162,10 +164,12 @@ export const de: Catalogue<typeof fr> = {
   },
   verdict: {
     keep: 'Von der KI behalten',
+    alternate: "Alternative",
     maybe: 'Sie entscheiden',
     reject: 'Von der KI aussortiert',
     pending: 'Ausstehend',
     selected: 'Ausgewählt',
+    alternative: "Alternative",
     toReview: 'Zu prüfen',
     rejected: 'Aussortiert',
     yourChoice: 'Ihre Wahl',
@@ -264,6 +268,7 @@ export const de: Catalogue<typeof fr> = {
       focus: 'Schärfe',
       exposure: 'Belichtung',
       eyes: 'Augen',
+      smile: "Lächeln",
       aesthetic: 'Ästhetik',
       uniqueness: 'Einzigartigkeit',
     },

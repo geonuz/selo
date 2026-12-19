@@ -20,11 +20,12 @@ import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 
 const EASE = [0.22, 1, 0.36, 1] as const
-const DECISIONS: FinalDecision[] = ['selected', 'toReview', 'rejected']
+const DECISIONS: FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
 /** Glow of each pile, in the dark theme's verdict colours. */
 const GLOW: Record<FinalDecision, string> = {
   selected: 'rgba(52,199,89,0.55)',
+  alternative: 'rgba(56,189,248,0.5)',
   toReview: 'rgba(255,179,64,0.5)',
   rejected: 'rgba(255,91,79,0.45)',
 }
@@ -204,13 +205,13 @@ const centre = (r: DOMRect, box: DOMRect): Point => ({ x: r.left + r.width / 2 -
 function useFlights(done: boolean) {
   const recent = useAnalysisStore((s) => s.recent)
   const reduce = useReducedMotion()
-  const [piles, setPiles] = useState<Piles>({ selected: [], toReview: [], rejected: [] })
+  const [piles, setPiles] = useState<Piles>({ selected: [], alternative: [], toReview: [], rejected: [] })
   const [flights, setFlights] = useState<Flight[]>([])
   const seen = useRef(new Set<string>())
   const queue = useRef<RecentPhoto[]>([])
   const stage = useRef<HTMLDivElement>(null)
   const source = useRef<HTMLDivElement>(null)
-  const targets = useRef<Record<FinalDecision, HTMLDivElement | null>>({ selected: null, toReview: null, rejected: null })
+  const targets = useRef<Record<FinalDecision, HTMLDivElement | null>>({ selected: null, alternative: null, toReview: null, rejected: null })
 
   const land = useCallback((p: RecentPhoto) => {
     setPiles((s) => ({ ...s, [p.decision]: [...s[p.decision].filter((x) => x.id !== p.id), p].slice(-PILE_DEPTH) }))
@@ -453,7 +454,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
   const { piles, flights, landed, stage, source, targets } = useFlights(done)
 
   const counts: DecisionCounts = done && summary ? summary.counts : liveCounts
-  const total = counts.selected + counts.toReview + counts.rejected
+  const total = counts.selected + (counts.alternative ?? 0) + counts.toReview + counts.rejected
   const reasons = SHOWN_REASONS.map((r) => [r, summary?.reasons[r] ?? 0] as const)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
@@ -487,7 +488,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
   return (
     <motion.div
       ref={stage}
-      className="relative flex w-full max-w-[680px] flex-col items-center"
+      className="relative flex w-full max-w-[780px] flex-col items-center"
       variants={BLOCK}
       initial="hidden"
       animate="show"
@@ -510,7 +511,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
         </AnimatePresence>
       </div>
 
-      <motion.div variants={BLOCK} className="mt-9 flex items-start justify-center gap-10 short:mt-6">
+      <motion.div variants={BLOCK} className="mt-9 flex items-start justify-center gap-6 short:mt-6">
         {DECISIONS.map((d) => (
           <Pile
             key={d}
@@ -621,7 +622,7 @@ function Cancelled() {
   const counts = useAnalysisStore((s) => s.counts)
   const reviewResults = useAppStore((s) => s.reviewResults)
   const goHome = useAppStore((s) => s.goHome)
-  const analyzed = counts.selected + counts.toReview + counts.rejected
+  const analyzed = counts.selected + (counts.alternative ?? 0) + counts.toReview + counts.rejected
   return (
     <motion.div key="cancelled" className="flex max-w-md flex-col items-center text-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <h1 className="text-[22px] font-semibold text-white">{t('analysis.cancelled')}</h1>

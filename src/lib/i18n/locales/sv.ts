@@ -98,6 +98,7 @@ export const sv: Catalogue<typeof fr> = {
     errorTitle: 'Analysen avbröts',
     rerun: 'Kör analysen igen',
     rerunMaximum: 'Analysera igen med maximal precision',
+    resume: 'Fortsätt ({done}/{total})',
     maximum: 'Maximal precision',
   },
   analysisScreen: {
@@ -113,6 +114,7 @@ export const sv: Catalogue<typeof fr> = {
     backToProjects: 'Projekt',
     tabs: {
       selected: 'Valda',
+      alternative: "Alternativ",
       toReview: 'Att granska',
       rejected: 'Avvisade',
       all: 'Alla',
@@ -162,10 +164,12 @@ export const sv: Catalogue<typeof fr> = {
   },
   verdict: {
     keep: 'Behållen av AI:n',
+    alternate: "Alternativ",
     maybe: 'Du bestämmer',
     reject: 'Bortsorterad av AI:n',
     pending: 'Väntar',
     selected: 'Vald',
+    alternative: "Alternativ",
     toReview: 'Att granska',
     rejected: 'Avvisad',
     yourChoice: 'Ditt val',
@@ -264,6 +268,7 @@ export const sv: Catalogue<typeof fr> = {
       focus: 'Skärpa',
       exposure: 'Exponering',
       eyes: 'Ögon',
+      smile: "Leende",
       aesthetic: 'Estetik',
       uniqueness: 'Unikhet',
     },

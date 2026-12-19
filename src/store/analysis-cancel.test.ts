@@ -17,7 +17,7 @@ describe('cancelAnalysis navigation', () => {
       projectId: null,
       project: null,
       recent: [],
-      counts: { selected: 0, toReview: 0, rejected: 0 },
+      counts: { selected: 0, alternative: 0, toReview: 0, rejected: 0 },
       running: false,
       cancelled: false,
       progress: null,
@@ -45,11 +45,25 @@ describe('cancelAnalysis navigation', () => {
     vi.spyOn(mock, 'cancelAnalysis').mockResolvedValue()
 
     await useAnalysisStore.getState().start(target.id, DEFAULT_SETTINGS)
-    useAnalysisStore.setState({ counts: { selected: 3, toReview: 1, rejected: 2 } })
+    useAnalysisStore.setState({ counts: { selected: 3, alternative: 2, toReview: 1, rejected: 2 } })
 
     await useAppStore.getState().cancelAnalysis()
     expect(useAnalysisStore.getState().cancelled).toBe(true)
     expect(useAppStore.getState().screen).toBe('workspace')
     expect(useReviewStore.getState().projectId).toBe(target.id)
+  })
+
+  it('reopens partially analyzed project directly in workspace instead of pre-analysis dialog', async () => {
+    const mock = createMockApi()
+    const projects = await mock.listProjects()
+    const base = projects.find((p) => p.analyzedAt !== null) ?? projects[0]
+    const partial = { ...base, analyzedAt: null, analyzedCount: 12 }
+    setApi(mock)
+    useAppStore.setState({ screen: 'home', dialog: null, pendingAnalysis: null })
+
+    await useAppStore.getState().openProject(partial)
+    expect(useAppStore.getState().dialog).toBeNull()
+    expect(useAppStore.getState().screen).toBe('workspace')
+    expect(useReviewStore.getState().projectId).toBe(partial.id)
   })
 })

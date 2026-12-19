@@ -383,8 +383,10 @@ pub enum Precision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Verdict {
-    /// Selected (best of its group, no blocking defect).
+    /// Primary AI pick (fits target quota when set; best of its scene/group).
     Keep,
+    /// Strong alternative pick (other scene bests beyond quota, or close runner-up in a group).
+    Alternate,
     /// Acceptable but not the best, or borderline: the photographer decides.
     Maybe,
     /// Technical defect or inferior duplicate.
@@ -438,6 +440,10 @@ pub struct ScoreBreakdown {
     pub exposure: f32,
     /// `None` when there are no faces.
     pub eyes: Option<f32>,
+    /// Smile / positive expression score in `[0, 1]` from MediaPipe Face Blendshapes.
+    /// `None` when there are no faces or the expression model did not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smile: Option<f32>,
     /// `None` when the aesthetic model did not run.
     pub aesthetic: Option<f32>,
     /// Uniqueness within the shoot (1 = unique moment).
@@ -759,6 +765,7 @@ pub struct UserMark {
 #[serde(rename_all = "camelCase")]
 pub enum FinalDecision {
     Selected,
+    Alternative,
     ToReview,
     Rejected,
 }
@@ -769,6 +776,7 @@ pub fn final_decision(ai: Option<Verdict>, mark: &UserMark) -> FinalDecision {
         Flag::Reject => FinalDecision::Rejected,
         Flag::None => match ai {
             Some(Verdict::Keep) => FinalDecision::Selected,
+            Some(Verdict::Alternate) => FinalDecision::Alternative,
             Some(Verdict::Reject) => FinalDecision::Rejected,
             Some(Verdict::Maybe) | None => FinalDecision::ToReview,
         },

@@ -189,9 +189,10 @@
 
 use crate::exposure;
 use crate::hash::{exact_copy_sets, CopyKey};
-use crate::PhotoFacts;
+use crate::{EmbeddingSpace, PhotoFacts};
 use cull_types::{
-    Assessment, CullSettings, FaceObservation, GroupKind, Reason, ScoreBreakdown, Sensitivity, SimilarGroup, Verdict,
+    Assessment, CullSettings, FaceObservation, GroupKind, Reason, Scene, ScoreBreakdown, Sensitivity, SimilarGroup,
+    Verdict,
 };
 use std::collections::HashMap;
 
@@ -244,7 +245,15 @@ const EYES_SOFT_MARGIN: f32 = 0.15;
 const W_FOCUS: f32 = 0.50;
 const W_EXPOSURE: f32 = 0.20;
 const W_EYES: f32 = 0.15;
+/// Smile / positive expression bonus from MediaPipe Face Blendshapes.
+/// Never gates a photo (a serious portrait is not a technical defect), but
+/// helps warm smiling frames win inside a burst/setup stack.
+const W_SMILE: f32 = 0.08;
 const W_UNIQUENESS: f32 = 0.05;
+/// Maximum number of runner-up frames per setup group kept as `Alternate`
+/// (swap candidates) when they are defect-free and close to the best.
+const GROUP_ALTERNATE_MAX: usize = 2;
+const GROUP_ALTERNATE_MARGIN: f32 = 6.0;
 /// Share of the mean given to the aesthetic sub-score when there is one.
 const AESTHETIC_SHARE: f32 = 0.10;
 const FACE_FOCUS_WEIGHT: f32 = 0.6;
@@ -456,6 +465,8 @@ struct Features {
     main_open: Option<f32>,
     /// Openness of comparable faces when this is a group photo.
     group_open: Vec<f32>,
+    /// Smile score in `[0, 1]` from MediaPipe Face Blendshapes (`None` when unavailable).
+    smile: Option<f32>,
     exposure: f32,
     bright: bool,
     /// The frame's own exposure score when the face skin judged the
@@ -493,18 +504,33 @@ impl Features {
             away(pose.yaw, HEAD_AWAY_YAW) || away(pose.pitch, HEAD_AWAY_PITCH) || away(pose.roll, HEAD_AWAY_ROLL)
         });
         let mut group_open = Vec::new();
+        let mut group_smiles = Vec::new();
         if let Some(m) = main {
-            let comparable: Vec<f32> = p
+            let comparable: Vec<&FaceObservation> = p
                 .faces
                 .iter()
                 .filter(|f| usable(f))
                 .filter(|f| f.area_ratio >= COMPARABLE_FACE_RATIO * m.area_ratio && readable(f))
-                .filter_map(openness)
                 .collect();
-            if comparable.len() >= GROUP_PHOTO_MIN_FACES {
-                group_open = comparable;
+            let open_vals: Vec<f32> = comparable.iter().filter_map(|f| openness(f)).collect();
+            if open_vals.len() >= GROUP_PHOTO_MIN_FACES {
+                group_open = open_vals;
             }
+            group_smiles = comparable
+                .iter()
+                .filter_map(|f| f.expression.and_then(|x| clean(x.smile)))
+                .collect();
         }
+        let main_smile = main.and_then(|f| f.expression.and_then(|x| clean(x.smile)));
+        let smile = if !group_smiles.is_empty() {
+            let avg = group_smiles.iter().sum::<f32>() / group_smiles.len() as f32;
+            Some(match main_smile {
+                Some(ms) => 0.5 * ms + 0.5 * avg,
+                None => avg,
+            })
+        } else {
+            main_smile
+        };
         // Without a main face, the subject region (a figure seen from the
         // back, an animal) judges the focus and the overexposure.
         let subject =
@@ -536,6 +562,7 @@ impl Features {
             subject_focus,
             main_open,
             group_open,
+            smile,
             exposure,
             bright,
             frame_exposure,
@@ -665,9 +692,9 @@ fn score_one(f: &Features, ctx: &ShootContext, settings: &CullSettings, group_si
     let eyes = f.eyes_sub();
     let aesthetic = f.aesthetic.map(|a| logistic(AES_SLOPE * ctx.aesthetic_z(a)));
     let uniqueness = 1.0 / (group_size.max(1) as f32).sqrt();
-    let breakdown = ScoreBreakdown { focus, exposure: f.exposure, eyes, aesthetic, uniqueness };
+    let breakdown = ScoreBreakdown { focus, exposure: f.exposure, eyes, smile: f.smile, aesthetic, uniqueness };
 
-    let mut parts: Vec<(f32, f32)> = Vec::with_capacity(5);
+    let mut parts: Vec<(f32, f32)> = Vec::with_capacity(6);
     let mut weakest = 1.0f32;
     if settings.checks_sharpness() {
         parts.push((W_FOCUS, focus));
@@ -679,6 +706,11 @@ fn score_one(f: &Features, ctx: &ShootContext, settings: &CullSettings, group_si
     }
     if let (true, Some(e)) = (settings.detect_eyes_closed, eyes) {
         parts.push((W_EYES, e));
+    }
+    if let Some(sm) = f.smile {
+        // Gentle floor (0.35) so calm/serious portraits aren't penalised,
+        // while genuine smiles win ties inside a burst/setup stack.
+        parts.push((W_SMILE, 0.35 + 0.65 * sm));
     }
     parts.push((W_UNIQUENESS, uniqueness));
     if let Some(a) = aesthetic {
@@ -1016,6 +1048,341 @@ pub(crate) fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], setting
         }
         d.reasons.extend(def.soft.iter().copied());
         d.verdict = if def.soft.is_empty() { Verdict::Keep } else { Verdict::Maybe };
+    }
+
+    (0..n)
+        .map(|i| {
+            let mut reasons = std::mem::take(&mut decisions[i].reasons);
+            reasons.sort();
+            reasons.dedup();
+            Assessment {
+                score: (scored[i].score * 10.0).round() / 10.0,
+                verdict: decisions[i].verdict,
+                reasons,
+                group_id: member_of[i].map(|g| stacks[g].0),
+                group_rank: group_rank[i],
+                breakdown: scored[i].breakdown,
+            }
+        })
+        .collect()
+}
+
+fn emb_norm(v: &[f32]) -> f32 {
+    v.iter().map(|x| x * x).sum::<f32>().sqrt()
+}
+
+fn emb_cosine(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
+    if a.len() != b.len() || a.is_empty() || na <= 0.0 || nb <= 0.0 {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let cos = dot / (na * nb);
+    if cos.is_finite() { cos } else { 0.0 }
+}
+
+/// 4-tier event selection verdict engine (`Keep` / `Alternate` / `Maybe` / `Reject`):
+///
+/// * **Keep** (AI 추천 픽): when `target_count` is set, selects up to `target_count`
+///   photos from defect-free scene representatives using quality + chapter balance +
+///   visual diversity (MMR over DINOv2/CLIP embeddings). When `target_count` is
+///   `None`, every defect-free scene representative is `Keep`.
+/// * **Alternate** (대안 후보): other defect-free scene representatives beyond the
+///   target quota, plus up to 2 close defect-free runner-up frames inside each setup
+///   group (quick swap candidates).
+/// * **Maybe** (확인 필요): soft technical defects or borderline frames.
+/// * **Reject** (제외됨): blocking defects, exact copies, and inferior setup duplicates.
+pub(crate) fn assess_with_target(
+    photos: &[PhotoFacts<'_>],
+    groups: &[SimilarGroup],
+    scenes: &[Scene],
+    settings: &CullSettings,
+    target_count: Option<u32>,
+) -> Vec<Assessment> {
+    let n = photos.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let params = Params::new(settings.sensitivity);
+    let keep_per_group = settings.keep_per_group.clamp(1, 5) as usize;
+    let mesh = mesh_ran(photos);
+    let feats: Vec<Features> = photos.iter().map(|p| Features::new(p, mesh)).collect();
+    let ctx = ShootContext::new(&feats);
+    let index: HashMap<&str, usize> = {
+        let mut m = HashMap::with_capacity(n);
+        for (i, p) in photos.iter().enumerate() {
+            m.entry(p.id).or_insert(i);
+        }
+        m
+    };
+
+    let mut member_of: Vec<Option<usize>> = vec![None; n];
+    let mut stacks: Vec<(u32, GroupKind, Vec<usize>, bool)> = Vec::new();
+    for g in groups {
+        let sorts = if g.kind == GroupKind::Exact { settings.detect_exact_duplicates } else { settings.group_similar };
+        let mut members = Vec::with_capacity(g.photo_ids.len());
+        for id in &g.photo_ids {
+            if let Some(&i) = index.get(id.as_str()) {
+                if member_of[i].is_none() {
+                    member_of[i] = Some(stacks.len());
+                    members.push(i);
+                }
+            }
+        }
+        if members.len() >= 2 {
+            stacks.push((g.id, g.kind, members, sorts));
+        } else {
+            for i in members {
+                member_of[i] = None;
+            }
+        }
+    }
+
+    let scored: Vec<Scored> = feats
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let size = member_of[i].map(|g| &stacks[g]).filter(|g| g.3).map_or(1, |g| g.2.len());
+            score_one(f, &ctx, settings, size)
+        })
+        .collect();
+    let defects: Vec<Defects> = feats.iter().map(|f| defects(f, &ctx, &params, settings)).collect();
+    let key = |i: usize| (scored[i].score, feats[i].time, photos[i].id);
+
+    let mut decisions: Vec<Decision> =
+        (0..n).map(|_| Decision { verdict: Verdict::Keep, reasons: Vec::new(), decided: false }).collect();
+    let mut group_rank = vec![0u32; n];
+    // Defect-free representatives of each setup/single eligible for primary Keep picks.
+    let mut scene_best: Vec<usize> = Vec::new();
+
+    // 1. Exact copies.
+    let keys: Vec<CopyKey> = photos
+        .iter()
+        .map(|p| CopyKey {
+            phash: p.metrics.hashes.phash,
+            dhash: p.metrics.hashes.dhash,
+            focus: p.metrics.sharpness.score,
+            luma: p.metrics.exposure.mean_luma,
+        })
+        .collect();
+    let mut copy_sets = if settings.detect_exact_duplicates { exact_copy_sets(&keys) } else { Vec::new() };
+    for (_, kind, members, sorts) in &stacks {
+        if *kind == GroupKind::Exact && *sorts {
+            copy_sets.push(members.clone());
+        }
+    }
+    let mut is_copy = vec![false; n];
+    for mut set in copy_sets {
+        set.sort_by(|&a, &b| rank_cmp(key(a), key(b)));
+        for &i in &set[1..] {
+            is_copy[i] = true;
+        }
+    }
+    for i in 0..n {
+        if is_copy[i] {
+            let d = &mut decisions[i];
+            d.verdict = Verdict::Reject;
+            d.reasons.push(Reason::ExactDuplicate);
+            d.reasons.extend(defects[i].block.iter().copied());
+            d.decided = true;
+        }
+    }
+
+    // 2. Setup groups: best `keep_per_group` enter `scene_best`, up to 2 close
+    //    defect-free runner-ups become `Alternate`, the rest become `Maybe` (if
+    //    borderline) or `Reject` + `Duplicate`.
+    for (_, kind, members, sorts) in &stacks {
+        let mut ranked = members.clone();
+        ranked.sort_by(|&a, &b| rank_cmp(key(a), key(b)));
+        for (r, &i) in ranked.iter().enumerate() {
+            group_rank[i] = r as u32;
+        }
+        if *kind == GroupKind::Exact || !sorts {
+            continue;
+        }
+        let candidates: Vec<usize> =
+            ranked.iter().copied().filter(|&i| !is_copy[i] && !defects[i].blocking()).collect();
+        for &i in &ranked {
+            if !is_copy[i] && defects[i].blocking() {
+                let d = &mut decisions[i];
+                d.verdict = Verdict::Reject;
+                d.reasons.extend(defects[i].block.iter().copied());
+                d.decided = true;
+            }
+        }
+        if candidates.is_empty() {
+            if let Some(&best) = ranked.iter().find(|&&i| !is_copy[i] && !defects[i].obvious) {
+                decisions[best].verdict = Verdict::Maybe;
+            }
+            continue;
+        }
+        let kept_n = keep_per_group.min(candidates.len());
+        let kept = &candidates[..kept_n];
+        let best_score = scored[kept[0]].score;
+        let last_kept = scored[*kept.last().unwrap_or(&candidates[0])].score;
+        let kept_eyes_open = kept.iter().any(|&i| !defects[i].eyes_closed);
+        let mut alt_used = 0usize;
+
+        for (k, &i) in candidates.iter().enumerate() {
+            let d = &mut decisions[i];
+            d.decided = true;
+            d.reasons.extend(defects[i].soft.iter().copied());
+            if k < kept_n {
+                if defects[i].soft.is_empty() {
+                    d.verdict = Verdict::Keep;
+                    scene_best.push(i);
+                } else {
+                    d.verdict = Verdict::Maybe;
+                }
+            } else {
+                d.reasons.push(Reason::Duplicate);
+                if settings.detect_eyes_closed && defects[i].eyes_closed && kept_eyes_open {
+                    d.reasons.push(Reason::EyesClosed);
+                }
+                let good_alt = alt_used < GROUP_ALTERNATE_MAX
+                    && defects[i].soft.is_empty()
+                    && !defects[i].eyes_closed
+                    && scored[i].score >= best_score - GROUP_ALTERNATE_MARGIN;
+                if good_alt {
+                    d.verdict = Verdict::Alternate;
+                    alt_used += 1;
+                } else if scored[i].score >= last_kept - params.group_margin {
+                    d.verdict = Verdict::Maybe;
+                } else {
+                    d.verdict = Verdict::Reject;
+                }
+            }
+        }
+    }
+
+    // 3. Singles (and originals of exact copies).
+    for i in 0..n {
+        let d = &mut decisions[i];
+        if d.decided {
+            continue;
+        }
+        let def = &defects[i];
+        if def.blocking() {
+            d.verdict = Verdict::Reject;
+            d.reasons.extend(def.block.iter().copied());
+            d.reasons.extend(def.soft.iter().copied());
+            continue;
+        }
+        d.reasons.extend(def.soft.iter().copied());
+        if def.soft.is_empty() {
+            d.verdict = Verdict::Keep;
+            scene_best.push(i);
+        } else {
+            d.verdict = Verdict::Maybe;
+        }
+    }
+
+    // 4. Quota-aware primary selection: pick `target_count` diverse, chapter-balanced
+    //    best shots as `Keep` (AI 추천 픽) and place remaining scene bests in `Alternate`.
+    if let Some(target) = target_count.filter(|&k| k > 0) {
+        let k = target as usize;
+        if scene_best.len() > k {
+            // Map each photo index to its scene/chapter id.
+            let mut scene_of: Vec<u32> = vec![0; n];
+            for sc in scenes {
+                for id in &sc.photo_ids {
+                    if let Some(&idx) = index.get(id.as_str()) {
+                        scene_of[idx] = sc.id;
+                    }
+                }
+            }
+            let mut scene_pool_counts: HashMap<u32, usize> = HashMap::new();
+            for &i in &scene_best {
+                *scene_pool_counts.entry(scene_of[i]).or_default() += 1;
+            }
+            let active_scenes = scene_pool_counts.len().max(1);
+            let total_pool = scene_best.len() as f32;
+            let mut scene_quota: HashMap<u32, f32> = HashMap::new();
+            for (&sid, &cnt) in &scene_pool_counts {
+                let proportional = (cnt as f32 / total_pool) * k as f32;
+                let floor = if k >= active_scenes { 1.0 } else { 0.0 };
+                scene_quota.insert(sid, proportional.max(floor));
+            }
+            let mut scene_picked: HashMap<u32, usize> = HashMap::new();
+
+            // Min-max score normalisation within `scene_best`.
+            let (s_min, s_max) = scene_best
+                .iter()
+                .map(|&i| scored[i].score)
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            let s_span = (s_max - s_min).max(1.0);
+
+            let norms: Vec<f32> = scene_best.iter().map(|&i| photos[i].embedding.map(emb_norm).unwrap_or(0.0)).collect();
+            let mut used = vec![false; scene_best.len()];
+            let mut max_sim = vec![0.0f32; scene_best.len()];
+            let mut picked_positions: Vec<usize> = Vec::with_capacity(k);
+
+            for _ in 0..k {
+                let mut best_pos: Option<usize> = None;
+                let mut best_util = f32::NEG_INFINITY;
+                for (pos, &idx) in scene_best.iter().enumerate() {
+                    if used[pos] {
+                        continue;
+                    }
+                    let norm_q = ((scored[idx].score - s_min) / s_span).clamp(0.0, 1.0);
+                    let sid = scene_of[idx];
+                    let quota = scene_quota.get(&sid).copied().unwrap_or(0.0);
+                    let have = scene_picked.get(&sid).copied().unwrap_or(0) as f32;
+                    let chapter_bonus = if quota > 0.0 && have < quota {
+                        0.18 * ((quota - have) / quota).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let sim_raw = max_sim[pos];
+                    let redundancy = match photos[idx].embedding_space {
+                        EmbeddingSpace::DinoV2 => ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0),
+                        EmbeddingSpace::ClipB32 => ((sim_raw - 0.70) / 0.30).clamp(0.0, 1.0),
+                    };
+                    let util = 0.68 * norm_q + chapter_bonus - 0.24 * redundancy;
+                    let better = match best_pos {
+                        None => true,
+                        Some(bp) => {
+                            if (util - best_util).abs() > 1e-6 {
+                                util > best_util
+                            } else {
+                                rank_cmp(key(idx), key(scene_best[bp])) == std::cmp::Ordering::Less
+                            }
+                        }
+                    };
+                    if better {
+                        best_util = util;
+                        best_pos = Some(pos);
+                    }
+                }
+                let Some(bp) = best_pos else { break };
+                used[bp] = true;
+                picked_positions.push(bp);
+                let chosen = scene_best[bp];
+                *scene_picked.entry(scene_of[chosen]).or_default() += 1;
+                // Update max similarity to already-picked set.
+                if let Some(c_emb) = photos[chosen].embedding {
+                    let c_norm = norms[bp];
+                    let c_space = photos[chosen].embedding_space;
+                    for (pos, &idx) in scene_best.iter().enumerate() {
+                        if used[pos] || photos[idx].embedding_space != c_space {
+                            continue;
+                        }
+                        if let Some(emb) = photos[idx].embedding {
+                            let sim = emb_cosine(c_emb, c_norm, emb, norms[pos]);
+                            if sim > max_sim[pos] {
+                                max_sim[pos] = sim;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Demote non-picked scene bests to `Alternate` (still surfaced as strong alternatives).
+            for (pos, &idx) in scene_best.iter().enumerate() {
+                if !used[pos] {
+                    decisions[idx].verdict = Verdict::Alternate;
+                }
+            }
+        }
     }
 
     (0..n)

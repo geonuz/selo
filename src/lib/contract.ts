@@ -22,7 +22,7 @@
 // ---------------------------------------------------------------------------
 
 export type FileKind = 'jpeg' | 'png' | 'tiff' | 'heif' | 'raw'
-export type Verdict = 'keep' | 'maybe' | 'reject'
+export type Verdict = 'keep' | 'alternate' | 'maybe' | 'reject'
 export type Reason =
   | 'blurry'
   | 'motionBlur'
@@ -37,7 +37,9 @@ export type GroupKind = 'burst' | 'similar' | 'exact'
 export type Sensitivity = 'strict' | 'balanced' | 'lenient'
 export type Flag = 'none' | 'pick' | 'reject'
 export type ColorLabel = 'none' | 'red' | 'yellow' | 'green' | 'blue' | 'purple'
-export type FinalDecision = 'selected' | 'toReview' | 'rejected'
+export type FinalDecision = 'selected' | 'alternative' | 'toReview' | 'rejected'
+/** 3-bucket decision mapping used for Lightroom/Bridge XMP sidecars (`PerDecision<T>`). */
+export type XmpDecision = 'selected' | 'toReview' | 'rejected'
 /** Event preset for non-professional event photo selection workflows. */
 export type EventType = 'general' | 'wedding' | 'doljanchi'
 /** 3-stage selection funnel: none -> shortlist (찜) -> final (최종 확정). */
@@ -59,6 +61,7 @@ export interface ScoreBreakdown {
   focus: number
   exposure: number
   eyes: number | null
+  smile?: number | null
   aesthetic: number | null
   uniqueness: number
 }
@@ -187,6 +190,8 @@ export interface FaceView {
   eyesClosed: boolean | null
   /** 0..1 */
   sharpness: number | null
+  /** 0..1 smile score from MediaPipe Face Blendshapes */
+  smile?: number | null
 }
 
 export interface ExifSummary {
@@ -225,6 +230,7 @@ export interface PhotoView {
 
 export interface DecisionCounts {
   selected: number
+  alternative: number
   toReview: number
   rejected: number
 }
@@ -234,6 +240,7 @@ export interface ProjectSummary {
   name: string
   rootPath: string
   photoCount: number
+  analyzedCount?: number
   rawCount: number
   createdAt: number
   lastOpenedAt: number
@@ -484,9 +491,9 @@ export interface GallerySummary {
 export interface XmpExportOptions {
   enabled: boolean
   /** stars written per final decision (0..5, -1 = rejected) */
-  rating: Record<FinalDecision, number>
+  rating: Record<XmpDecision, number>
   /** colour label written per final decision */
-  label: Record<FinalDecision, ColorLabel>
+  label: Record<XmpDecision, ColorLabel>
   /**
    * language of the colour names written in `xmp:Label`: Lightroom Classic
    * shows a label in colour only when its name matches its Color Label Set,
@@ -806,7 +813,7 @@ export interface CullApi {
 }
 
 export interface CullEvents {
-  'analysis-progress': Progress & { projectId: string }
+  'analysis-progress': Progress & { projectId: string; counts?: DecisionCounts }
   /** a photo finished (streamed so the grid fills in live) */
   'analysis-photo': { projectId: string; photo: PhotoView }
   'analysis-done': AnalysisSummary

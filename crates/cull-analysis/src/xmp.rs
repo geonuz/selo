@@ -88,6 +88,7 @@ pub(crate) struct Prop {
 fn verdict_name(v: Verdict) -> &'static str {
     match v {
         Verdict::Keep => "keep",
+        Verdict::Alternate => "alternate",
         Verdict::Maybe => "maybe",
         Verdict::Reject => "reject",
     }

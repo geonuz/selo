@@ -199,6 +199,7 @@ fn main() {
     );
     let short = |v: Verdict| match v {
         Verdict::Keep => "K",
+        Verdict::Alternate => "A",
         Verdict::Maybe => "M",
         Verdict::Reject => "R",
     };

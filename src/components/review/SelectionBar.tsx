@@ -1,5 +1,5 @@
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@heroui/react'
-import { BadgeCheck, Clock, Heart, LayoutGrid, SlidersHorizontal, Sparkles, Target, Trophy, Users } from 'lucide-react'
+import { BadgeCheck, Clock, Heart, LayoutGrid, Play, SlidersHorizontal, Sparkles, Target, Trophy, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { resolveReviewerNames } from '@/lib/chapters'
 import { cn } from '@/lib/cn'
@@ -9,6 +9,7 @@ import { useT } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { computeQuotaStatus } from '@/lib/retouch'
 import type { ConsensusFilter, FunnelFilter } from '@/lib/review/view'
+import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 
@@ -38,6 +39,7 @@ export function SelectionBar() {
   const consensusCounts = useReviewStore((s) => s.consensusCounts)
   const selectedCount = stageCounts.selected
   const totalCount = useReviewStore((s) => s.dateOrder.length)
+  const analyzedCount = useReviewStore((s) => Object.values(s.photos).filter((p) => p.status === 'analyzed').length)
   const scenesCount = useReviewStore((s) => s.scenes.length)
   const groupList = useReviewStore((s) => s.groupList)
   const updateProjectMeta = useReviewStore((s) => s.updateProjectMeta)
@@ -251,6 +253,17 @@ export function SelectionBar() {
               <Trophy className="size-3.5" aria-hidden />
               <span>{t('selo.worldcup.startBtn')}</span>
               <span className="tabular rounded-full bg-black/25 px-1.5 py-px text-[10px] font-semibold">{formatNumber(burstGroups.length)}</span>
+            </button>
+          )}
+
+          {!project.analyzedAt && analyzedCount < totalCount && (
+            <button
+              type="button"
+              onClick={() => void useAppStore.getState().analyze(project)}
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded-full bg-[#dfa24e]/18 px-2.5 text-xs font-semibold text-[#f5d7a3] ring-1 ring-[#dfa24e]/45 transition-all duration-150 hover:bg-[#dfa24e]/28"
+            >
+              <Play className="size-3 fill-current" aria-hidden />
+              <span>{t('analysis.resume', { done: formatNumber(analyzedCount), total: formatNumber(totalCount) })}</span>
             </button>
           )}
         </div>

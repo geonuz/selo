@@ -113,7 +113,7 @@ impl Engine {
                     // photographer's own flag when there is one.
                     flag: match decision {
                         FinalDecision::Selected => Flag::Pick,
-                        FinalDecision::ToReview => Flag::None,
+                        FinalDecision::Alternative | FinalDecision::ToReview => Flag::None,
                         FinalDecision::Rejected => Flag::Reject,
                     },
                     flag_source: source(own_flag),

@@ -50,6 +50,10 @@ export const ProjectCard = memo(function ProjectCard({
   const removeProject = useAppStore((s) => s.removeProject)
   const [confirm, setConfirm] = useState(false)
   const analyzed = project.analyzedAt !== null
+  const analyzedCount =
+    project.analyzedCount ??
+    project.counts.selected + (project.counts.alternative ?? 0) + project.counts.toReview + project.counts.rejected
+  const partial = !analyzed && analyzedCount > 0
 
   return (
     <motion.article
@@ -100,7 +104,14 @@ export const ProjectCard = memo(function ProjectCard({
           {analyzed ? (
             <span className="flex shrink-0 items-center gap-2">
               <Count decision="selected" value={project.counts.selected} label={t('home.kept', { count: project.counts.selected })} />
+              {(project.counts.alternative ?? 0) > 0 && (
+                <Count decision="alternative" value={project.counts.alternative} label={t('review.tabs.alternative')} />
+              )}
               <Count decision="toReview" value={project.counts.toReview} label={t('review.tabs.toReview')} />
+            </span>
+          ) : partial ? (
+            <span className="tabular shrink-0 text-[11px] font-medium text-[#f0ca8e]">
+              {formatNumber(analyzedCount)}/{formatNumber(project.photoCount)}
             </span>
           ) : (
             <span className="shrink-0 text-[11px] text-white/35">{t('home.notSorted')}</span>

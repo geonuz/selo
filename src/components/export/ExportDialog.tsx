@@ -184,7 +184,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const scope: ExportScope = options.scope ?? 'selected'
 
   const { counts, scopedPhotos, scopedBytes } = useMemo(() => {
-    const c = { selected: 0, toReview: 0, rejected: 0, total: 0, raw: 0, final: 0, shortlistAndFinal: 0 }
+    const c = { selected: 0, alternative: 0, toReview: 0, rejected: 0, total: 0, raw: 0, final: 0, shortlistAndFinal: 0 }
     const scoped = []
     let bytes = 0
     for (const id of dateOrder) {

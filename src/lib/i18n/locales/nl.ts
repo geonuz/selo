@@ -98,6 +98,7 @@ export const nl: Catalogue<typeof fr> = {
     errorTitle: 'De analyse is onderbroken',
     rerun: 'Analyse opnieuw starten',
     rerunMaximum: 'Opnieuw analyseren met maximale precisie',
+    resume: 'Hervatten ({done}/{total})',
     maximum: 'Maximale precisie',
   },
   analysisScreen: {
@@ -113,6 +114,7 @@ export const nl: Catalogue<typeof fr> = {
     backToProjects: 'Projecten',
     tabs: {
       selected: 'Geselecteerd',
+      alternative: "Alternatieven",
       toReview: 'Te controleren',
       rejected: 'Afgewezen',
       all: 'Alle',
@@ -162,10 +164,12 @@ export const nl: Catalogue<typeof fr> = {
   },
   verdict: {
     keep: 'Behouden door de AI',
+    alternate: "Alternatief",
     maybe: 'Jij beslist',
     reject: 'Opzijgelegd door de AI',
     pending: 'In afwachting',
     selected: 'Geselecteerd',
+    alternative: "Alternatief",
     toReview: 'Te controleren',
     rejected: 'Afgewezen',
     yourChoice: 'Jouw keuze',
@@ -264,6 +268,7 @@ export const nl: Catalogue<typeof fr> = {
       focus: 'Scherpte',
       exposure: 'Belichting',
       eyes: 'Ogen',
+      smile: "Glimlach",
       aesthetic: 'Esthetiek',
       uniqueness: 'Uniciteit',
     },

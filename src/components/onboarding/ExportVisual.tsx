@@ -9,6 +9,7 @@ import { PHOTOS } from './photos'
 /** Stars and colour written for each decision by default (see the export settings). */
 const MARKS: Record<FinalDecision, { stars: number; dot: string }> = {
   selected: { stars: 3, dot: 'bg-success' },
+  alternative: { stars: 2, dot: 'bg-sky-400' },
   toReview: { stars: 2, dot: 'bg-warning' },
   rejected: { stars: 0, dot: 'bg-danger' },
 }

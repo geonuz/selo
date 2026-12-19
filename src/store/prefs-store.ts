@@ -1,13 +1,13 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
-import type { ColorLabel, FinalDecision, Language, XmpExportOptions } from '@/lib/contract'
+import type { ColorLabel, Language, XmpDecision, XmpExportOptions } from '@/lib/contract'
 import { isLanguage } from '@/lib/i18n'
 import { resolveLabelLanguage } from '@/lib/label-names'
 
 /** Stars (0..5, -1 = rejected) and colour label the XMP sidecars get for each decision. */
 export interface XmpMapping {
-  rating: Record<FinalDecision, number>
-  label: Record<FinalDecision, ColorLabel>
+  rating: Record<XmpDecision, number>
+  label: Record<XmpDecision, ColorLabel>
   /** language of the colour names written in the sidecars, Lightroom's; null: the app language */
   labelLanguage: Language | null
 }
@@ -42,7 +42,7 @@ export interface PrefsState {
   setIncludeSubfolders: (value: boolean) => void
   setSounds: (value: boolean) => void
   setVoice: (value: boolean) => void
-  setXmpMapping: (decision: FinalDecision, patch: { rating?: number; label?: ColorLabel }) => void
+  setXmpMapping: (decision: XmpDecision, patch: { rating?: number; label?: ColorLabel }) => void
   setLabelLanguage: (language: Language | null) => void
   setDismissedUpdate: (version: string) => void
 }

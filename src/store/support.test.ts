@@ -18,7 +18,7 @@ const SUMMARY: AnalysisSummary = {
   analyzed: 10,
   failed: 0,
   durationMs: 4000,
-  counts: { selected: 4, toReview: 3, rejected: 3 },
+  counts: { selected: 4, alternative: 1, toReview: 2, rejected: 3 },
   reasons: {},
   groups: 1,
   precision: 'standard',
@@ -166,7 +166,7 @@ describe('support dialog on the way to the review', () => {
     goToReview()
     expect(supportDialogVisible()).toBe(false)
 
-    await sort({ ...SUMMARY, analyzed: 0, failed: 10, counts: { selected: 0, toReview: 10, rejected: 0 } })
+    await sort({ ...SUMMARY, analyzed: 0, failed: 10, counts: { selected: 0, alternative: 0, toReview: 10, rejected: 0 } })
     expect(useAnalysisStore.getState()).toMatchObject({ running: false, lastSummary: { analyzed: 0, failed: 10 } })
     goToReview()
     expect(supportDialogVisible()).toBe(false)

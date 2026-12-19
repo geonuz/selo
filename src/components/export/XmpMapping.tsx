@@ -4,13 +4,13 @@ import { Ban, ChevronsUpDown, Star } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { DecisionDot } from '@/components/ui/Decision'
 import { LABEL_COLOR } from '@/components/ui/Marks'
-import type { ColorLabel, FinalDecision, Language } from '@/lib/contract'
+import type { ColorLabel, Language, XmpDecision } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 import { LANGUAGE_NAMES, LANGUAGES, useLanguage, useT } from '@/lib/i18n'
 import { labelName, labelNamesSample, resolveLabelLanguage } from '@/lib/label-names'
 import { usePrefsStore } from '@/store/prefs-store'
 
-const DECISIONS: FinalDecision[] = ['selected', 'toReview', 'rejected']
+const DECISIONS: XmpDecision[] = ['selected', 'toReview', 'rejected']
 const LABELS: Exclude<ColorLabel, 'none'>[] = ['red', 'yellow', 'green', 'blue', 'purple']
 
 /** Small toggle of the editor (24 px wide, 40 px tall to the pointer); `plain`: no background when on (stars). */

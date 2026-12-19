@@ -47,7 +47,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -352,13 +352,24 @@ pub(crate) struct AnalysisJob<'a> {
 }
 
 impl AnalysisJob<'_> {
-    fn emit_progress(&self, stage: Stage, done: u32, total: u32, current: Option<String>, started: Instant) {
+    fn emit_progress(
+        &self,
+        stage: Stage,
+        done: u32,
+        total: u32,
+        current: Option<String>,
+        started: Instant,
+        counts: Option<DecisionCounts>,
+    ) {
         let elapsed = started.elapsed().as_secs_f32().max(0.001);
         let rate = done as f32 / elapsed;
         let eta = (rate > 0.0 && total > done).then(|| ((total - done) as f32 / rate * 1000.0) as u64);
         let p = Progress { stage, done, total, current, photos_per_second: rate, eta_ms: eta };
         let mut v = serde_json::to_value(p).unwrap_or_default();
         v["projectId"] = self.project.id.clone().into();
+        if let Some(c) = counts {
+            v["counts"] = serde_json::to_value(c).unwrap_or_default();
+        }
         self.engine.events().emit("analysis-progress", v);
     }
 
@@ -376,7 +387,7 @@ impl AnalysisJob<'_> {
         let state = engine.state(&pid)?;
 
         // Fresh scan so new files are picked up.
-        self.emit_progress(Stage::Scanning, 0, 0, None, started);
+        self.emit_progress(Stage::Scanning, 0, 0, None, started, None);
         let opts = cull_decode::ScanOptions { recursive: self.project.recursive, ..Default::default() };
         let assets = cull_decode::scan_folder(&self.project.root_path, &opts)?;
         engine.store.lock().sync_photos(&pid, &assets)?;
@@ -392,7 +403,7 @@ impl AnalysisJob<'_> {
         let wants_maximum = models.is_some() && self.wants_maximum();
         if wants_maximum && engine.maximum_ready() {
             // Some seconds before the first photo: say so.
-            self.emit_progress(Stage::Loading, 0, 0, None, started);
+            self.emit_progress(Stage::Loading, 0, 0, None, started, None);
         }
         let maximum = if wants_maximum { engine.maximum_models() } else { None };
         let precision = if maximum.is_some() { Precision::Maximum } else { Precision::Standard };
@@ -481,14 +492,21 @@ impl AnalysisJob<'_> {
 
         let (tx, rx) = crossbeam_channel::bounded::<AnalysisRow>(512);
         std::thread::scope(|scope| -> Result<()> {
-            // Workers.
+            // Workers: dispatch in natural file order (0, 1, 2, …) across all
+            // worker threads so throughput stays parallel while neighbours are
+            // analysed together (better live grouping & clean partial resume).
+            let next_idx = AtomicUsize::new(0);
             scope.spawn(move || {
-                pool.install(|| {
-                    use rayon::prelude::*;
-                    todo.par_iter().for_each_with(tx, |tx, (asset, need)| {
+                pool.broadcast(|_| {
+                    let tx = tx.clone();
+                    loop {
                         if self.cancel.load(Ordering::Relaxed) {
-                            return;
+                            break;
                         }
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        let Some((asset, need)) = todo.get(idx) else {
+                            break;
+                        };
                         // A bug on one photo must not stop the run.
                         let row = std::panic::catch_unwind(AssertUnwindSafe(|| {
                             self.process(asset, *need, models, maximum, models_id, state)
@@ -497,9 +515,12 @@ impl AnalysisJob<'_> {
                             log::error!("analysis of {} panicked", asset.rel_path);
                             failed_row(asset, models_id, "internal error".into(), state, || None)
                         });
-                        let _ = tx.send(row);
-                    });
+                        if tx.send(row).is_err() {
+                            break;
+                        }
+                    }
                 });
+                drop(tx);
             });
 
             // Collector (this thread).
@@ -548,9 +569,10 @@ impl AnalysisJob<'_> {
                         st.marks.entry(id).or_insert(mark);
                     }
                     if last_decide.elapsed() > Duration::from_millis(1000) || disconnected {
-                        st.decide(&self.project.settings);
+                        st.decide(&self.project.settings, self.project.target_count);
                         last_decide = Instant::now();
                     }
+                    let live_counts = st.counts();
                     let ids: HashSet<String> = pending_views.drain(..).collect();
                     for a in st.assets.iter().filter(|a| ids.contains(&a.id)) {
                         let view = engine.photo_view(&st, a);
@@ -558,7 +580,7 @@ impl AnalysisJob<'_> {
                     }
                     drop(st);
                     last_flush = Instant::now();
-                    self.emit_progress(Stage::Analyzing, done, total, None, started);
+                    self.emit_progress(Stage::Analyzing, done, total, None, started, Some(live_counts));
                 }
                 if disconnected {
                     break;
@@ -568,20 +590,29 @@ impl AnalysisJob<'_> {
         })?;
 
         let cancelled = self.cancel.load(Ordering::Relaxed);
-        self.emit_progress(Stage::Grouping, total, total, None, started);
+        self.emit_progress(Stage::Grouping, total, total, None, started, None);
         let mut project = self.project.clone();
         let summary = {
             let mut st = state.lock();
-            st.decide(&project.settings);
+            st.decide(&project.settings, project.target_count);
             let mut counts = DecisionCounts::default();
             let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
             let mut analyzed = 0;
             let mut failed = 0;
             for a in &st.assets {
-                match st.analyses.get(&a.id) {
-                    Some(r) if r.metrics.is_some() => analyzed += 1,
-                    Some(_) => failed += 1,
-                    None => {}
+                let is_measured = match st.analyses.get(&a.id) {
+                    Some(r) if r.metrics.is_some() => {
+                        analyzed += 1;
+                        true
+                    }
+                    Some(_) => {
+                        failed += 1;
+                        false
+                    }
+                    None => false,
+                };
+                if !is_measured {
+                    continue;
                 }
                 let assessment = st.assessments.get(&a.id);
                 if let Some(x) = assessment {
@@ -612,7 +643,7 @@ impl AnalysisJob<'_> {
             project.precision = Some(precision);
         }
         engine.store.lock().upsert_project(&project)?;
-        self.emit_progress(Stage::Done, total, total, None, started);
+        self.emit_progress(Stage::Done, total, total, None, started, Some(summary.counts));
         engine.events().emit("analysis-done", serde_json::to_value(&summary)?);
         Ok(summary)
     }

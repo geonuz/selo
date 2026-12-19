@@ -13,7 +13,7 @@ function project(id: string, name: string, lastOpenedAt: number, rootPath = `/Ph
     lastOpenedAt,
     analyzedAt: null,
     coverThumbUrl: null,
-    counts: { selected: 0, toReview: 0, rejected: 0 },
+    counts: { selected: 0, alternative: 0, toReview: 0, rejected: 0 },
     settings: DEFAULT_SETTINGS,
     precision: null,
     targetCount: null,

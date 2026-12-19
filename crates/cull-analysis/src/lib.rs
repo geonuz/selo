@@ -428,10 +428,23 @@ pub fn group_similar(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<
     group::group_similar(photos, settings)
 }
 
+/// Group photos sharing the same visual setup/composition (selo event culling).
+/// Collapses multi-person bursts/poses at one backdrop cleanly without
+/// single-face pose fragmentation, with or without EXIF capture timestamps.
+pub fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<SimilarGroup> {
+    group::group_setups(photos, settings)
+}
+
 /// Split the shoot into scenes on capture-time gaps > `settings.scene_gap_s`.
 /// Photos without capture time go to a last scene. Ids start at 1.
 pub fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<Scene> {
     group::split_scenes(photos, settings)
+}
+
+/// Split the shoot into scenes by EXIF capture-time gaps when timestamps exist,
+/// or by visual embedding transitions when EXIF timestamps were stripped.
+pub fn split_scenes_visual(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<Scene> {
+    group::split_scenes_visual(photos, settings)
 }
 
 /// Score every photo and decide Keep / Maybe / Reject.
@@ -452,6 +465,20 @@ pub fn split_scenes(photos: &[PhotoFacts<'_>], settings: &CullSettings) -> Vec<S
 /// `artistic_blur` are documented there too.
 pub fn assess(photos: &[PhotoFacts<'_>], groups: &[SimilarGroup], settings: &CullSettings) -> Vec<Assessment> {
     score::assess(photos, groups, settings)
+}
+
+/// 4-tier quota-aware event assessment (`Keep` / `Alternate` / `Maybe` / `Reject`).
+/// When `target_count` is set, selects up to `target_count` diverse, chapter-balanced
+/// primary picks as `Keep` and surfaces remaining scene bests and close runner-ups
+/// as `Alternate`.
+pub fn assess_with_target(
+    photos: &[PhotoFacts<'_>],
+    groups: &[SimilarGroup],
+    scenes: &[Scene],
+    settings: &CullSettings,
+    target_count: Option<u32>,
+) -> Vec<Assessment> {
+    score::assess_with_target(photos, groups, scenes, settings, target_count)
 }
 
 // ---------------------------------------------------------------------------

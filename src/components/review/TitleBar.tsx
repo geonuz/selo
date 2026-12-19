@@ -18,8 +18,8 @@ import { useWorkspaceStore } from '@/store/workspace-store'
 import { SearchField } from './SearchField'
 import { SensitivityPopover } from './SensitivityPopover'
 
-/** "All" first: the whole shoot, then its three piles. */
-const TABS: ('all' | 'selected' | 'toReview' | 'rejected')[] = ['all', 'selected', 'toReview', 'rejected']
+/** "All" first: the whole shoot, then its four piles. */
+const TABS: ('all' | 'selected' | 'alternative' | 'toReview' | 'rejected')[] = ['all', 'selected', 'alternative', 'toReview', 'rejected']
 
 const EASE = [0.22, 1, 0.36, 1] as const
 

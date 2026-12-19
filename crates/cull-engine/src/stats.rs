@@ -169,7 +169,7 @@ impl Totals {
                     changes.calls += 1;
                     changes.rescued += u32::from(mark.flag == Flag::Pick);
                 }
-                Some(Verdict::Maybe) => {
+                Some(Verdict::Alternate | Verdict::Maybe) => {
                     changes.to_review += 1;
                     changes.decided += u32::from(mark.flag != Flag::None);
                 }
@@ -216,6 +216,7 @@ impl Totals {
             self.groups.photos += group.photo_ids.len() as u32;
         }
         self.counts.selected += shoot.counts.selected;
+        self.counts.alternative += shoot.counts.alternative;
         self.counts.to_review += shoot.counts.to_review;
         self.counts.rejected += shoot.counts.rejected;
         self.shoots.push(shoot);
@@ -434,7 +435,7 @@ mod tests {
     }
 
     fn counts(selected: u32, to_review: u32, rejected: u32) -> DecisionCounts {
-        DecisionCounts { selected, to_review, rejected }
+        DecisionCounts { selected, alternative: 0, to_review, rejected }
     }
 
     #[test]

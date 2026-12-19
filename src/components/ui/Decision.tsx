@@ -1,21 +1,24 @@
-import { CircleCheck, CircleDashed, CircleX, type LucideIcon } from 'lucide-react'
+import { Bookmark, CircleCheck, CircleDashed, CircleX, type LucideIcon } from 'lucide-react'
 import type { FinalDecision, PhotoView } from '@/lib/contract'
 import { cn } from '@/lib/cn'
 
 export const DECISION_TEXT: Record<FinalDecision, string> = {
   selected: 'text-success',
+  alternative: 'text-sky-400',
   toReview: 'text-warning',
   rejected: 'text-danger',
 }
 
 export const DECISION_BG: Record<FinalDecision, string> = {
   selected: 'bg-success',
+  alternative: 'bg-sky-400',
   toReview: 'bg-warning',
   rejected: 'bg-danger',
 }
 
 export const DECISION_ICON: Record<FinalDecision, LucideIcon> = {
   selected: CircleCheck,
+  alternative: Bookmark,
   toReview: CircleDashed,
   rejected: CircleX,
 }

@@ -240,7 +240,7 @@ const initial = {
   search: EMPTY_SEARCH,
   visibleIds: [],
   groupRows: [],
-  tabCounts: { selected: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
+  tabCounts: { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
   stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
   consensusCounts: { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 },
   reasonCounts: {},
@@ -468,7 +468,14 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       set({ project: optimistic, scenes: nextScenes })
       try {
         const saved = await api().updateProjectMeta(s.projectId, patch)
-        if (get().projectId === s.projectId) set({ project: saved })
+        if (get().projectId !== s.projectId) return
+        if ('targetCount' in patch && saved.targetCount !== prev.targetCount) {
+          // Engine recomputed 4-tier quota picks (Keep vs Alternate): reload project views.
+          const fresh = await api().getProject(s.projectId)
+          if (get().projectId === s.projectId) get().load(fresh, { keepView: true })
+        } else {
+          set({ project: saved })
+        }
       } catch {
         if (get().projectId === s.projectId) set({ project: prev, scenes: s.scenes })
         notify({ title: t('errors.generic'), tone: 'danger' })

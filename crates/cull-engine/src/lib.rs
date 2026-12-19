@@ -330,20 +330,33 @@ impl ProjectState {
             .collect()
     }
 
-    /// Re-run grouping, scenes and decisions on the cached measures.
-    pub(crate) fn decide(&mut self, settings: &CullSettings) {
+    /// Re-run setup grouping, visual/time scenes and 4-tier quota-aware decisions
+    /// on the cached measures.
+    pub(crate) fn decide(&mut self, settings: &CullSettings, target_count: Option<u32>) {
         let owned = self.facts();
         let facts: Vec<_> = owned.iter().map(OwnedFacts::as_facts).collect();
-        self.groups = cull_analysis::group_similar(&facts, settings);
-        self.scenes = cull_analysis::split_scenes(&facts, settings);
-        let assessments = cull_analysis::assess(&facts, &self.groups, settings);
+        self.groups = cull_analysis::group_setups(&facts, settings);
+        self.scenes = cull_analysis::split_scenes_visual(&facts, settings);
+        let assessments = cull_analysis::assess_with_target(&facts, &self.groups, &self.scenes, settings, target_count);
         self.assessments = owned.iter().map(|f| f.id.clone()).zip(assessments).collect();
         self.scene_of = self.scenes.iter().flat_map(|s| s.photo_ids.iter().map(move |id| (id.clone(), s.id))).collect();
     }
 
-    fn counts(&self) -> DecisionCounts {
+    pub(crate) fn analyzed_count(&self) -> u32 {
+        self.assets
+            .iter()
+            .filter(|a| self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some()))
+            .count() as u32
+    }
+
+    pub(crate) fn counts(&self) -> DecisionCounts {
         let mut c = DecisionCounts::default();
         for a in &self.assets {
+            // Only count analysed photos so partially-analysed projects don't
+            // inflate `toReview` with pending files.
+            if !self.analyses.get(&a.id).is_some_and(|r| r.metrics.is_some()) {
+                continue;
+            }
             let ai = self.assessments.get(&a.id).map(|x| x.verdict);
             let default_mark = UserMark::default();
             c.add(final_decision(ai, self.marks.get(&a.id).unwrap_or(&default_mark)));
@@ -620,7 +633,7 @@ impl Engine {
             marks: marks.into_iter().collect(),
             ..Default::default()
         };
-        state.decide(&row.settings);
+        state.decide(&row.settings, row.target_count);
         let state = Arc::new(Mutex::new(state));
         self.states.lock().insert(project_id.to_string(), state.clone());
         Ok(state)
@@ -633,6 +646,9 @@ impl Engine {
             .assets
             .iter()
             .filter(|a| st.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Keep))
+            .chain(st.assets.iter().filter(|a| {
+                st.assessments.get(&a.id).map(|x| x.verdict) == Some(cull_types::Verdict::Alternate)
+            }))
             .chain(st.assets.iter())
             .find_map(|a| st.analyses.get(&a.id).and_then(|r| r.thumb_path.clone()))
             .filter(|p| p.exists());
@@ -641,6 +657,7 @@ impl Engine {
             name: p.name.clone(),
             root_path: p.root_path.to_string_lossy().into_owned(),
             photo_count: st.assets.len() as u32,
+            analyzed_count: st.analyzed_count(),
             raw_count: st.assets.iter().filter(|a| a.primary.kind == FileKind::Raw).count() as u32,
             created_at: p.created_at,
             last_opened_at: p.last_opened_at,
@@ -662,6 +679,7 @@ impl Engine {
     /// reviewer names, and custom chapter/scene labels).
     pub fn update_project_meta(&self, project_id: &str, patch: ProjectMetaPatch) -> Result<ProjectSummary> {
         let mut row = self.project_row(project_id)?;
+        let prev_target = row.target_count;
         if let Some(target) = patch.target_count {
             row.target_count = target.filter(|&n| n > 0);
         }
@@ -688,6 +706,11 @@ impl Engine {
             }
         }
         self.store.lock().upsert_project(&row)?;
+        if row.target_count != prev_target {
+            if let Ok(state) = self.state(project_id) {
+                state.lock().decide(&row.settings, row.target_count);
+            }
+        }
         self.summary(&row)
     }
 
@@ -755,6 +778,7 @@ impl Engine {
                             left_eye_open: f.left_eye_open,
                             eyes_closed: f.eyes_closed(pipeline::EYE_OPEN_THRESHOLD),
                             sharpness: f.sharpness,
+                            smile: f.expression.and_then(|e| e.smile),
                         })
                         .collect()
                 })
@@ -772,7 +796,7 @@ impl Engine {
         row.settings = settings.clone();
         self.store.lock().upsert_project(&row)?;
         let state = self.state(project_id)?;
-        state.lock().decide(&settings);
+        state.lock().decide(&settings, row.target_count);
         self.get_project(project_id)
     }
 

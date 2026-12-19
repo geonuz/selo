@@ -1,13 +1,13 @@
 import type { PhotoView, Reason, SimilarGroup } from '@/lib/contract'
 
-export type FilterTab = 'selected' | 'toReview' | 'rejected' | 'all' | 'duplicates'
+export type FilterTab = 'selected' | 'alternative' | 'toReview' | 'rejected' | 'all' | 'duplicates'
 export type SortKey = 'date' | 'score' | 'name' | 'relevance'
 /** 3-stage selection funnel filter: all photos -> 1st pass shortlist -> final picks. */
 export type FunnelFilter = 'all' | 'shortlist' | 'final'
 /** 2-person joint selection consensus filter. */
 export type ConsensusFilter = 'all' | 'bothPick' | 'onePick' | 'vetoed'
 
-export const TABS: FilterTab[] = ['selected', 'toReview', 'rejected', 'all', 'duplicates']
+export const TABS: FilterTab[] = ['selected', 'alternative', 'toReview', 'rejected', 'all', 'duplicates']
 
 export const REASONS: Reason[] = [
   'blurry',
@@ -212,7 +212,12 @@ export function burstFrames(group: SimilarGroup, data: ReviewData, filters: View
  */
 export function stackCover(group: SimilarGroup, photos: ReviewData['photos'], passes: (id: string) => boolean): string | undefined {
   const members = group.photoIds.filter(passes)
-  return members.find((id) => photos[id]?.mark.flag === 'pick') ?? members.find((id) => photos[id]?.decision === 'selected') ?? members[0]
+  return (
+    members.find((id) => photos[id]?.mark.flag === 'pick') ??
+    members.find((id) => photos[id]?.decision === 'selected') ??
+    members.find((id) => photos[id]?.decision === 'alternative') ??
+    members[0]
+  )
 }
 
 export function sortIds(data: ReviewData, sort: SortKey, hits: SearchHits): string[] {
@@ -287,7 +292,7 @@ export function computeGroupRows(data: ReviewData, filters: ViewFilters, hits: S
 export type TabCounts = Record<FilterTab, number>
 
 export function computeTabCounts(data: ReviewData, filters: ViewFilters, hits: SearchHits): TabCounts {
-  const counts: TabCounts = { selected: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
+  const counts: TabCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
   const groups = new Set<number>()
   for (const id of data.dateOrder) {
     const p = data.photos[id]

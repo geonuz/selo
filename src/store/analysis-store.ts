@@ -41,7 +41,7 @@ export interface AnalysisState {
   start: (projectId: string, settings: CullSettings) => Promise<void>
   onPhotos: (projectId: string, photos: PhotoView[]) => void
   cancel: () => Promise<void>
-  onProgress: (progress: Progress & { projectId: string }) => void
+  onProgress: (progress: Progress & { projectId: string; counts?: DecisionCounts }) => void
   onDone: (summary: AnalysisSummary) => void
   onError: (event: { projectId: string; code: string; message: string }) => void
   dismissError: () => void
@@ -49,7 +49,7 @@ export interface AnalysisState {
   setSupportOpen: (open: boolean) => void
 }
 
-const ZERO: DecisionCounts = { selected: 0, toReview: 0, rejected: 0 }
+const ZERO: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
 /** Decision of each photo of the current run, so a photo sent twice counts once. */
 let decided = new Map<string, FinalDecision>()
 
@@ -131,9 +131,21 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
   onProgress: (progress) => {
     const s = get()
     if (!s.running || progress.projectId !== s.projectId) return
-    const { projectId: _ignored, ...rest } = progress
+    const { projectId: _ignored, counts, ...rest } = progress
     void _ignored
-    set({ progress: rest })
+    if (counts) {
+      set({
+        progress: rest,
+        counts: {
+          selected: counts.selected ?? 0,
+          alternative: counts.alternative ?? 0,
+          toReview: counts.toReview ?? 0,
+          rejected: counts.rejected ?? 0,
+        },
+      })
+    } else {
+      set({ progress: rest })
+    }
   },
 
   onDone: (summary) => {

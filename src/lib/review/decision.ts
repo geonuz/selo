@@ -5,6 +5,7 @@ export function finalDecision(verdict: Verdict | null | undefined, mark: UserMar
   if (mark.flag === 'pick') return 'selected'
   if (mark.flag === 'reject') return 'rejected'
   if (verdict === 'keep') return 'selected'
+  if (verdict === 'alternate') return 'alternative'
   if (verdict === 'reject') return 'rejected'
   return 'toReview'
 }
@@ -16,7 +17,7 @@ export function applyMarkPatch(photo: PhotoView, patch: Partial<UserMark>): Phot
 }
 
 export function countDecisions(photos: Iterable<PhotoView>): DecisionCounts {
-  const counts: DecisionCounts = { selected: 0, toReview: 0, rejected: 0 }
+  const counts: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
   for (const p of photos) counts[p.decision] += 1
   return counts
 }

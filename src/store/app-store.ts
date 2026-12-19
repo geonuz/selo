@@ -75,11 +75,21 @@ export interface AppState {
   signOut: () => Promise<void>
 }
 
-/** Review starts where the photographer's eye is needed: "to review" first. */
+/** Review starts on the primary AI picks (quota-fitted when set), then alternatives, then to-review. */
 function openBestTab(): void {
   const review = useReviewStore.getState()
   const counts = review.tabCounts
-  review.setTab(counts.toReview > 0 ? 'toReview' : counts.selected > 0 ? 'selected' : counts.rejected > 0 ? 'rejected' : 'all')
+  review.setTab(
+    counts.selected > 0
+      ? 'selected'
+      : counts.alternative > 0
+        ? 'alternative'
+        : counts.toReview > 0
+          ? 'toReview'
+          : counts.rejected > 0
+            ? 'rejected'
+            : 'all',
+  )
 }
 
 /** Saves the computer's language as the app's (first launch). */
@@ -202,8 +212,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openProject: async (project) => {
     const analysis = useAnalysisStore.getState()
-    // Never analysed (or interrupted): its criteria first, then the analysis.
-    if (!project.analyzedAt && !(analysis.running && analysis.projectId === project.id)) {
+    const hasPartial =
+      (project.analyzedCount ?? 0) > 0 ||
+      project.counts.selected + (project.counts.alternative ?? 0) + project.counts.toReview + project.counts.rejected > 0
+    // Never analysed at all: show its criteria first, then run the analysis.
+    // Partially analysed projects (stopped mid-run) open directly in the workspace
+    // so notes/marks remain accessible and the user can resume when ready.
+    if (!project.analyzedAt && !hasPartial && !(analysis.running && analysis.projectId === project.id)) {
       set({ pendingAnalysis: project, dialog: 'preAnalysis' })
       return
     }
@@ -267,7 +282,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   cancelAnalysis: async () => {
     const analysis = useAnalysisStore.getState()
     const projectId = analysis.projectId
-    const analyzedCount = analysis.counts.selected + analysis.counts.toReview + analysis.counts.rejected
+    const analyzedCount =
+      analysis.counts.selected + (analysis.counts.alternative ?? 0) + analysis.counts.toReview + analysis.counts.rejected
     await analysis.cancel()
     if (!projectId) {
       get().goHome()

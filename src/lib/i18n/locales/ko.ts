@@ -97,6 +97,7 @@ export const ko: Catalogue<typeof fr> = {
     errorTitle: '분석이 중단되었습니다',
     rerun: '다시 분석하기',
     rerunMaximum: '최고 정밀도로 다시 분석하기',
+    resume: '이어서 분석 ({done}/{total}장)',
     maximum: '최고 정밀도',
   },
   analysisScreen: {
@@ -111,7 +112,8 @@ export const ko: Catalogue<typeof fr> = {
     chips: { all: '전체' },
     backToProjects: '작업 목록',
     tabs: {
-      selected: '선택됨',
+      selected: 'AI 추천 픽',
+      alternative: '대안 후보',
       toReview: '확인 필요',
       rejected: '제외됨',
       all: '전체',
@@ -160,11 +162,13 @@ export const ko: Catalogue<typeof fr> = {
     },
   },
   verdict: {
-    keep: 'AI 추천',
+    keep: 'AI 추천 픽',
+    alternate: '장면별 대안 후보',
     maybe: '직접 확인 필요',
     reject: 'AI 제외',
     pending: '대기 중',
-    selected: '선택됨',
+    selected: 'AI 추천 픽',
+    alternative: '대안 후보',
     toReview: '확인 필요',
     rejected: '제외됨',
     yourChoice: '내 선택',
@@ -262,7 +266,8 @@ export const ko: Catalogue<typeof fr> = {
     breakdown: {
       focus: '선명도',
       exposure: '밝기',
-      eyes: '눈·표정',
+      eyes: '눈 뜸',
+      smile: '표정·미소',
       aesthetic: '미적 점수',
       uniqueness: '고유성',
     },

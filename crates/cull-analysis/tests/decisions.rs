@@ -3,10 +3,13 @@
 mod common;
 
 use common::Rng;
-use cull_analysis::{assess, group_similar, split_scenes, EmbeddingSpace, PhotoFacts};
+use cull_analysis::{
+    assess, assess_with_target, group_setups, group_similar, split_scenes, split_scenes_visual, EmbeddingSpace,
+    PhotoFacts,
+};
 use cull_types::{
-    Assessment, CullSettings, ExifInfo, FaceObservation, GroupKind, HeadPose, NormPoint, NormRect, Reason, Sensitivity,
-    SimilarGroup, SubjectKind, SubjectObservation, TechnicalMetrics, Verdict,
+    Assessment, CullSettings, ExifInfo, FaceExpression, FaceObservation, GroupKind, HeadPose, NormPoint, NormRect,
+    Reason, Sensitivity, SimilarGroup, SubjectKind, SubjectObservation, TechnicalMetrics, Verdict,
 };
 use std::time::Instant;
 
@@ -973,4 +976,121 @@ fn embeddings_of_different_spaces_never_link() {
     b.space = EmbeddingSpace::DinoV2;
     let mixed = [a.facts(), b.facts()];
     assert!(group_similar(&mixed, &CullSettings::default()).is_empty(), "pHash fallback: far apart");
+}
+
+#[test]
+fn group_setups_collapses_untimed_multi_person_setup() {
+    // 45 untimed family photos at the same hanok gate: DINOv2 vectors stay
+    // tightly clustered (~0.95+) while the largest face alternates between Mom
+    // (x=0.58) and Dad (x=0.42). Setup grouping must keep all 45 in 1 stack.
+    let mut ps: Vec<P> = Vec::new();
+    for i in 0..45 {
+        let mut p = P::new(&format!("gate_{i:02}"), None, 0.85 + 0.002 * (i % 5) as f32, 0x1000 ^ (i as u64 * 17));
+        p.space = EmbeddingSpace::DinoV2;
+        p.embedding = Some(vec![0.97, 0.20 + (i as f32) * 0.001, 0.05, 0.02]);
+        let mom = FaceObservation {
+            bbox: NormRect { x: 0.56, y: 0.45, w: 0.04, h: 0.05 },
+            area_ratio: if i % 2 == 0 { 0.0022 } else { 0.0019 },
+            pose: Some(HeadPose { yaw: -45.0, pitch: 10.0, roll: 20.0, mouth_open: 0.4 }),
+            ..face(0.002, 0.9, 0.95)
+        };
+        let dad = FaceObservation {
+            bbox: NormRect { x: 0.40, y: 0.45, w: 0.04, h: 0.05 },
+            area_ratio: if i % 2 == 0 { 0.0019 } else { 0.0023 },
+            pose: Some(HeadPose { yaw: 40.0, pitch: 5.0, roll: -15.0, mouth_open: 0.2 }),
+            ..face(0.002, 0.9, 0.95)
+        };
+        p.faces = vec![mom, dad];
+        ps.push(p);
+    }
+    let groups = group_setups(&facts(&ps), &CullSettings::default());
+    assert_eq!(groups.len(), 1, "expected 1 unified setup group, got {groups:?}");
+    assert_eq!(groups[0].photo_ids.len(), 45);
+}
+
+#[test]
+fn split_scenes_visual_splits_untimed_shoot_on_transitions() {
+    let mut ps = Vec::new();
+    for i in 0..20 {
+        let mut p = P::new(&format!("a_{i:02}"), None, 0.9, i as u64);
+        p.space = EmbeddingSpace::DinoV2;
+        p.embedding = Some(vec![1.0, 0.0, 0.0, 0.0]);
+        ps.push(p);
+    }
+    for i in 0..20 {
+        let mut p = P::new(&format!("b_{i:02}"), None, 0.9, 100 + i as u64);
+        p.space = EmbeddingSpace::DinoV2;
+        p.embedding = Some(vec![0.0, 1.0, 0.0, 0.0]);
+        ps.push(p);
+    }
+    for i in 0..20 {
+        let mut p = P::new(&format!("c_{i:02}"), None, 0.9, 200 + i as u64);
+        p.space = EmbeddingSpace::DinoV2;
+        p.embedding = Some(vec![0.0, 0.0, 1.0, 0.0]);
+        ps.push(p);
+    }
+    let scenes = split_scenes_visual(&facts(&ps), &CullSettings::default());
+    assert_eq!(scenes.len(), 3, "expected 3 visual chapters, got {scenes:?}");
+    assert_eq!(scenes.iter().map(|s| s.photo_ids.len()).sum::<usize>(), 60);
+}
+
+#[test]
+fn assess_with_target_fits_quota_and_surfaces_alternatives() {
+    // 10 distinct setups × 5 frames each = 50 photos; target quota = 4.
+    let mut ps = Vec::new();
+    for s in 0..10 {
+        let mut emb = vec![0.0f32; 10];
+        emb[s] = 1.0;
+        for f in 0..5 {
+            let mut p = P::new(&format!("s{s}_f{f}"), None, 0.95 - 0.04 * f as f32, ((s * 100 + f) as u64) * 31);
+            p.space = EmbeddingSpace::DinoV2;
+            p.embedding = Some(emb.clone());
+            ps.push(p);
+        }
+    }
+    let f = facts(&ps);
+    let st = CullSettings::default();
+    let groups = group_setups(&f, &st);
+    assert_eq!(groups.len(), 10);
+    let scenes = split_scenes_visual(&f, &st);
+    let out = assess_with_target(&f, &groups, &scenes, &st, Some(4));
+
+    let keep = out.iter().filter(|a| a.verdict == Verdict::Keep).count();
+    let alt = out.iter().filter(|a| a.verdict == Verdict::Alternate).count();
+    let rej = out.iter().filter(|a| a.verdict == Verdict::Reject).count();
+    assert_eq!(keep, 4, "primary AI picks must match target_count=4");
+    assert!(alt >= 6, "remaining 6 scene bests (+ runner-ups) should be Alternate, got {alt}");
+    assert!(rej > 0, "inferior duplicates should be rejected");
+}
+
+#[test]
+fn smile_bonus_breaks_ties_inside_setup_without_penalising_calm_portraits() {
+    let mut calm = P::new("calm", Some(0.0), 0.9, 0xAAAA);
+    calm.space = EmbeddingSpace::DinoV2;
+    calm.embedding = Some(vec![1.0, 0.0, 0.0]);
+    calm.faces = vec![FaceObservation {
+        expression: Some(FaceExpression { smile: Some(0.05), ..Default::default() }),
+        ..face(0.04, 0.9, 0.95)
+    }];
+
+    let mut smiling = P::new("smiling", Some(0.5), 0.9, 0xAAAB);
+    smiling.space = EmbeddingSpace::DinoV2;
+    smiling.embedding = Some(vec![1.0, 0.01, 0.0]);
+    smiling.faces = vec![FaceObservation {
+        expression: Some(FaceExpression { smile: Some(0.88), ..Default::default() }),
+        ..face(0.04, 0.9, 0.95)
+    }];
+
+    let pair = [calm.clone(), smiling];
+    let f = facts(&pair);
+    let st = CullSettings::default();
+    let groups = group_setups(&f, &st);
+    let out = assess_with_target(&f, &groups, &[], &st, None);
+    assert!(out[1].score > out[0].score, "smiling frame should outscore calm tie: {out:?}");
+    assert_eq!(out[1].verdict, Verdict::Keep);
+    assert_eq!(out[1].breakdown.smile, Some(0.88));
+    // Standalone calm portrait still stays Keep (no defect).
+    let single = assess_with_target(&[calm.facts()], &[], &[], &st, None);
+    assert_eq!(single[0].verdict, Verdict::Keep);
+    assert!(single[0].reasons.is_empty());
 }

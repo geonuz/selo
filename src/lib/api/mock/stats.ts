@@ -24,7 +24,7 @@ const TOP_CAMERAS = 5
  * shoots: the totals for everyone, the details with Plus.
  */
 export function mockStats(shoots: MockStatsShoot[], runs: MockRun[], plus: boolean): StatsOverview {
-  const counts: DecisionCounts = { selected: 0, toReview: 0, rejected: 0 }
+  const counts: DecisionCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0 }
   const rejections: Partial<Record<RejectionKey, number>> = {}
   const changes: AiChanges = { calls: 0, rescued: 0, dropped: 0, toReview: 0, decided: 0 }
   const groups = { count: 0, photos: 0 }
@@ -33,7 +33,7 @@ export function mockStats(shoots: MockStatsShoot[], runs: MockRun[], plus: boole
   const rows: ShootStats[] = []
 
   for (const shoot of shoots) {
-    const row: ShootStats = { id: shoot.id, name: shoot.name, shotAt: Infinity, photos: 0, counts: { selected: 0, toReview: 0, rejected: 0 }, precision: shoot.precision }
+    const row: ShootStats = { id: shoot.id, name: shoot.name, shotAt: Infinity, photos: 0, counts: { selected: 0, alternative: 0, toReview: 0, rejected: 0 }, precision: shoot.precision }
     for (const photo of shoot.photos) {
       if (photo.status !== 'analyzed') continue
       const verdict = photo.assessment?.verdict

@@ -63,7 +63,7 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
   )
 }
 
-const BREAKDOWN: (keyof ScoreBreakdown)[] = ['focus', 'exposure', 'eyes', 'aesthetic', 'uniqueness']
+const BREAKDOWN: (keyof ScoreBreakdown)[] = ['focus', 'exposure', 'eyes', 'smile', 'aesthetic', 'uniqueness']
 
 /** Right panel of the loupe: decision and reasons, score, close-ups, EXIF, file. */
 export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void }) {
@@ -101,7 +101,16 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
                 </p>
                 <p className="mt-0.5 text-xs text-default-500">
                   {userFlag ? t('verdict.yourChoice') : a ? t(`verdict.${a.verdict}`) : ''}
-                  {userFlag && a && a.verdict !== (photo.decision === 'selected' ? 'keep' : photo.decision === 'rejected' ? 'reject' : 'maybe') && (
+                  {userFlag &&
+                    a &&
+                    a.verdict !==
+                      (photo.decision === 'selected'
+                        ? 'keep'
+                        : photo.decision === 'alternative'
+                          ? 'alternate'
+                          : photo.decision === 'rejected'
+                            ? 'reject'
+                            : 'maybe') && (
                     <span className="text-default-400"> · {t('verdict.overridden')}</span>
                   )}
                 </p>
@@ -176,9 +185,14 @@ export function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { pho
             </div>
             {a && (
               <div className="mt-5 space-y-2.5">
-                {BREAKDOWN.map((k) => (
+                {BREAKDOWN.filter((k) => k !== 'smile' || a.breakdown.smile != null).map((k) => (
                   // The aesthetic only ranks: say so where it shows.
-                  <Bar key={k} label={t(`inspector.breakdown.${k}`)} value={a.breakdown[k]} help={k === 'aesthetic' ? t('inspector.aestheticHelp') : undefined} />
+                  <Bar
+                    key={k}
+                    label={t(`inspector.breakdown.${k}`)}
+                    value={a.breakdown[k] ?? null}
+                    help={k === 'aesthetic' ? t('inspector.aestheticHelp') : undefined}
+                  />
                 ))}
               </div>
             )}

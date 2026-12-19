@@ -43,12 +43,15 @@
       "id": "face-blendshapes",
       "tag": "blendshapes-v2",
       "file": "face_blendshapes_v2.onnx",
-      "url": "https://github.com/geonuz/selo/releases/download/models-v1/face_blendshapes_v2.onnx",
-      "sha256": "9c699da7d38fcc16a7a46e4841d5c215fec9c4edf178e13609b4e2ca34c640c8",
-      "size": 1881503,
+      "url": "https://huggingface.co/fernandotonon/QtMeshEditor-models/resolve/7cd04bae7aa3121f44f98b0fc710f483e3457aa9/mocap/face/face_blendshapes.onnx",
+      "mirrors": [
+        "https://github.com/geonuz/selo/releases/download/models-v1/face_blendshapes_v2.onnx"
+      ],
+      "sha256": "37cf54d3ccf671f8936427437a1a0b627799e16f20439de3cc35aa189ad40c66",
+      "size": 1094706,
       "license": "Apache-2.0",
       "licenseUrl": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf",
-      "source": "Google MediaPipe Face Blendshapes V2 (face_blendshapes.tflite inside face_landmarker.task float16/1, 2023-05-03, sha256 64184e22...), converted by Pelli with tf2onnx 1.16.1 (opset 17) + finalize_blendshapes.py (I/O renamed, explicit Conv pads for CoreML)",
+      "source": "Google MediaPipe Face Blendshapes V2 (Apache-2.0), ONNX conversion mirrored on HuggingFace (fernandotonon/QtMeshEditor-models @ 7cd04bae, mocap/face/face_blendshapes.onnx); verified against MediaPipe TFLite reference vectors (max diff < 1e-4)",
       "purpose": "52 ARKit blendshape scores (eyeBlink, eyeSquint, mouthSmile, jawOpen...) from 146 of the 478 Face Mesh V2 landmarks (x, y); < 0.5 ms per face on CPU",
       "required": false,
       "bundle": "default"
