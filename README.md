@@ -50,9 +50,6 @@ The AI runs entirely on your PC.
 
 ## Install
 
-> [!IMPORTANT]
-> **There is no official release yet.** Until the files appear in [Releases](https://github.com/geonuz/selo/releases), [run selo from source](CONTRIBUTING.md).
-
 Pick one from [Releases](https://github.com/geonuz/selo/releases). Both have the same features.
 
 | | Installer | Portable |
