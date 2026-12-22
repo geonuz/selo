@@ -1,6 +1,7 @@
 # Dependencies & builds
 /node_modules
 /dist
+/out
 /target
 /src-tauri/target
 /src-tauri/gen
@@ -11,7 +12,7 @@ coverage
 !/models/manifest.json
 !/models/README.md
 
-# DirectML.dll, copied there by the Windows build
+# DLLs copied there by scripts/stage-windows-dlls.sh
 /src-tauri/windows
 
 # Test photos (scripts/fetch-*.sh), the CLI's library, the fake Pelli's state

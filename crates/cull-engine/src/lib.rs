@@ -487,6 +487,11 @@ impl Engine {
         &self.config.cache_dir
     }
 
+    /// The library stores full thumbnail paths; a portable copy may have moved since.
+    fn relocated_thumb(&self, project_id: &str, stored: &Path) -> Option<PathBuf> {
+        Some(self.project_cache_dir(project_id).join(stored.file_name()?))
+    }
+
     pub(crate) fn project_cache_dir(&self, project_id: &str) -> PathBuf {
         self.config.cache_dir.join(project_id)
     }
@@ -611,9 +616,13 @@ impl Engine {
             let store = self.store.lock();
             (store.photos(project_id)?, store.analyses(project_id)?, store.marks(project_id)?)
         };
+        let relocated = analyses.into_iter().map(|mut a| {
+            a.thumb_path = a.thumb_path.and_then(|p| self.relocated_thumb(project_id, &p));
+            (a.photo_id.clone(), a)
+        });
         let mut state = ProjectState {
             assets,
-            analyses: analyses.into_iter().map(|a| (a.photo_id.clone(), a)).collect(),
+            analyses: relocated.collect(),
             marks: marks.into_iter().collect(),
             ..Default::default()
         };
@@ -631,7 +640,8 @@ impl Engine {
     }
 
     fn summary_from_cached(&self, p: &ProjectRow, c: &CachedSummary) -> ProjectSummary {
-        let cover = c.cover_thumb_path.as_ref().filter(|path| path.exists());
+        let cover =
+            c.cover_thumb_path.as_ref().and_then(|path| self.relocated_thumb(&p.id, path)).filter(|path| path.exists());
         ProjectSummary {
             id: p.id.clone(),
             name: p.name.clone(),
@@ -642,7 +652,7 @@ impl Engine {
             created_at: p.created_at,
             last_opened_at: p.last_opened_at,
             analyzed_at: p.analyzed_at,
-            cover_thumb_url: cover.map(|path| self.url_for(path)),
+            cover_thumb_url: cover.map(|path| self.url_for(&path)),
             counts: c.counts,
             settings: p.settings.clone(),
             precision: p.precision,

@@ -3,8 +3,8 @@ use cull_engine::{Engine, EngineConfig, EngineError, EventSink, Result as Engine
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 const COMMANDS: &[&str] = &[
@@ -151,22 +151,55 @@ fn models_dir(app: &AppHandle) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../models")
 }
 
+/// The portable ZIP ships this file next to `selo.exe`; the installer does not.
+const PORTABLE_MARKER: &str = "portable.txt";
+
+fn portable_data_dir(exe_dir: &Path) -> Option<PathBuf> {
+    exe_dir.join(PORTABLE_MARKER).is_file().then(|| exe_dir.join("data"))
+}
+
+fn ensure_writable(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let probe = dir.join(".write-test");
+    std::fs::write(&probe, b"")?;
+    std::fs::remove_file(probe)
+}
+
+enum Storage {
+    Installed,
+    Portable(PathBuf),
+    PortableReadOnly(PathBuf),
+}
+
+impl Storage {
+    fn detect() -> Storage {
+        let portable = std::env::current_exe().ok().and_then(|exe| portable_data_dir(exe.parent()?));
+        match portable {
+            None => Storage::Installed,
+            Some(dir) if ensure_writable(&dir).is_ok() => Storage::Portable(dir),
+            Some(dir) => Storage::PortableReadOnly(dir),
+        }
+    }
+}
+
 struct AppState {
     engine: Arc<Engine>,
     host: Arc<TauriHost>,
 }
 
-fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+fn log_plugin(storage: &Storage) -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
     let level = std::env::var("RUST_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(log::LevelFilter::Info);
+    let file_name = Some("selo".into());
+    let file = match storage {
+        Storage::Installed => Some(TargetKind::LogDir { file_name }),
+        Storage::Portable(dir) => Some(TargetKind::Folder { path: dir.join("logs"), file_name }),
+        Storage::PortableReadOnly(_) => None,
+    };
     tauri_plugin_log::Builder::new()
         .clear_targets()
-        .targets([
-            Target::new(TargetKind::Stdout).format(redacted_line),
-            Target::new(TargetKind::LogDir { file_name: Some("selo".into()) })
-                .filter(file_log_allowed)
-                .format(redacted_line),
-        ])
+        .target(Target::new(TargetKind::Stdout).format(redacted_line))
+        .targets(file.map(|kind| Target::new(kind).filter(file_log_allowed).format(redacted_line)))
         .level(level)
         .max_file_size(LOG_FILE_BYTES)
         .rotation_strategy(RotationStrategy::KeepSome(3))
@@ -200,8 +233,21 @@ fn redacted_line(out: tauri_plugin_log::fern::FormatCallback, message: &std::fmt
 
 const LOG_FILE_BYTES: u128 = 5 * 1024 * 1024;
 
-fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
+    let (data_dir, cache_dir, webview_dir) = match storage {
+        Storage::Installed => (handle.path().app_data_dir()?, handle.path().app_cache_dir()?.join("previews"), None),
+        Storage::Portable(dir) => (dir.clone(), dir.join("previews"), Some(dir.join("webview"))),
+        Storage::PortableReadOnly(dir) => {
+            let message = format!(
+                "이 폴더에는 저장할 수 없습니다. selo 폴더를 문서나 USB처럼 쓸 수 있는 곳으로 옮긴 뒤 다시 실행하세요.\n\n\
+                 selo cannot write to this folder. Move the selo folder somewhere writable and start it again.\n\n{}",
+                dir.display()
+            );
+            app.dialog().message(message).title("selo").kind(MessageDialogKind::Error).show(|_| std::process::exit(1));
+            return Ok(());
+        }
+    };
     log::info!(
         target: "pelli_cull_app_lib::diagnostics",
         "selo {} on {} {}",
@@ -209,8 +255,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         cull_engine::system::os(),
         cull_engine::system::arch()
     );
-    let data_dir = handle.path().app_data_dir()?;
-    let cache_dir = handle.path().app_cache_dir()?.join("previews");
     std::fs::create_dir_all(&cache_dir)?;
     handle.asset_protocol_scope().allow_directory(&cache_dir, true)?;
     let engine = Engine::open_deferred(EngineConfig {
@@ -222,10 +266,22 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         events: Arc::new(TauriEvents(handle.clone())),
     })?;
     app.manage(AppState { engine, host: Arc::new(TauriHost(handle.clone())) });
+    let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
+    let mut window = WebviewWindowBuilder::from_config(&handle, config)?;
+    if let Some(dir) = webview_dir {
+        window = window.data_directory(dir);
+    }
+    window.build()?;
     Ok(())
 }
 
 pub fn run() {
+    let storage = Storage::detect();
+    let mut context = tauri::generate_context!();
+    if !matches!(storage, Storage::Installed) {
+        // The single-instance lock is named after the identifier.
+        context.config_mut().identifier.push_str(".portable");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -233,10 +289,10 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
-        .plugin(log_plugin())
+        .plugin(log_plugin(&storage))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(setup)
+        .setup(move |app| setup(app, &storage))
         .invoke_handler(|invoke| {
             let command = invoke.message.command().to_string();
             if !COMMANDS.contains(&command.as_str()) {
@@ -260,13 +316,13 @@ pub fn run() {
             });
             true
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running selo");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{file_log_allowed, normalize_windows_shell_path};
+    use super::{file_log_allowed, normalize_windows_shell_path, portable_data_dir, PORTABLE_MARKER};
     use log::{Level, MetadataBuilder};
     use std::path::PathBuf;
 
@@ -279,6 +335,14 @@ mod tests {
         assert_eq!(normalize_windows_shell_path(r"\\?\C:\Users\test\photos"), PathBuf::from(r"C:\Users\test\photos"));
         assert_eq!(normalize_windows_shell_path(r"\\nas\photo\행사"), PathBuf::from(r"\\nas\photo\행사"));
         assert_eq!(normalize_windows_shell_path(r"\\?\Volume{1234}\photos"), PathBuf::from(r"\\?\Volume{1234}\photos"));
+    }
+
+    #[test]
+    fn the_marker_file_keeps_the_data_beside_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(portable_data_dir(dir.path()), None);
+        std::fs::write(dir.path().join(PORTABLE_MARKER), "").unwrap();
+        assert_eq!(portable_data_dir(dir.path()), Some(dir.path().join("data")));
     }
 
     #[test]

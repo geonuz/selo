@@ -1,7 +1,8 @@
 name: Release (Windows x64)
 
-# Windows-only release workflow: builds the NSIS installer with DirectML GPU
-# acceleration and publishes it to GitHub Releases on `v*` tags.
+# Windows-only release workflow: builds the NSIS installer and the portable ZIP
+# with DirectML GPU acceleration and publishes both on `v*` tags. A manual run
+# builds the same files as a workflow artifact and publishes nothing.
 # macOS is intentionally excluded until macOS testing hardware is available.
 on:
   push:
@@ -22,7 +23,7 @@ env:
 
 jobs:
   build-windows:
-    name: Installer Windows (x64)
+    name: Installer and portable ZIP (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -67,15 +68,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Stage DirectML.dll
+      - name: Stage DirectML and the Visual C++ runtime
         shell: bash
         run: |
           set -euo pipefail
           cargo build --release --target x86_64-pc-windows-msvc -p cull-ml --features directml
-          dll=$(find target/x86_64-pc-windows-msvc/release -maxdepth 2 -name DirectML.dll | head -1)
-          if [ -z "$dll" ]; then echo "::error::DirectML.dll was not produced."; exit 1; fi
-          mkdir -p src-tauri/windows
-          cp "$dll" src-tauri/windows/
+          bash scripts/stage-windows-dlls.sh
 
       - name: Build Windows NSIS installer
         shell: bash
@@ -87,19 +85,9 @@ jobs:
             --target x86_64-pc-windows-msvc \
             --features directml
 
-      - name: Package installer and SHA-256 checksum
+      - name: Package installer, portable ZIP and SHA-256 checksums
         shell: bash
-        run: |
-          set -euo pipefail
-          bundle="target/x86_64-pc-windows-msvc/release/bundle/nsis"
-          mkdir -p out
-          installer=$(find "$bundle" -maxdepth 1 -type f -name '*-setup.exe' | head -1)
-          if [ -z "$installer" ]; then echo "::error::No NSIS installer produced."; exit 1; fi
-          cp "$installer" out/selo-windows-x64-setup.exe
-          cd out
-          sha256sum selo-windows-x64-setup.exe > selo-windows-x64-setup.exe.sha256
-          sha256sum selo-windows-x64-setup.exe > SHA256SUMS
-          ls -la
+        run: bash scripts/package-release.sh
 
       - uses: actions/upload-artifact@v4
         with:
@@ -124,10 +112,11 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           name: selo ${{ github.ref_name }}
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           files: |
             dist/selo-windows-x64-setup.exe
-            dist/selo-windows-x64-setup.exe.sha256
+            dist/selo-windows-x64-portable.zip
             dist/SHA256SUMS

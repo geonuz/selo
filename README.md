@@ -52,11 +52,22 @@
 > [!IMPORTANT]
 > **아직 첫 정식 릴리스 전입니다.** 설치 파일이 [Releases](https://github.com/geonuz/selo/releases)에 올라오기 전에는 [소스에서 실행](CONTRIBUTING.md)해야 합니다.
 
-1. [Releases](https://github.com/geonuz/selo/releases)에서 `selo-windows-x64-setup.exe`를 받습니다.
-2. 실행합니다. 설치 파일에 코드 서명이 없어 Windows SmartScreen이 막을 수 있습니다. 함께 올라온 `SHA256SUMS`로 파일을 확인한 뒤 **추가 정보 → 실행**을 누릅니다.
-3. selo를 열고 원본 폴더를 창에 끌어다 놓습니다.
+[Releases](https://github.com/geonuz/selo/releases)에서 하나를 골라 받습니다. 기능은 같습니다.
 
-표준 AI 모델이 설치 파일에 들어 있어 설치 후 바로 오프라인으로 쓸 수 있습니다. 자동 업데이트는 없으며, 새 버전은 같은 방법으로 덮어 설치합니다.
+| | 설치 버전 | 포터블 버전 |
+| --- | --- | --- |
+| 파일 | `selo-windows-x64-setup.exe` | `selo-windows-x64-portable.zip` |
+| 시작 | 실행해 설치 | 압축을 모두 푼 뒤 `selo\selo.exe` 실행 |
+| 데이터 위치 | Windows 사용자 폴더 | 압축을 푼 `selo\data` 폴더 |
+| 새 버전 | 새 설치 파일로 덮어 설치 | 새 ZIP을 같은 위치에 풀어 덮어쓰기 (`data`는 유지) |
+| 이런 경우 | 한 PC에서 계속 쓸 때 | 설치 없이 쓰거나 USB에 담아 다닐 때 |
+
+코드 서명이 없어 Windows SmartScreen이 막을 수 있습니다. 함께 올라온 `SHA256SUMS`로 파일을 확인한 뒤 **추가 정보 → 실행**을 누릅니다. selo가 열리면 원본 폴더를 창에 끌어다 놓습니다.
+
+표준 AI 모델이 두 파일에 모두 들어 있어 바로 오프라인으로 쓸 수 있습니다. 자동 업데이트는 없습니다.
+
+> [!NOTE]
+> 포터블 버전은 `Program Files`처럼 쓰기가 막힌 폴더에서는 실행되지 않습니다. 또 Microsoft Edge WebView2 런타임이 필요한데, Windows 11에는 들어 있고 Windows 10에 없다면 [Microsoft에서 받아](https://developer.microsoft.com/microsoft-edge/webview2/) 설치하세요. 설치 버전은 자동으로 설치합니다.
 
 <details>
 <summary><b>파일이 저장되는 곳</b></summary>
@@ -67,6 +78,8 @@
 | 최고 정밀도 모델 | `%APPDATA%\app.selo.desktop\models\maximum\` |
 | 미리보기 캐시 (비워도 안전) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
 | 로그 (사진·폴더 이름 없음) | `%LOCALAPPDATA%\app.selo.desktop\logs\` |
+
+포터블 버전은 모두 `selo\data\` 안에 저장합니다. 두 버전의 작업 목록은 서로 공유되지 않습니다.
 
 </details>
 

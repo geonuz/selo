@@ -300,6 +300,26 @@ fn engine_in(dir: &Path) -> Arc<Engine> {
 }
 
 #[test]
+fn a_moved_library_finds_its_thumbnails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shoot = tmp.path().join("Portraits");
+    std::fs::create_dir_all(&shoot).unwrap();
+    save(&scene(3, 1200, 800), &shoot.join("IMG_0001.jpg"));
+    let (before, after) = (tmp.path().join("before"), tmp.path().join("after"));
+    let engine = engine_in(&before);
+    let id = engine.open_folder(&shoot, true).unwrap().id;
+    engine.analyze_blocking(&id, CullSettings::default()).unwrap();
+    engine.list_projects().unwrap();
+    drop(engine);
+    std::fs::rename(&before, &after).unwrap();
+
+    let engine = engine_in(&after);
+    let on_disk = |url: Option<String>| Path::new(url.unwrap().strip_prefix("file://").unwrap()).exists();
+    assert!(on_disk(engine.list_projects().unwrap()[0].cover_thumb_url.clone()));
+    assert!(on_disk(engine.get_project(&id).unwrap().photos[0].thumb_url.clone()));
+}
+
+#[test]
 fn an_empty_reopening_keeps_the_project() {
     let tmp = tempfile::tempdir().unwrap();
     let shoot = tmp.path().join("Shoot");

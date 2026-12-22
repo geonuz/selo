@@ -10,7 +10,7 @@ search field, and an aesthetic score. They all run on the computer with
 for each file: URL, size, SHA-256, licence and source. It is compiled into the
 app, and a file that does not match is never used.
 
-## Standard: inside the installer
+## Standard: shipped with the app
 
 | Model | File | Size | Licence | What it does |
 | --- | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ app, and a file that does not match is never used.
 | **LAION-Aesthetics V1**, linear head | compiled into the app | 2 KB | MIT | Aesthetic score, relative to the event |
 
 `pnpm models` downloads this set without the fp16 image model (222 MB).
-`pnpm models --gpu` adds it, as the installer does (398 MB).
+`pnpm models --gpu` adds it, as the installer and the portable ZIP do (398 MB).
 
 ## Maximum: the optional pack
 

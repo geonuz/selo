@@ -49,7 +49,7 @@ the fp16 CLIP, `--check` verifies only).
 | CLIP BPE tokenizer: [`instant-clip-tokenizer`](https://crates.io/crates/instant-clip-tokenizer) + OpenAI vocabulary | compiled in | MIT | text search |
 | ONNX Runtime 1.31 (Microsoft) via `ort` 2.0.0-rc.15 | statically linked | MIT / `ort`: MIT OR Apache-2.0 | runtime |
 
-The installer carries the default set (222 MB) and the fp16 CLIP run by
+The installer and the portable ZIP carry the default set (222 MB) and the fp16 CLIP run by
 DirectML (`--gpu`): 398 MB. The optional Maximum pack (~1 GB) is downloaded by
 the app (see below).
 

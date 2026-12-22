@@ -91,8 +91,12 @@ and add before and after screenshots for interface changes.
    origin. `rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` come
    from this repository's `models-v1` release
    ([how to build them](docs/models.md#converted-models)).
-3. Push a `v*` tag. `release.yml` builds the NSIS installer and publishes it
-   with its SHA-256.
+3. Push a `v*` tag. `release.yml` builds the NSIS installer and the portable
+   ZIP and publishes both with their SHA-256. To try the build without
+   publishing, run the workflow by hand and download its artifact.
+
+Publish only files built by the workflow: a local build embeds the paths of
+your computer, user name included.
 
 Read [docs/architecture.md](docs/architecture.md) for how the parts fit
 together.

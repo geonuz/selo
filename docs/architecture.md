@@ -99,6 +99,10 @@ the preview cache and the folders the user opened.
 | Thumbnails | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
 | Log, 5 MB, 3 rotations kept | `%LOCALAPPDATA%\app.selo.desktop\logs\selo.log` |
 
+The portable ZIP carries `portable.txt` next to `selo.exe`. When that file is
+there, the shell puts all of the above, and the WebView2 profile, in `data\`
+beside it.
+
 The log file holds only the records of the models and the start-up. Photo and
 folder names never reach it.
 

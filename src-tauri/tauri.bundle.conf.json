@@ -3,7 +3,9 @@
   "bundle": {
     "resources": {
       "../models/*.onnx": "models/",
-      "../models/*.json": "models/"
+      "../models/*.json": "models/",
+      "../LICENSE": "./",
+      "../THIRD_PARTY_NOTICES.md": "./"
     }
   }
 }

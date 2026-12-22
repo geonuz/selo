@@ -68,4 +68,4 @@ body:
     id: extra
     attributes:
       label: 더 알려 줄 내용
-      description: 스크린샷, 이미 해 본 방법, `%LOCALAPPDATA%\app.selo.desktop\logs`의 로그 등. 로그에는 사진과 폴더 이름이 남지 않지만, 올리기 전에 한 번 확인해 주세요.
+      description: 스크린샷, 이미 해 본 방법, `%LOCALAPPDATA%\app.selo.desktop\logs`(포터블은 `data\logs`)의 로그 등. 로그에는 사진과 폴더 이름이 남지 않지만, 올리기 전에 한 번 확인해 주세요.
