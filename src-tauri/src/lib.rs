@@ -1,3 +1,5 @@
+mod updates;
+
 use cull_engine::commands::{dispatch, error_json, Host};
 use cull_engine::{Engine, EngineConfig, EngineError, EventSink, Result as EngineResult};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -238,7 +240,8 @@ fn log_plugin(storage: &Storage) -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 /// The other modules may name photos or a client's folder: they never reach the log file.
-const FILE_LOG_MODULES: &[&str] = &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics"];
+const FILE_LOG_MODULES: &[&str] =
+    &["cull_engine::modelpack", "cull_ml", "pelli_cull_app_lib::diagnostics", "pelli_cull_app_lib::updates"];
 
 fn file_log_allowed(meta: &log::Metadata) -> bool {
     let target = meta.target();
@@ -293,6 +296,7 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
         events: Arc::new(TauriEvents(handle.clone())),
     })?;
     app.manage(AppState { engine, host: Arc::new(TauriHost(handle.clone())) });
+    updates::start(&handle, matches!(storage, Storage::Portable(_)));
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
     let mut window = WebviewWindowBuilder::from_config(&handle, config)?;
     if let Some(dir) = webview_dir {
@@ -300,6 +304,12 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
     }
     window.build()?;
     Ok(())
+}
+
+fn update_command(invoke: tauri::ipc::Invoke) -> bool {
+    let handler: fn(tauri::ipc::Invoke) -> bool =
+        tauri::generate_handler![updates::update_status, updates::check_for_update, updates::install_update];
+    handler(invoke)
 }
 
 pub fn run() {
@@ -319,11 +329,12 @@ pub fn run() {
         .plugin(log_plugin(&storage))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| setup(app, &storage))
         .invoke_handler(|invoke| {
             let command = invoke.message.command().to_string();
             if !COMMANDS.contains(&command.as_str()) {
-                return false;
+                return update_command(invoke);
             }
             let app = invoke.message.webview().app_handle().clone();
             let args = match invoke.message.payload() {
@@ -392,6 +403,7 @@ mod tests {
         assert!(allowed("cull_ml::maximum", Level::Info));
         assert!(allowed("cull_ml", Level::Info));
         assert!(allowed("pelli_cull_app_lib::diagnostics", Level::Info));
+        assert!(allowed("pelli_cull_app_lib::updates", Level::Warn));
         assert!(!allowed("cull_engine::modelpack", Level::Debug), "Info and above");
         assert!(!allowed("cull_engine::telemetry", Level::Info), "telemetry payloads");
         assert!(!allowed("cull_engine::pipeline", Level::Warn), "photo names");

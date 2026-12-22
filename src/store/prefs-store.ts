@@ -24,6 +24,7 @@ export interface PrefsState {
   includeSubfolders: boolean
   sounds: boolean
   xmpMapping: XmpMapping
+  dismissedUpdate: string | null
   setThumbSize: (size: number) => void
   toggleSidebar: () => void
   toggleInspector: () => void
@@ -32,6 +33,7 @@ export interface PrefsState {
   setSounds: (value: boolean) => void
   setXmpMapping: (decision: XmpDecision, patch: { rating?: number; label?: ColorLabel }) => void
   setLabelLanguage: (language: Language | null) => void
+  setDismissedUpdate: (version: string) => void
 }
 
 export const THUMB_MIN = 120
@@ -90,6 +92,7 @@ export const usePrefsStore = create<PrefsState>()(
       includeSubfolders: true,
       sounds: true,
       xmpMapping: DEFAULT_XMP_MAPPING,
+      dismissedUpdate: null,
       setThumbSize: (size) => set({ thumbSize: Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, size))) }),
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
@@ -105,6 +108,7 @@ export const usePrefsStore = create<PrefsState>()(
           },
         })),
       setLabelLanguage: (labelLanguage) => set(({ xmpMapping }) => ({ xmpMapping: { ...xmpMapping, labelLanguage } })),
+      setDismissedUpdate: (dismissedUpdate) => set({ dismissedUpdate }),
     }),
     {
       name: 'pelli-cull:prefs',
@@ -120,6 +124,7 @@ export const usePrefsStore = create<PrefsState>()(
         includeSubfolders: s.includeSubfolders,
         sounds: s.sounds,
         xmpMapping: s.xmpMapping,
+        dismissedUpdate: s.dismissedUpdate,
       }),
     },
   ),

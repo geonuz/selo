@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 const READY_KEY: &str = "model_pack.maximum";
 const FAILED_KEY: &str = "model_pack.maximum.failed";
+const CHECKSUMS_KEY: &str = "model_pack.maximum.sha256";
+type Checksums = std::collections::BTreeMap<String, String>;
 const DISK_MARGIN: u64 = 256 * 1024 * 1024;
 const EMIT_EVERY: Duration = Duration::from_millis(250);
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -210,27 +212,58 @@ impl Engine {
         Some(f)
     }
 
-    fn stale_pack_files_on_disk(&self) -> Vec<String> {
-        cull_ml::stale_pack_files().into_iter().filter(|f| self.pack.dir.join(f).is_file()).collect()
+    /// The checksum of each file of the last pack that was ready.
+    fn known_checksums(&self) -> Checksums {
+        self.kv_get(CHECKSUMS_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+    }
+
+    /// Files of an earlier pack that this version no longer uses.
+    fn stale_pack_files(&self) -> Vec<String> {
+        let p = &self.pack;
+        let unused = |name: &String| p.files.iter().all(|f| f.file != *name) && p.dir.join(name).is_file();
+        self.known_checksums().into_keys().filter(unused).collect()
+    }
+
+    fn remove_pack_file(&self, name: &str) {
+        match std::fs::remove_file(self.pack.dir.join(name)) {
+            Ok(()) => log::info!("Maximum pack: removed {name} (no longer used)"),
+            Err(e) => log::warn!("Maximum pack: cannot remove {name}: {}", redact(&e.to_string())),
+        }
     }
 
     fn remove_stale_pack_files(&self) {
-        for file in cull_ml::stale_pack_files() {
-            for name in [file.clone(), format!("{file}.part")] {
-                let path = self.pack.dir.join(&name);
-                if path.exists() {
-                    match std::fs::remove_file(&path) {
-                        Ok(()) => log::info!("Maximum pack: removed {name} (no longer used)"),
-                        Err(e) => log::warn!("Maximum pack: cannot remove {name}: {}", redact(&e.to_string())),
-                    }
-                }
-            }
+        for name in self.stale_pack_files() {
+            self.remove_pack_file(&name);
+            let _ = std::fs::remove_file(self.pack.dir.join(format!("{name}.part")));
+        }
+    }
+
+    /// Removes the files whose model was replaced under the same name by this
+    /// version of the app: their size alone may not tell.
+    fn remove_replaced_pack_files(&self) {
+        let mut known = self.known_checksums();
+        let replaced: Vec<&PackFile> =
+            self.pack.files.iter().filter(|f| known.get(&f.file).is_some_and(|sha| *sha != f.sha256)).collect();
+        if replaced.is_empty() {
+            return;
+        }
+        for f in replaced {
+            self.remove_pack_file(&f.file);
+            known.remove(&f.file);
+        }
+        self.save_checksums(&known);
+    }
+
+    fn save_checksums(&self, checksums: &Checksums) {
+        if let Ok(j) = serde_json::to_string(checksums) {
+            log_failure("model pack state not saved", self.kv_set(CHECKSUMS_KEY, &j));
         }
     }
 
     pub(crate) fn init_model_pack(self: &Arc<Self>) {
         let p = &self.pack;
-        let older_pack = !self.stale_pack_files_on_disk().is_empty();
+        self.remove_replaced_pack_files();
+        let older_pack = !self.stale_pack_files().is_empty();
         let stored: Option<std::collections::BTreeMap<String, Stamp>> =
             self.kv_get(READY_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok());
         // Early builds marked the pack ready without the files they could not download.
@@ -392,6 +425,7 @@ impl Engine {
         }
         self.kv_delete(READY_KEY)?;
         self.kv_delete(FAILED_KEY)?;
+        self.kv_delete(CHECKSUMS_KEY)?;
         self.set_pack_state(ModelPackState::Absent, false);
         Ok(self.model_pack())
     }
@@ -417,6 +451,7 @@ impl Engine {
             }
         }
         self.remove_stale_pack_files();
+        self.save_checksums(&p.files.iter().map(|f| (f.file.clone(), f.sha256.clone())).collect());
         self.set_pack_state(ModelPackState::Ready, false);
     }
 
@@ -818,6 +853,7 @@ mod tests {
         let (tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), b]);
         std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
         std::fs::write(engine.pack.dir.join(OLD_DINO), b"1.1.0").unwrap();
+        engine.save_checksums(&[(OLD_DINO.to_string(), crate::sha256_hex_for_tests(b"1.1.0"))].into());
         (tmp, engine, a)
     }
 
@@ -969,6 +1005,36 @@ mod tests {
         assert!(engine.busy());
         engine.running.lock().remove("p");
         assert!(!engine.busy());
+    }
+
+    #[test]
+    fn a_model_replaced_under_the_same_name_and_size_asks_for_an_update() {
+        let (a, old, new) = (data(30_000, 1), data(20_000, 2), data(20_000, 3));
+        let server = serve(vec![("b.onnx", new.clone())], None, None, Duration::ZERO);
+        let mut fb = pack_file("b.onnx", &new);
+        fb.url = Some(format!("http://127.0.0.1:{}/b.onnx", server.port));
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), fb]);
+        let dir = engine.pack.dir.clone();
+        std::fs::write(dir.join("a.onnx"), &a).unwrap();
+        std::fs::write(dir.join("b.onnx"), &old).unwrap();
+        engine.kv_set(READY_KEY, &serde_json::to_string(&engine.pack.stamps().unwrap()).unwrap()).unwrap();
+        let sha = crate::sha256_hex_for_tests;
+        engine.save_checksums(&[("a.onnx".to_string(), sha(&a)), ("b.onnx".to_string(), sha(&old))].into());
+        engine.init_model_pack();
+        match engine.model_pack().state {
+            ModelPackState::Failed { code, received_bytes, total_bytes, .. } => {
+                assert_eq!((code.as_str(), total_bytes - received_bytes), ("updateRequired", 20_000));
+            }
+            other => panic!("{other:?}"),
+        }
+        engine.download_files(&fixed(&server, "", &["b.onnx"])).expect("update");
+        engine.init_model_pack();
+        assert_eq!(std::fs::read(dir.join("b.onnx")).unwrap(), new, "the new file is not taken for the old one");
+        assert_eq!(server.ranges.lock().len(), 1, "a.onnx is not downloaded again");
+        let worker = engine.pack.worker.lock().take();
+        if let Some(h) = worker {
+            let _ = h.join();
+        }
     }
 
     #[test]

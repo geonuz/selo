@@ -57,12 +57,12 @@ Pick one from [Releases](https://github.com/geonuz/selo/releases). Both have the
 | File | `selo-windows-x64-setup.exe` | `selo-windows-x64-portable.zip` |
 | Start | Run it to install | Extract everything, then run `selo\selo.exe` |
 | Your data | Windows user folder | `selo\data`, next to the app |
-| Update | Install the new version over the old one | Extract the new ZIP over the old folder; `data` is kept |
+| Update | Installs itself when you accept | Opens the new ZIP; extract it over the old folder, `data` is kept |
 | Best for | One PC, every day | No installation, or a USB drive |
 
 The files are not code-signed, so Windows SmartScreen may stop them. Check them against the published `SHA256SUMS`, then choose **More info → Run anyway**. When selo opens, drop your photo folder on the window.
 
-The Standard AI models are included in both, so selo works offline right away. There are no automatic updates.
+The Standard AI models are included in both, so selo works offline right away. It checks GitHub for a new version at launch and every six hours, and installs nothing until you accept.
 
 The installer and the app speak Korean when Windows is displayed in Korean, and English otherwise. You can switch at any time in **Settings › Appearance › Language**.
 
@@ -172,7 +172,7 @@ Four keys under your left hand sort the photos; the arrow keys only move. Press 
 ## Safety and privacy
 
 - **Your photos never leave your PC.** Analysis, search and statistics all run locally. There is no account, no usage tracking and no advertising.
-- **The internet is used only to download the Maximum models**, from Hugging Face and GitHub. Every file is checked against its SHA-256.
+- **The internet is used only to check GitHub for a new version and to download updates and the Maximum models**, from GitHub and Hugging Face. Updates must carry selo's signature and models must match their SHA-256. Set the environment variable `SELO_DISABLE_UPDATER=1` to turn the update check off.
 - **Your originals are never modified.** The only new files in your photo folder are the ones you ask for when exporting (list, CSV, sheet, `.xmp`).
 - **Nothing is deleted.** Rejected photos stay where they are. They move to a sub-folder only if you ask for it, and never overwrite a file.
 - **Faces are found, not identified.** selo looks only at where a face is, how sharp it is and whether the eyes are open.

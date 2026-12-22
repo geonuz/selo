@@ -74,7 +74,7 @@ Also:
 
 - Never modify or delete an original photo. Writes go through a temporary file
   and a rename.
-- No network call except the download of the Maximum pack.
+- No network call except the update check, its download and the Maximum pack.
 - Models must be under a permissive licence: no non-commercial, GPL or AGPL
   weights. Add the file to `models/manifest.json` with a pinned URL, its size
   and SHA-256, and credit it in `THIRD_PARTY_NOTICES.md` and
@@ -90,14 +90,22 @@ and add before and after screenshots for interface changes.
 ## Release
 
 1. Set the version in `package.json`, `src-tauri/tauri.conf.json` and the
-   workspace `Cargo.toml`, and describe it in `CHANGELOG.md`.
+   workspace `Cargo.toml`, and describe it in `CHANGELOG.md`. That section
+   becomes the release notes and the announcement in the app; Korean bullets go
+   in a `<details><summary>한국어</summary>` block at its end.
 2. Run `node scripts/probe-model-origins.mjs`: every model must answer at its
    origin. `rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` come
    from this repository's `models-v1` release
-   ([how to build them](docs/models.md#converted-models)).
+   ([how to build them](docs/models.md#converted-models)). The workflow refuses
+   to release while a model is missing.
 3. Push a `v*` tag. `release.yml` builds the NSIS installer and the portable
-   ZIP and publishes both with their SHA-256. To try the build without
+   ZIP and publishes both with their SHA-256 and `latest.json`, which installed
+   copies read to find the update. To try the build without
    publishing, run the workflow by hand and download its artifact.
+
+Updates are signed with the key in the repository secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Installed
+copies accept no other key: if it is lost, everyone has to reinstall by hand.
 
 Publish only files built by the workflow: a local build embeds the paths of
 your computer, user name included.

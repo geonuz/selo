@@ -49,6 +49,10 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     revealInFolder: (path) => call(COMMANDS.revealInFolder, { path }),
     openExternal: (url) => call(COMMANDS.openExternal, { url }),
 
+    updateStatus: () => call(COMMANDS.updateStatus),
+    checkForUpdate: () => call(COMMANDS.checkForUpdate),
+    installUpdate: () => call(COMMANDS.installUpdate),
+
     on,
   }
 }

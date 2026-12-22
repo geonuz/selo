@@ -21,6 +21,7 @@ import {
   type Scene,
   type SimilarGroup,
   type Stage,
+  type UpdateStatus,
   type UserMark,
 } from '@/lib/contract'
 import { countDecisions, EMPTY_MARK, finalDecision } from '@/lib/review/decision'
@@ -33,6 +34,8 @@ import {
   daysAgo,
   MOCK_APP_INFO,
   MOCK_SETTINGS,
+  MOCK_UPDATE_NOTES,
+  MOCK_UPDATE_VERSION,
   mockProjects,
   NEW_FOLDER,
   SCENE_LABELS,
@@ -566,6 +569,65 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     setTimeout(scan, 60)
   }
 
+  // `?mockUpdate=available`: a newer version is published, found by the launch
+  // check; `offline`: published, but its first download fails (a retry works);
+  // `portable`: a copy that only opens the download;
+  // `disabled`: a copy that never updates. Default: nothing new.
+  const paramUpdate = params.get('mockUpdate')
+  const published = ['available', 'offline', 'portable'].includes(paramUpdate ?? '') ? MOCK_UPDATE_VERSION : null
+  let failDownload = paramUpdate === 'offline'
+  let updateStatus: UpdateStatus = paramUpdate === 'disabled' ? { status: 'disabled' } : { status: 'idle' }
+  const portable = paramUpdate === 'portable'
+  const setUpdate = (status: UpdateStatus) => {
+    updateStatus = status
+    emit('update-status', status)
+  }
+  const busy = () =>
+    packState.status === 'downloading' ||
+    packState.status === 'preparing' ||
+    [...projects.values()].some((ps) => ps.stopAnalysis !== null)
+
+  function checkUpdate(manual: boolean): UpdateStatus {
+    const { status } = updateStatus
+    if (status === 'disabled' || status === 'downloading' || status === 'restarting') return updateStatus
+    if (!online()) {
+      if (manual) setUpdate({ status: 'failed', code: 'offline', message: 'No network', version: null })
+    } else setUpdate(published ? { status: 'available', version: published, notes: MOCK_UPDATE_NOTES, portable } : { status: 'upToDate' })
+    return updateStatus
+  }
+  if (published) setTimeout(() => checkUpdate(false), 2500 / speed)
+
+  function runUpdate(version: string): void {
+    let progress = 0
+    setUpdate({ status: 'downloading', version, progress })
+    const restart = () => {
+      if (busy()) {
+        if (updateStatus.status !== 'restarting') setUpdate({ status: 'restarting', version, waiting: true })
+        setTimeout(restart, 250)
+        return
+      }
+      setUpdate({ status: 'restarting', version, waiting: false })
+      if (typeof location !== 'undefined') {
+        const url = new URL(location.href)
+        url.searchParams.delete('mockUpdate')
+        setTimeout(() => location.replace(url), 1200)
+      }
+    }
+    const tick = () => {
+      progress = Math.min(1, progress + 0.045 * speed * (0.6 + Math.random() * 0.8))
+      if (!online() || (failDownload && progress >= 0.4)) {
+        failDownload = false
+        setUpdate({ status: 'failed', code: 'offline', message: 'No network', version })
+        return
+      }
+      if (progress < 1) {
+        setUpdate({ status: 'downloading', version, progress })
+        setTimeout(tick, 120)
+      } else restart()
+    }
+    setTimeout(tick, 120)
+  }
+
   const api: CullApi = {
     appInfo: () => respond(appInfo, 40),
     getSettings: () => respond(() => ({ ...settings }), 30),
@@ -774,6 +836,18 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       respond(() => {
         if (typeof window !== 'undefined' && !params.has('mockNoPopups')) window.open(url, '_blank', 'noopener')
       }, 20),
+
+    updateStatus: () => respond(() => updateStatus, 20),
+    checkForUpdate: async () => {
+      if (updateStatus.status !== 'disabled' && updateStatus.status !== 'downloading' && updateStatus.status !== 'restarting') setUpdate({ status: 'checking' })
+      await wait(900 / speed)
+      return checkUpdate(true)
+    },
+    installUpdate: () =>
+      respond(() => {
+        const version = updateStatus.status === 'available' || updateStatus.status === 'failed' ? updateStatus.version : null
+        if (version && !portable) runUpdate(version)
+      }, 40),
 
     on(event, handler) {
       let set = handlers.get(event)

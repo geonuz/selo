@@ -242,6 +242,27 @@ mod tests {
         assert_eq!(files.len(), m.len());
     }
 
+    /// Analyses are kept under the tags of their models: with the old tag, photos
+    /// measured by the previous weights would never be measured again.
+    #[test]
+    fn new_weights_need_a_new_tag() {
+        const KNOWN: &[(&str, &str)] = &[
+            ("yunet-2023mar", "8f2383e4dd3c"),
+            ("facemesh-v2", "6d7932bdefc3"),
+            ("blendshapes-v2", "37cf54d3ccf6"),
+            ("clip-b32-int8", "0ab0c1b3ace7"),
+            ("clip-b32-fp16", "35c4e0fb0aee"),
+            ("clip-b32-text-fp16", "df587ffbf248"),
+            ("clip-l14-int8", "d6eac98fc74a"),
+            ("clip-l14-text-fp16", "643d385d6adb"),
+            ("dinov2-b14-fp32", "f16115e628d6"),
+            ("rfdetr-seg-s-384", "42e1056d4553"),
+            ("retinaface-r50", "763f378caa87"),
+        ];
+        let now: Vec<(&str, &str)> = manifest().unwrap().iter().map(|e| (e.tag.as_str(), &e.sha256[..12])).collect();
+        assert_eq!(now, KNOWN, "a changed file needs a new tag in models/manifest.json, then update this list");
+    }
+
     #[test]
     fn an_entry_with_an_arch_is_for_that_processor_only() {
         let mut e = entry("rfdetr-seg-s").unwrap().clone();

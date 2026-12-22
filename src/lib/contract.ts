@@ -399,6 +399,10 @@ export interface CullApi {
   revealInFolder(path: string): Promise<void>
   openExternal(url: string): Promise<void>
 
+  updateStatus(): Promise<UpdateStatus>
+  checkForUpdate(): Promise<UpdateStatus>
+  installUpdate(): Promise<void>
+
   on<E extends keyof CullEvents>(event: E, handler: (payload: CullEvents[E]) => void): () => void
 }
 
@@ -409,12 +413,27 @@ export interface DecisionMove {
   to: FinalDecision
 }
 
+/** Answered by the desktop shell (`src-tauri/src/updates.rs`), not the engine. */
+export type UpdateStatus =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'upToDate' }
+  /** `portable`: this copy cannot replace itself, installing opens the download */
+  | { status: 'available'; version: string; notes: string | null; portable: boolean }
+  | { status: 'downloading'; version: string; progress: number | null }
+  /** `waiting`: until the job under way is done */
+  | { status: 'restarting'; version: string; waiting: boolean }
+  /** `version`: the update that failed to install, null when checking failed */
+  | { status: 'failed'; code: 'offline' | 'unsupported' | 'signature' | 'internal'; message: string; version: string | null }
+  | { status: 'disabled' }
+
 export interface CullEvents {
   'analysis-progress': Progress & { projectId: string; counts?: DecisionCounts; moves?: DecisionMove[] }
   'analysis-photo': { projectId: string; photo: PhotoView }
   'analysis-done': AnalysisSummary
   'analysis-error': { projectId: string; code: string; message: string }
   'model-pack': ModelPack
+  'update-status': UpdateStatus
   'photos-updated': { projectId: string; photos: PhotoView[] }
 }
 
@@ -457,6 +476,9 @@ export const COMMANDS = {
   exportProject: 'export_project',
   revealInFolder: 'reveal_in_folder',
   openExternal: 'open_external',
+  updateStatus: 'update_status',
+  checkForUpdate: 'check_for_update',
+  installUpdate: 'install_update',
 } as const satisfies Record<Exclude<keyof CullApi, 'on'>, string>
 
 export type CommandName = (typeof COMMANDS)[keyof typeof COMMANDS]

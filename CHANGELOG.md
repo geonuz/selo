@@ -18,6 +18,8 @@ The first version, forked from
 - Korean interface and Korean search. The installer and the app follow the
   Windows display language.
 - An installer, and a portable ZIP that keeps its data next to the app
+- Updates from this repository's releases: the installed app updates itself, the
+  portable one opens the new ZIP
 
 ### Changed
 
@@ -27,7 +29,7 @@ The first version, forked from
 
 ### Removed
 
-- Accounts, payments, usage statistics, gallery uploads and automatic updates
+- Accounts, payments, usage statistics and gallery uploads
 
 For earlier versions, see the
 [Pelli Instant changelog](https://github.com/Synapsr/Pelli-Instant/blob/main/CHANGELOG.md).

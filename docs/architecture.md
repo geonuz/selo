@@ -27,7 +27,7 @@ through one contract.
 | `cull-analysis` | Classic image analysis: focus, motion, exposure, hashes, groups, scores, verdicts, XMP sidecars. [Every rule](../crates/cull-analysis/README.md) |
 | `cull-engine` | What the shell and the CLI drive. `commands::dispatch` maps every command of the contract to a method. |
 | `cull-cli` | The `pelli-cull` binary: `analyze` for the terminal, `serve` for the interface in a browser. |
-| `src-tauri` | The desktop shell: one invoke handler, the asset protocol that serves previews, native dialogs, the redacted log file. |
+| `src-tauri` | The desktop shell: one invoke handler, the asset protocol that serves previews, native dialogs, the redacted log file, the app updates (`updates.rs`). |
 
 ### Inside `cull-engine`
 

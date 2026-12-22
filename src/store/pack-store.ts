@@ -39,7 +39,16 @@ export const usePackStore = create<PackState>((set, get) => ({
 
   load: async () => {
     try {
-      set({ pack: await api().modelPack() })
+      const pack = await api().modelPack()
+      set({ pack })
+      if (pack.state.status === 'failed' && pack.state.code === 'updateRequired' && useAppStore.getState().settings?.precision === 'maximum') {
+        notify({
+          title: t('settings.analysis.precision.updateToast'),
+          description: t('settings.analysis.precision.updateToastBody', { size: formatBytes(pack.sizeBytes - pack.state.receivedBytes) }),
+          action: { label: t('settings.analysis.precision.update'), run: () => void get().download() },
+          timeout: 15_000,
+        })
+      }
     } catch (error) {
       notifyError(error)
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type CullEvents } from '@/lib/contract'
-import { NEW_FOLDER } from './fixtures'
+import { DEFAULT_SETTINGS, type CullEvents, type UpdateStatus } from '@/lib/contract'
+import { MOCK_UPDATE_NOTES, MOCK_UPDATE_VERSION, NEW_FOLDER } from './fixtures'
 import { createMockApi } from './index'
 import { concepts } from './search'
 
@@ -257,5 +257,41 @@ describe('mock engine', () => {
     expect(report.copied).toBe(selected)
     expect(report.moved).toBe(data.photos.filter((p) => p.decision === 'rejected').length)
     expect(report.fileListPath).toContain('selo-selection.txt')
+  })
+
+  it('installs a published update once the analysis under way is done', async () => {
+    const quiet = engine()
+    expect(await quiet.updateStatus()).toEqual({ status: 'idle' })
+    expect(await quiet.checkForUpdate()).toEqual({ status: 'upToDate' })
+
+    const api = engine('mockUpdate=available')
+    expect(await api.checkForUpdate()).toEqual({ status: 'available', version: MOCK_UPDATE_VERSION, notes: MOCK_UPDATE_NOTES, portable: false })
+    const seen: string[] = []
+    api.on('update-status', (s) => seen.at(-1) !== s.status && seen.push(s.status === 'restarting' ? `restarting:${s.waiting}` : s.status))
+    api.on('analysis-done', () => seen.push('analysis-done'))
+    const [project] = await api.listProjects()
+    await api.startAnalysis(project.id, project.settings)
+    await api.installUpdate()
+    await until(() => seen.includes('restarting:false'))
+    expect(seen.slice(seen.indexOf('downloading'))).toEqual(['downloading', 'restarting:true', 'analysis-done', 'restarting:false'])
+  })
+
+  it('keeps a failed download to try again', async () => {
+    const api = engine('mockUpdate=offline')
+    await api.checkForUpdate()
+    let last: UpdateStatus = await api.updateStatus()
+    api.on('update-status', (s) => (last = s))
+    await api.installUpdate()
+    await until(() => last.status === 'failed')
+    expect(last).toEqual({ status: 'failed', code: 'offline', message: 'No network', version: MOCK_UPDATE_VERSION })
+    await api.installUpdate()
+    await until(() => last.status === 'restarting' && !last.waiting)
+  })
+
+  it('never updates a copy that has updates turned off', async () => {
+    const api = engine('mockUpdate=disabled')
+    expect(await api.checkForUpdate()).toEqual({ status: 'disabled' })
+    await api.installUpdate()
+    expect(await api.updateStatus()).toEqual({ status: 'disabled' })
   })
 })

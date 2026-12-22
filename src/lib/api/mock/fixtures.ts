@@ -247,3 +247,14 @@ export function shootDay(days: number, now = Date.now()): number {
   const d = new Date(now - days * DAY)
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
 }
+
+export const MOCK_UPDATE_VERSION = '0.2.0'
+export const MOCK_UPDATE_NOTES = `- **Better models** for Maximum precision.
+- Faster grid on events of 5,000 photos.
+
+<details><summary>한국어</summary>
+
+- 최고 정밀도에 **더 나은 모델**을 씁니다.
+- 5,000장 규모 행사에서 목록이 더 빨라졌습니다.
+
+</details>`

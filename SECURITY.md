@@ -23,6 +23,7 @@ In scope, the code of this repository:
 - the commands open to the interface and the asset protocol scope (`src-tauri`);
 - the download and the checksum of the models
   (`crates/cull-engine/src/modelpack`, `crates/cull-ml`);
+- the update check and the signature of updates (`src-tauri/src/updates.rs`);
 - the release workflow and the installer.
 
 Out of scope: ONNX Runtime, Tauri, the models and other dependencies (report

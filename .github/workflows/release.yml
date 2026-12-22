@@ -56,6 +56,11 @@ jobs:
             exit 1
           fi
 
+      # The app downloads these files: none may be missing once it is published.
+      - name: Check that every model is published
+        if: github.ref_type == 'tag'
+        run: node scripts/probe-model-origins.mjs
+
       - name: Models cache
         uses: actions/cache@v4
         with:
@@ -75,11 +80,22 @@ jobs:
           cargo build --release --target x86_64-pc-windows-msvc -p cull-ml --features directml
           bash scripts/stage-windows-dlls.sh
 
+      # Installed copies only accept updates signed with this key.
       - name: Build Windows NSIS installer
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          pnpm tauri build \
+          signed=()
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            signed=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::A release needs the TAURI_SIGNING_PRIVATE_KEY secret."
+            exit 1
+          fi
+          pnpm tauri build "${signed[@]}" \
             --config src-tauri/tauri.bundle.conf.json \
             --config src-tauri/tauri.bundle.windows.conf.json \
             --target x86_64-pc-windows-msvc \
@@ -113,10 +129,12 @@ jobs:
         with:
           name: selo ${{ github.ref_name }}
           fail_on_unmatched_files: true
+          body_path: dist/release-notes.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           files: |
             dist/selo-windows-x64-setup.exe
             dist/selo-windows-x64-portable.zip
+            dist/latest.json
             dist/SHA256SUMS

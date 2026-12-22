@@ -7,6 +7,7 @@ import { StatsView } from '@/components/stats/StatsView'
 import { InstantLogo } from '@/components/ui/Logo'
 import { Backdrop } from '@/components/ui/Backdrop'
 import { WindowBar } from '@/components/ui/WindowBar'
+import { UpdateNotice } from '@/components/update/UpdateNotice'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -51,6 +52,7 @@ export function HomeScreen() {
       <WindowBar>
         <InstantLogo size="sm" className="text-white" />
         <div className="ml-auto flex items-center gap-1.5">
+          <UpdateNotice className="mr-1" />
           {(sorted || view === 'stats') && <StatsButton active={view === 'stats'} onPress={() => show(view === 'stats' ? 'home' : 'stats')} />}
           <Tooltip content={t('settings.title')} delay={400} closeDelay={0}>
             <Button isIconOnly variant="light" size="sm" radius="full" aria-label={t('settings.title')} onPress={() => openDialog('settings', 'general')} className="h-10 w-10 min-w-10 text-white/60 hover:text-white">

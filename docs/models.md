@@ -91,6 +91,31 @@ another checksum: publish it under a new `models-v*` tag, change the URLs in the
 manifest and rebuild the app. `SELO_MODELS_BASE_URL=<server>` makes the app and
 `scripts/fetch-models.mjs` read every model from `<server>/<file name>`.
 
+### Releasing better models
+
+The manifest is compiled into the app, so new models arrive with a new version
+of selo. After the app update, a photographer who uses Maximum is told that new
+models are available and downloads only the files that changed; the replaced ones
+are deleted once the new pack passes its check. Until then analyses run in
+Standard.
+
+1. Publish the file in a new pre-release. A model release must never become the
+   latest one, which the app reads to find its updates:
+   `gh release create models-v2 <files> --prerelease --latest=false`
+2. In `models/manifest.json`, set its `url`, `size`, `sha256` and a new `tag`.
+   Analyses are stored under the tags: photos measured by the previous model are
+   measured again at the next analysis. A test fails if the tag stays the same.
+3. Rebuild the reference outputs
+   (`cargo run --release -p cull-ml --example maximum_check -- --references <folder>`)
+   and check the pack.
+4. Release a new version of the app.
+
+New weights of the same network need nothing else. Another network also needs its
+input size, preprocessing and output reading changed in
+[`maximum.rs`](../crates/cull-ml/src/maximum.rs); another CLIP model has to
+replace the image and text models together, since search compares the two. The
+Standard models follow the same steps, but ship inside the app.
+
 ## `scripts/fetch-models.mjs`
 
 Node 20 or later, no dependencies. Files already there with the right checksum

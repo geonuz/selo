@@ -126,19 +126,6 @@ pub fn maximum_pack_files() -> Vec<PackFile> {
         .unwrap_or_default()
 }
 
-const RETIRED_PACK_FILES: &[&str] = &["dinov2-base-int8.onnx"];
-
-pub fn stale_pack_files() -> Vec<String> {
-    let here: Vec<String> = maximum_pack_files().into_iter().map(|f| f.file).collect();
-    let mut stale: Vec<String> = manifest::entries()
-        .map(|all| {
-            all.iter().filter(|e| e.bundle == "maximum" && !here.contains(&e.file)).map(|e| e.file.clone()).collect()
-        })
-        .unwrap_or_default();
-    stale.extend(RETIRED_PACK_FILES.iter().map(|f| f.to_string()).filter(|f| !here.contains(f)));
-    stale
-}
-
 fn heavy_pool(memory_bytes: Option<u64>) -> (usize, usize) {
     let cores = default_pool_size();
     let big = cores >= 8 && memory_bytes.is_none_or(|m| m >= 12 << 30);
@@ -747,8 +734,6 @@ mod tests {
         for f in maximum_pack_files() {
             assert!(here.contains(&f.id.as_str()), "{}", f.id);
         }
-        assert!(stale_pack_files().iter().all(|f| maximum_pack_files().iter().all(|p| &p.file != f)));
-        assert_eq!(stale_pack_files(), ["dinov2-base-int8.onnx"]);
     }
 
     #[test]

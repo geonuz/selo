@@ -3,6 +3,7 @@ import { useAnalysisStore } from './analysis-store'
 import { useAppStore } from './app-store'
 import { usePackStore } from './pack-store'
 import { useReviewStore } from './review-store'
+import { useUpdateStore } from './update-store'
 
 export function connectEvents(engine: CullApi): () => void {
   let queue: PhotoView[] = []
@@ -44,8 +45,10 @@ export function connectEvents(engine: CullApi): () => void {
     }),
     engine.on('analysis-error', (e) => useAnalysisStore.getState().onError(e)),
     engine.on('model-pack', (pack) => usePackStore.getState().onPack(pack)),
+    engine.on('update-status', (status) => useUpdateStore.getState().onStatus(status)),
   ]
   void usePackStore.getState().load()
+  void useUpdateStore.getState().load()
 
   return () => {
     offs.forEach((off) => off())
