@@ -107,23 +107,11 @@ impl Engine {
                     return Err(Stop::Cancelled);
                 }
                 let Some(url) = urls.get(&f.file) else {
-                    if f.optional {
-                        log::info!("Maximum pack: optional model {} has no URL; skipping", f.file);
-                        break;
-                    }
                     return Err(failed("unsupported", format!("{}: no download URL", f.file)).of(f));
                 };
                 match self.fetch(&agent, f, url, &progress) {
                     Ok(()) => break,
                     Err(Stop::Cancelled) => return Err(Stop::Cancelled),
-                    Err(Stop::Failed { code: "notFound", message, .. }) if f.optional => {
-                        log::info!(
-                            "Maximum pack: optional model {} not hosted yet ({message}); continuing with core Maximum models",
-                            f.file
-                        );
-                        let _ = std::fs::remove_file(part_path(&p.dir, f));
-                        break;
-                    }
                     Err(e @ Stop::Failed { code: "diskFull" | "notFound", .. }) => return Err(e.of(f)),
                     Err(e) => {
                         log::warn!("Maximum pack: {}: {}", f.file, redact(&format!("{e:?}")));

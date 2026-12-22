@@ -430,7 +430,7 @@ export const ko: Catalogue<typeof en> = {
         failedDisk: '디스크 여유 공간이 부족합니다: 최소 {size} 필요.',
         diskFullToast: '최고 정밀도 모델 설치에 {size}의 여유 공간이 필요합니다.',
         failedChecksum: '파일이 손상되어 수신되었습니다. 다시 시도해 주세요.',
-        failedUnavailable: '현재 모델 서버에 연결할 수 없습니다. SELO_MODELS_BASE_URL 설정이나 scripts/export-models.py를 확인해 주세요.',
+        failedUnavailable: '지금은 모델 파일을 받을 수 없습니다. 잠시 후 다시 시도해 주세요.',
         failedCheck: '모델이 이 컴퓨터에서 정상 검증되지 않았습니다. 다시 시도해 주세요.',
         failedUnsupported: '이 시스템 아키텍처에 맞는 모델 URL이 설정되지 않았습니다.',
         updateRequired: '모델 팩 업데이트 필요 ({size})',

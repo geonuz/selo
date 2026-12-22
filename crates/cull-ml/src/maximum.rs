@@ -88,8 +88,8 @@ impl MaximumText {
 pub struct MaximumModels {
     dino: SessionPool,
     clip: ClipVision,
-    rfdetr: Option<SessionPool>,
-    retina: Option<SessionPool>,
+    rfdetr: SessionPool,
+    retina: SessionPool,
     text_path: PathBuf,
     text_threads: usize,
     heavy_sessions: usize,
@@ -108,7 +108,6 @@ pub struct PackFile {
     pub url: Option<String>,
     pub sha256: String,
     pub size: u64,
-    pub optional: bool,
 }
 
 pub fn maximum_pack_files() -> Vec<PackFile> {
@@ -121,7 +120,6 @@ pub fn maximum_pack_files() -> Vec<PackFile> {
                     url: e.url.clone(),
                     sha256: e.sha256.clone(),
                     size: e.size,
-                    optional: matches!(e.id.as_str(), RFDETR | RETINA),
                 })
                 .collect()
         })
@@ -160,10 +158,6 @@ fn verified(dir: &Path, id: &str) -> Result<(&'static str, PathBuf)> {
     }
 }
 
-fn optional_verified(dir: &Path, id: &str) -> Result<Option<(&'static str, PathBuf)>> {
-    Ok(manifest::verify_file(dir, id)?.map(|(e, path)| (e.tag.as_str(), path)))
-}
-
 impl MaximumModels {
     pub fn load(dir: &Path, opts: &RuntimeOptions) -> Result<MaximumModels> {
         guard("MaximumModels::load", || Self::load_inner(dir, opts))
@@ -192,38 +186,26 @@ impl MaximumModels {
 
         let (_, text_path) = verified(dir, CLIP_TEXT)?;
 
-        let rfdetr = if let Some((tag, path)) = optional_verified(dir, RFDETR)? {
-            let accels: Vec<Provider> = match opts.acceleration {
-                Acceleration::Accelerator => compiled_accelerators(),
-                _ => Vec::new(),
-            };
-            let o = ModelOpts {
-                candidates: &accels,
-                cache_dir: opts.accelerator_cache_dir.as_deref(),
-                coreml_units: CoreMlUnits::CpuAndGpu,
-                ..ModelOpts::cpu(heavy_threads.min(2))
-            };
-            let (first, spec) =
-                build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
-            tags.push(tag.to_string());
-            Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
-        } else {
-            log::info!(
-                "cull-ml: optional maximum model {RFDETR} not installed; continuing with DINOv2 + CLIP ViT-L/14"
-            );
-            None
+        let (tag, path) = verified(dir, RFDETR)?;
+        let accels: Vec<Provider> = match opts.acceleration {
+            Acceleration::Accelerator => compiled_accelerators(),
+            _ => Vec::new(),
         };
+        let o = ModelOpts {
+            candidates: &accels,
+            cache_dir: opts.accelerator_cache_dir.as_deref(),
+            coreml_units: CoreMlUnits::CpuAndGpu,
+            ..ModelOpts::cpu(heavy_threads.min(2))
+        };
+        let (first, spec) = build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
+        let rfdetr = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
+        tags.push(tag.to_string());
 
-        let retina = if let Some((tag, path)) = optional_verified(dir, RETINA)? {
-            let (first, spec) =
-                build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
-                    .map_err(|e| e.in_pack(RETINA))?;
-            tags.push(tag.to_string());
-            Some(SessionPool::new(first, spec, None, PARTIAL_SESSIONS))
-        } else {
-            log::info!("cull-ml: optional maximum model {RETINA} not installed; using YuNet for group faces");
-            None
-        };
+        let (tag, path) = verified(dir, RETINA)?;
+        let (first, spec) = build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
+            .map_err(|e| e.in_pack(RETINA))?;
+        let retina = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
+        tags.push(tag.to_string());
 
         Ok(MaximumModels {
             dino,
@@ -255,35 +237,18 @@ impl MaximumModels {
         std::thread::scope(|s| {
             s.spawn(|| self.dino.warm(workers));
             s.spawn(|| self.clip.pool.warm(workers));
-            if let Some(rfdetr) = &self.rfdetr {
-                s.spawn(move || rfdetr.warm(2));
-            }
-            if let Some(retina) = &self.retina {
-                s.spawn(move || retina.warm(2));
-            }
+            s.spawn(|| self.rfdetr.warm(2));
+            s.spawn(|| self.retina.warm(2));
         });
-    }
-
-    fn active_roles(&self) -> Vec<Role> {
-        let mut roles = vec![Role::Dino, Role::ClipVision];
-        if self.rfdetr.is_some() {
-            roles.push(Role::Rfdetr);
-        }
-        if self.retina.is_some() {
-            roles.push(Role::Retina);
-        }
-        roles.push(Role::ClipText);
-        roles
     }
 
     pub fn check(&self, progress: &dyn Fn(f32)) -> Result<()> {
         guard("MaximumModels::check", || {
             let refs = check_references()?;
-            let roles = self.active_roles();
-            for (k, role) in roles.iter().enumerate() {
-                let got = self.check_output(*role).map_err(|e| e.in_pack(role.id()))?;
-                expect_close(*role, &got, &refs)?;
-                progress((k + 1) as f32 / roles.len() as f32);
+            for (k, role) in Role::ALL.into_iter().enumerate() {
+                let got = self.check_output(role).map_err(|e| e.in_pack(role.id()))?;
+                expect_close(role, &got, &refs)?;
+                progress((k + 1) as f32 / Role::ALL.len() as f32);
             }
             Ok(())
         })
@@ -291,7 +256,7 @@ impl MaximumModels {
 
     pub fn check_outputs(&self) -> Result<Vec<(&'static str, Vec<f32>)>> {
         guard("MaximumModels::check_outputs", || {
-            self.active_roles().into_iter().map(|r| Ok((r.id(), self.check_output(r)?))).collect()
+            Role::ALL.into_iter().map(|r| Ok((r.id(), self.check_output(r)?))).collect()
         })
     }
 
@@ -299,12 +264,8 @@ impl MaximumModels {
         match role {
             Role::Dino => self.dino.with(|s| role.output(s)),
             Role::ClipVision => self.clip.pool.with(|s| role.output(s)),
-            Role::Rfdetr => {
-                self.rfdetr.as_ref().ok_or_else(|| MlError::MissingModel(RFDETR.into()))?.with(|s| role.output(s))
-            }
-            Role::Retina => {
-                self.retina.as_ref().ok_or_else(|| MlError::MissingModel(RETINA.into()))?.with(|s| role.output(s))
-            }
+            Role::Rfdetr => self.rfdetr.with(|s| role.output(s)),
+            Role::Retina => self.retina.with(|s| role.output(s)),
             Role::ClipText => {
                 let text = MaximumText::from_file(self.text_path.clone(), self.text_threads)?;
                 text_output(&text)
@@ -329,10 +290,9 @@ impl MaximumModels {
     }
 
     pub(crate) fn subject(&self, img: RgbView<'_>) -> Result<Option<SubjectObservation>> {
-        let Some(rfdetr) = &self.rfdetr else { return Ok(None) };
         let small = resize(img, RFDETR_SIZE as u32, RFDETR_SIZE as u32, ResizeAlg::Convolution(FilterType::Bilinear))?;
         let input = normalized_chw(small.view(), IMAGENET_MEAN, IMAGENET_STD);
-        rfdetr.with(|s| {
+        self.rfdetr.with(|s| {
             let t = TensorRef::from_array_view(([1usize, 3, RFDETR_SIZE, RFDETR_SIZE], &input[..]))
                 .map_err(|e| MlError::Runtime(format!("rfdetr input: {e}")))?;
             let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("rfdetr: {e}")))?;
@@ -343,9 +303,6 @@ impl MaximumModels {
     }
 
     pub(crate) fn more_faces(&self, full: RgbView<'_>, work: RgbView<'_>, yunet: &[Face]) -> Result<Option<Vec<Face>>> {
-        if self.retina.is_none() {
-            return Ok(None);
-        }
         let long = full.w.max(full.h) as f32;
         let wanted = yunet.len() >= RETINA_GROUP_FACES || yunet.iter().any(|f| f.w.max(f.h) < RETINA_SMALL_FACE * long);
         if !wanted {
@@ -362,7 +319,6 @@ impl MaximumModels {
     }
 
     fn retina_detect(&self, img: RgbView<'_>) -> Result<Vec<Face>> {
-        let Some(retina) = &self.retina else { return Ok(Vec::new()) };
         let (w, h) = (img.w as usize, img.h as usize);
         if w.max(h) > RETINA_LONG as usize || w == 0 || h == 0 {
             return Ok(Vec::new());
@@ -380,7 +336,7 @@ impl MaximumModels {
         }
         let priors = retina_priors(ph, pw);
         let n = priors.len();
-        retina.with(|s| {
+        self.retina.with(|s| {
             let t = TensorRef::from_array_view(([1usize, 3, ph, pw], &input[..]))
                 .map_err(|e| MlError::Runtime(format!("retinaface input: {e}")))?;
             let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("retinaface: {e}")))?;

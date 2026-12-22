@@ -119,10 +119,7 @@ impl PackManager {
     }
 
     fn complete(&self) -> bool {
-        self.files
-            .iter()
-            .filter(|f| !f.optional)
-            .all(|f| stamp(&self.dir.join(&f.file)).is_some_and(|s| s.size == f.size))
+        self.files.iter().all(|f| stamp(&self.dir.join(&f.file)).is_some_and(|s| s.size == f.size))
     }
 
     fn stamps(&self) -> Option<std::collections::BTreeMap<String, Stamp>> {
@@ -132,7 +129,6 @@ impl PackManager {
                 Some(s) if s.size == f.size => {
                     out.insert(f.file.clone(), s);
                 }
-                _ if f.optional => continue,
                 _ => return None,
             }
         }
@@ -237,6 +233,8 @@ impl Engine {
         let older_pack = !self.stale_pack_files_on_disk().is_empty();
         let stored: Option<std::collections::BTreeMap<String, Stamp>> =
             self.kv_get(READY_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok());
+        // Early builds marked the pack ready without the files they could not download.
+        let older_pack = older_pack || stored.is_some();
         let state = if p.complete() {
             let stamps = p.stamps();
             let failure =
@@ -347,9 +345,10 @@ impl Engine {
         }
         let missing = p.files.iter().any(|f| stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size));
         let urls = if missing { self.model_urls() } else { Urls::new() };
-        let unoffered = p.files.iter().find(|f| {
-            !f.optional && stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !urls.contains_key(&f.file)
-        });
+        let unoffered = p
+            .files
+            .iter()
+            .find(|f| stamp(&p.dir.join(&f.file)).is_none_or(|s| s.size != f.size) && !urls.contains_key(&f.file));
         if let Some(f) = unoffered {
             let message = format!("no download URL for {} on this processor ({})", f.file, cull_ml::arch());
             self.pack_failed_on("download", "unsupported", Some(&f.id), message.clone());
@@ -657,7 +656,6 @@ mod tests {
             url: Some(format!("https://models.example/{name}")),
             sha256: crate::sha256_hex_for_tests(data),
             size: data.len() as u64,
-            optional: false,
         }
     }
 
@@ -974,22 +972,22 @@ mod tests {
     }
 
     #[test]
-    fn optional_missing_model_404_is_skipped() {
-        let core = data(32_000, 11);
-        let aux = data(16_000, 22);
-        let server = serve(vec![("core.onnx", core.clone())], None, None, Duration::ZERO);
-        let mut opt = pack_file("aux.onnx", &aux);
-        opt.optional = true;
-        let (_tmp, engine) = engine_with(vec![pack_file("core.onnx", &core), opt]);
-        std::fs::create_dir_all(&engine.pack.dir).unwrap();
-        engine
-            .download_files(&fixed(&server, "", &["core.onnx", "aux.onnx"]))
-            .expect("optional 404 should not fail core Maximum pack download");
-        assert!(engine.pack.complete());
-        assert_eq!(std::fs::read(engine.pack.dir.join("core.onnx")).unwrap(), core);
-        assert!(!engine.pack.dir.join("aux.onnx").exists());
-        let stamps = engine.pack.stamps().expect("stamps should succeed without optional file");
-        assert!(stamps.contains_key("core.onnx"));
-        assert!(!stamps.contains_key("aux.onnx"));
+    fn a_pack_marked_ready_without_every_file_asks_for_an_update() {
+        let (a, b) = (data(30_000, 1), data(20_000, 2));
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a)]);
+        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
+        let ready = serde_json::to_string(&engine.pack.stamps().unwrap()).unwrap();
+        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), pack_file("b.onnx", &b)]);
+        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
+        engine.kv_set(READY_KEY, &ready).unwrap();
+        engine.init_model_pack();
+        assert!(!engine.maximum_ready());
+        match engine.model_pack().state {
+            ModelPackState::Failed { code, received_bytes, total_bytes, .. } => {
+                assert_eq!(code, "updateRequired");
+                assert_eq!(total_bytes - received_bytes, 20_000, "only the missing file is left to download");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

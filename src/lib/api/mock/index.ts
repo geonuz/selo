@@ -84,7 +84,7 @@ type Handler<E extends keyof CullEvents> = (payload: CullEvents[E]) => void
 const STORAGE_SETTINGS = 'selo:mock-settings'
 const STORAGE_PACK = 'selo:mock-pack'
 
-const PACK_BYTES = 1_032_342_010
+const PACK_BYTES = 1_017_449_534
 const MAXIMUM_SLOWDOWN = 6
 
 function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {

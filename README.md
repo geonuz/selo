@@ -146,7 +146,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 | Speed | Fast | Slower |
 | Better at | Everyday event photos | Small faces in groups, telling bursts apart, people seen from behind |
 
-Two of the five Maximum models are served from this repository's releases, so the download cannot finish before they are published. The [models page](docs/models.md) lists them all and explains how to build them yourself.
+The [models page](docs/models.md) lists every model and explains how to build the converted ones yourself.
 
 </details>
 

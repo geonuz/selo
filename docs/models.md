@@ -35,7 +35,7 @@ needed.
 | **CLIP ViT-L/14** image, int8 (OpenAI; ONNX by Xenova) | `clip-vit-l14-vision-int8.onnx` | 306 MB | MIT | Better search and aesthetic score |
 | **CLIP ViT-L/14** text, fp16 | `clip-vit-l14-text-fp16.onnx` | 248 MB | MIT | Search in a project analysed in Maximum |
 | **DINOv2 ViT-B/14**, fp32 (Meta; ONNX by onnx-community) | `dinov2-base-fp32.onnx` | 347 MB | Apache-2.0 | Separates near-duplicates from different scenes |
-| **RF-DETR-Seg Small** (Roboflow) | `rfdetr-seg-small-384-w16.onnx` | 77 MB | Apache-2.0 | Finds the subject when no face is usable |
+| **RF-DETR-Seg Small** (Roboflow) | `rfdetr-seg-small-384-w16.onnx` | 62 MB | Apache-2.0 | Finds the subject when no face is usable |
 | **RetinaFace ResNet-50** (biubug6) | `retinaface-r50-w16.onnx` | 55 MB | MIT | Finds small faces in group photos |
 | **LAION-Aesthetics V2**, linear head | compiled into the app | 3 KB | Apache-2.0 | Aesthetic score for ViT-L/14 |
 
@@ -43,10 +43,10 @@ The models used are stored with every analysis (`models_id`): switching
 precision measures the photos again, and fingerprints of the two sets are never
 compared.
 
-> [!IMPORTANT]
-> `rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` are served from
-> this repository's `models-v1` release. Until that release exists, the pack
-> cannot finish installing.
+`rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` are served from
+this repository's `models-v1` release. Each app version accepts only the
+checksums it was built with: publish changed files under a new `models-v*` tag
+and never replace the files of an existing one.
 
 ### Download and check
 
@@ -86,8 +86,9 @@ cargo run --release -p cull-ml --example maximum_check -- models/maximum
 ```
 
 `--update-manifest` records the new size and SHA-256, `models:maximum` fetches
-the other files and the last line checks the whole pack. Rebuild the app
-afterwards. `SELO_MODELS_BASE_URL=<server>` makes the app and
+the other files and the last line checks the whole pack. Another export has
+another checksum: publish it under a new `models-v*` tag, change the URLs in the
+manifest and rebuild the app. `SELO_MODELS_BASE_URL=<server>` makes the app and
 `scripts/fetch-models.mjs` read every model from `<server>/<file name>`.
 
 ## `scripts/fetch-models.mjs`
