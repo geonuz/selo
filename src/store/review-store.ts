@@ -32,7 +32,6 @@ import {
   type FilterTab,
   type GroupRow,
   type SortKey,
-  type StageCounts,
   type TabCounts,
   type ViewFilters,
 } from '@/lib/review/view'
@@ -43,6 +42,7 @@ export interface SearchState {
   query: string
   status: 'idle' | 'loading' | 'done' | 'error'
   hits: Record<string, number> | null
+  unknownWords: string[]
   previousSort: SortKey
 }
 
@@ -75,7 +75,7 @@ interface Derived {
   visibleIds: string[]
   groupRows: GroupRow[]
   tabCounts: TabCounts
-  stageCounts: StageCounts
+  selectedCount: number
   consensusCounts: ConsensusCounts
   tabReasonCounts: Partial<Record<Reason, number>>
 }
@@ -135,7 +135,7 @@ export interface ReviewState extends Derived {
   counts: () => DecisionCounts
 }
 
-const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, previousSort: 'date' }
+const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, unknownWords: [], previousSort: 'date' }
 
 type Base = Pick<ReviewState, 'photos' | 'dateOrder' | 'groups' | 'filters' | 'search' | 'visibleIds' | 'groupRows'>
 
@@ -147,12 +147,12 @@ function derive(s: Base): Derived {
     s.filters.tab === 'duplicates'
       ? groupRows.flatMap((row) => row.ids)
       : computeVisible(data, s.filters, hits)
-  const { tabCounts, stageCounts, consensusCounts, tabReasonCounts } = computeAllCounts(data, s.filters, hits)
+  const { tabCounts, selectedCount, consensusCounts, tabReasonCounts } = computeAllCounts(data, s.filters, hits)
   return {
     visibleIds: sameIds(visible, s.visibleIds) ? s.visibleIds : visible,
     groupRows,
     tabCounts,
-    stageCounts,
+    selectedCount,
     consensusCounts,
     tabReasonCounts,
   }
@@ -213,7 +213,7 @@ const initial = {
   visibleIds: [],
   groupRows: [],
   tabCounts: { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 },
-  stageCounts: { selected: 0, shortlist: 0, final: 0, noted: 0 },
+  selectedCount: 0,
   consensusCounts: { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 },
   tabReasonCounts: {},
   focusId: null,
@@ -323,9 +323,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         scenes: data.scenes,
       }
       if (keep) {
-        const sceneIds = new Set(data.scenes.map((sc) => sc.id))
-        const filters = s.filters.sceneId !== null && !sceneIds.has(s.filters.sceneId) ? { ...s.filters, sceneId: null } : s.filters
-        update({ ...base, filters })
+        update(base)
         return
       }
       const fresh = { ...base, filters: DEFAULT_FILTERS, search: EMPTY_SEARCH, selection: {}, anchorId: null, undoStack: [], visibleIds: [], groupRows: [], jointMode: false, activeReviewer: 'a' as const }
@@ -374,7 +372,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       setFilters({ expanded })
     },
     clearFilters: () => {
-      setFilters({ reason: null, sceneId: null, camera: null, funnel: 'all', consensus: 'all' })
+      setFilters({ reason: null, consensus: 'all' })
       if (get().search.hits) get().clearSearch()
     },
     toggleDecision: async (target, options = {}) => {
@@ -451,8 +449,6 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       const optimistic: ProjectSummary = {
         ...prev,
         targetCount: 'targetCount' in patch ? (patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null) : prev.targetCount,
-        reserveCount: patch.reserveCount !== undefined ? Math.max(0, patch.reserveCount) : prev.reserveCount,
-        eventType: patch.eventType ?? prev.eventType,
         reviewerA: patch.reviewerA !== undefined ? patch.reviewerA.trim() : prev.reviewerA,
         reviewerB: patch.reviewerB !== undefined ? patch.reviewerB.trim() : prev.reviewerB,
         sceneLabels: nextSceneLabels,
@@ -643,16 +639,20 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       }
       set({ search: { ...s.search, query: q, status: 'loading' } })
       try {
-        const results = await api().search(projectId, q)
+        const { hits: results, unknownWords } = await api().search(projectId, q)
         if (get().projectId !== projectId || get().search.query !== q) return
         const hits: Record<string, number> = {}
         results.forEach((h) => (hits[h.photoId] = h.score))
         const cur = get()
         const previousSort = cur.search.hits ? cur.search.previousSort : cur.filters.sort
         update({
-          search: { query: q, status: 'done', hits, previousSort },
+          search: { query: q, status: 'done', hits, unknownWords, previousSort },
           filters: { ...cur.filters, sort: 'relevance' },
         })
+        // Without a hit, the empty grid says it.
+        if (unknownWords.length && results.length) {
+          notify({ title: t('review.search.leftOut', { words: unknownWords.join(', ') }), description: t('review.search.tryEnglish'), tone: 'warning' })
+        }
         const counts = get().tabCounts
         if (counts[get().filters.tab] === 0 && counts.all > 0) update({ filters: { ...get().filters, tab: 'all' } })
       } catch {

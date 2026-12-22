@@ -134,10 +134,6 @@ export function leftToControl(key: string, target: KeyTarget | null): boolean {
   return false
 }
 
-export function resultEnterReviews(key: string, target: KeyTarget | null): boolean {
-  return key === 'Enter' && !leftToControl(key, target) && !isTypingTarget(target as EventTarget | null)
-}
-
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as HTMLElement).tagName !== 'string') return false
   const el = target as HTMLElement

@@ -1,4 +1,4 @@
-import type { ExportScope, PhotoView, Reason, SelectionStage } from './contract'
+import type { ExportScope, PhotoView, Reason } from './contract'
 
 export type Retouchability = 'unrecoverable' | 'retouchable' | 'neutral'
 
@@ -33,24 +33,19 @@ export function parseTargetCount(input: string): number | null {
 export interface QuotaStatus {
   current: number
   target: number
-  reserve: number
   delta: number
-  state: 'under' | 'exact' | 'reserve' | 'over'
+  state: 'under' | 'exact' | 'over'
   ratio: number
 }
 
-export function computeQuotaStatus(current: number, target: number, reserve = 0): QuotaStatus {
+export function computeQuotaStatus(current: number, target: number): QuotaStatus {
   const safeTarget = Math.max(1, target)
-  const safeReserve = Math.max(0, reserve)
   const delta = current - safeTarget
-  const state: QuotaStatus['state'] =
-    delta < 0 ? 'under' : delta === 0 ? 'exact' : delta <= safeReserve ? 'reserve' : 'over'
   return {
     current,
     target: safeTarget,
-    reserve: safeReserve,
     delta,
-    state,
+    state: delta < 0 ? 'under' : delta === 0 ? 'exact' : 'over',
     ratio: Math.min(1, Math.max(0, current / safeTarget)),
   }
 }
@@ -67,11 +62,7 @@ export function stripExtension(fileName: string): string {
 }
 
 export function matchesExportScope(photo: PhotoView, scope: ExportScope): boolean {
-  if (photo.decision === 'rejected') return false
-  if (scope === 'selectedAndAlternative') return photo.decision === 'selected' || photo.decision === 'alternative'
-  if (scope === 'finalOnly') return photo.mark.stage === 'final'
-  if (scope === 'shortlistAndFinal') return photo.mark.stage === 'shortlist' || photo.mark.stage === 'final'
-  return photo.decision === 'selected'
+  return photo.decision === 'selected' || (scope === 'selectedAndAlternative' && photo.decision === 'alternative')
 }
 
 export function formatSelectionList(photos: readonly PhotoView[], opts: ListFormatOptions): string {
@@ -84,14 +75,7 @@ export function formatSelectionList(photos: readonly PhotoView[], opts: ListForm
   return entries.join(opts.separator === 'newline' ? '\n' : ', ')
 }
 
-export const STAGE_RANK: Record<SelectionStage, number> = {
-  none: 0,
-  shortlist: 1,
-  final: 2,
-}
-
 export const RETOUCH_NOTE_PRESET_KEYS = ['bodyLine', 'removePeople', 'skinTeeth', 'cropLevel', 'colorLight'] as const
-export type RetouchNotePresetKey = (typeof RETOUCH_NOTE_PRESET_KEYS)[number]
 
 export function appendRetouchPreset(current: string, phrase: string): string {
   const trimmed = current.trim()

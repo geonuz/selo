@@ -34,6 +34,7 @@ anyhow = "1"
 log = "0.4"
 rayon = "1.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+zip = { version = "9", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

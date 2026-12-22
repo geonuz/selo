@@ -1,6 +1,6 @@
 use cull_types::{
-    Assessment, ColorLabel, CullSettings, EventType, FileKind, FinalDecision, LabelLanguage, NormRect, Precision,
-    Reason, Scene, SelectionStage, SimilarGroup, UserMark, Vote,
+    Assessment, ColorLabel, CullSettings, FileKind, FinalDecision, LabelLanguage, NormRect, Precision, Reason, Scene,
+    SimilarGroup, UserMark, Vote,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -110,10 +110,6 @@ pub struct ProjectSummary {
     #[serde(default)]
     pub target_count: Option<u32>,
     #[serde(default)]
-    pub reserve_count: u32,
-    #[serde(default)]
-    pub event_type: EventType,
-    #[serde(default)]
     pub reviewer_a: String,
     #[serde(default)]
     pub reviewer_b: String,
@@ -126,8 +122,6 @@ pub struct ProjectSummary {
 pub struct ProjectMetaPatch {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub target_count: Option<Option<u32>>,
-    pub reserve_count: Option<u32>,
-    pub event_type: Option<EventType>,
     #[serde(default)]
     pub reviewer_a: Option<String>,
     #[serde(default)]
@@ -171,12 +165,18 @@ pub struct SearchHit {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub hits: Vec<SearchHit>,
+    /// Korean words the search left out because the app cannot translate them.
+    pub unknown_words: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct MarkPatch {
     pub flag: Option<cull_types::Flag>,
     pub rating: Option<u8>,
     pub label: Option<ColorLabel>,
-    #[serde(default)]
-    pub stage: Option<SelectionStage>,
     #[serde(default)]
     pub retouch_note: Option<String>,
     #[serde(default)]
@@ -189,18 +189,12 @@ impl MarkPatch {
     pub fn apply(&self, mark: &mut UserMark) {
         if let Some(f) = self.flag {
             mark.flag = f;
-            if f == cull_types::Flag::Reject && self.stage.is_none() {
-                mark.stage = SelectionStage::None;
-            }
         }
         if let Some(r) = self.rating {
             mark.rating = r.min(5);
         }
         if let Some(l) = self.label {
             mark.label = l;
-        }
-        if let Some(s) = self.stage {
-            mark.stage = s;
         }
         if let Some(ref note) = self.retouch_note {
             mark.retouch_note = note.trim().to_string();
@@ -266,8 +260,6 @@ pub enum ExportScope {
     #[default]
     Selected,
     SelectedAndAlternative,
-    FinalOnly,
-    ShortlistAndFinal,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -367,16 +359,12 @@ mod tests {
     fn project_meta_patch_json_deserializes_scene_labels_and_reviewers() {
         let raw = r#"{
             "targetCount": 60,
-            "reserveCount": 5,
-            "eventType": "wedding",
             "reviewerA": "민지",
             "reviewerB": "준호",
             "sceneLabels": { "1": "신부대기실", "2": "" }
         }"#;
         let patch: ProjectMetaPatch = serde_json::from_str(raw).unwrap();
         assert_eq!(patch.target_count, Some(Some(60)));
-        assert_eq!(patch.reserve_count, Some(5));
-        assert_eq!(patch.event_type, Some(EventType::Wedding));
         assert_eq!(patch.reviewer_a.as_deref(), Some("민지"));
         assert_eq!(patch.reviewer_b.as_deref(), Some("준호"));
         let labels = patch.scene_labels.unwrap();

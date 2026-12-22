@@ -30,7 +30,6 @@ fn models() -> Option<&'static ModelSet> {
             intra_threads: 1,
             text_search: true,
             checksum_cache_dir: None,
-            accelerator_cache_dir: None,
             memory_bytes: None,
         };
         Some(ModelSet::load(&models_dir(), &opts).expect("models present but failed to load"))

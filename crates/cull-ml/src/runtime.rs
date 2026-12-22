@@ -1,6 +1,5 @@
 use crate::{MlError, Result};
 use ort::environment::Environment;
-use ort::ep::ExecutionProviderDispatch;
 use ort::session::builder::{GraphOptimizationLevel, PrepackedWeights, SessionBuilder};
 use ort::session::Session;
 use std::path::PathBuf;
@@ -9,86 +8,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Provider {
     Cpu,
-    CoreMl,
     DirectMl,
-    Cuda,
 }
 
 impl Provider {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Provider::Cpu => "CPU",
-            Provider::CoreMl => "CoreML",
             Provider::DirectMl => "DirectML",
-            Provider::Cuda => "CUDA",
         }
     }
-
-    fn dispatch(self, cache_dir: Option<&std::path::Path>, units: CoreMlUnits) -> Option<ExecutionProviderDispatch> {
-        match self {
-            Provider::Cpu => None,
-            Provider::CoreMl => coreml_dispatch(cache_dir, units),
-            Provider::DirectMl => directml_dispatch(),
-            Provider::Cuda => cuda_dispatch(),
-        }
-    }
-}
-
-/// In fp16 the Neural Engine silently returns wrong results for DINOv2, RF-DETR and CLIP ViT-L/14.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum CoreMlUnits {
-    #[default]
-    All,
-    CpuAndGpu,
-}
-
-#[cfg(all(feature = "coreml", target_vendor = "apple"))]
-fn coreml_dispatch(cache_dir: Option<&std::path::Path>, units: CoreMlUnits) -> Option<ExecutionProviderDispatch> {
-    use ort::ep::coreml::{ComputeUnits, ModelFormat};
-    let units = match units {
-        CoreMlUnits::All => ComputeUnits::All,
-        CoreMlUnits::CpuAndGpu => ComputeUnits::CPUAndGPU,
-    };
-    let mut ep = ort::ep::CoreML::default().with_model_format(ModelFormat::MLProgram).with_compute_units(units);
-    if let Some(dir) = cache_dir {
-        if std::fs::create_dir_all(dir).is_ok() {
-            ep = ep.with_model_cache_dir(dir.display());
-        }
-    }
-    Some(ep.build().error_on_failure())
-}
-#[cfg(not(all(feature = "coreml", target_vendor = "apple")))]
-fn coreml_dispatch(_cache_dir: Option<&std::path::Path>, _units: CoreMlUnits) -> Option<ExecutionProviderDispatch> {
-    None
-}
-
-#[cfg(all(feature = "directml", windows))]
-fn directml_dispatch() -> Option<ExecutionProviderDispatch> {
-    Some(ort::ep::DirectML::default().build().error_on_failure())
-}
-#[cfg(not(all(feature = "directml", windows)))]
-fn directml_dispatch() -> Option<ExecutionProviderDispatch> {
-    None
-}
-
-#[cfg(all(feature = "cuda", any(target_os = "linux", windows)))]
-fn cuda_dispatch() -> Option<ExecutionProviderDispatch> {
-    Some(ort::ep::CUDA::default().build().error_on_failure())
-}
-#[cfg(not(all(feature = "cuda", any(target_os = "linux", windows))))]
-fn cuda_dispatch() -> Option<ExecutionProviderDispatch> {
-    None
-}
-
-pub(crate) fn compiled_accelerators() -> Vec<Provider> {
-    [
-        (cfg!(all(feature = "cuda", any(target_os = "linux", windows))), Provider::Cuda),
-        (cfg!(all(feature = "coreml", target_vendor = "apple")), Provider::CoreMl),
-        (cfg!(all(feature = "directml", windows)), Provider::DirectMl),
-    ]
-    .into_iter()
-    .filter_map(|(on, p)| on.then_some(p))
-    .collect()
 }
 
 static ENVIRONMENT: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
@@ -116,33 +45,20 @@ pub(crate) struct SessionSpec {
     pub source: ModelSource,
     pub intra_threads: usize,
     pub provider: Provider,
-    pub cache_dir: Option<PathBuf>,
-    pub coreml_units: CoreMlUnits,
     pub dims: &'static [(&'static str, i64)],
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct ModelOpts<'a> {
     pub intra_threads: usize,
-    pub candidates: &'a [Provider],
-    pub cpu_fallback: bool,
+    pub provider: Provider,
     pub prepacked: Option<&'a PrepackedWeights>,
-    pub cache_dir: Option<&'a std::path::Path>,
-    pub coreml_units: CoreMlUnits,
     pub dims: &'static [(&'static str, i64)],
 }
 
 impl<'a> ModelOpts<'a> {
     pub(crate) fn cpu(intra_threads: usize) -> ModelOpts<'a> {
-        ModelOpts {
-            intra_threads,
-            candidates: &[],
-            cpu_fallback: true,
-            prepacked: None,
-            cache_dir: None,
-            coreml_units: CoreMlUnits::All,
-            dims: &[],
-        }
+        ModelOpts { intra_threads, provider: Provider::Cpu, prepacked: None, dims: &[] }
     }
 }
 
@@ -167,8 +83,9 @@ fn builder(spec: &SessionSpec, prepacked: Option<&PrepackedWeights>) -> std::res
     for (name, size) in spec.dims {
         b = rt(b.with_dimension_override(name, *size))?;
     }
-    if let Some(ep) = spec.provider.dispatch(spec.cache_dir.as_deref(), spec.coreml_units) {
-        b = rt(b.with_execution_providers([ep]))?;
+    #[cfg(feature = "directml")]
+    if spec.provider == Provider::DirectMl {
+        b = rt(b.with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()]))?;
     }
     Ok(b)
 }
@@ -192,39 +109,10 @@ pub(crate) fn build_first(
     bytes: Option<&[u8]>,
     o: &ModelOpts<'_>,
 ) -> Result<(Session, SessionSpec)> {
-    let mut last_err = String::from("no execution provider");
-    let mut tried_cpu = false;
-    let cpu: &[Provider] = if o.cpu_fallback { &[Provider::Cpu] } else { &[] };
-    for &provider in o.candidates.iter().chain(cpu.iter()) {
-        if provider == Provider::Cpu {
-            if tried_cpu {
-                continue;
-            }
-            tried_cpu = true;
-        }
-        let cache_dir = (provider != Provider::Cpu).then(|| o.cache_dir.map(|d| d.to_path_buf())).flatten();
-        let spec = SessionSpec {
-            label,
-            source: source.clone(),
-            intra_threads: o.intra_threads,
-            provider,
-            cache_dir,
-            coreml_units: o.coreml_units,
-            dims: o.dims,
-        };
-        let pp = if provider == Provider::Cpu { o.prepacked } else { None };
-        match build(&spec, bytes, pp) {
-            Ok(s) => {
-                log::info!("cull-ml: {label} on {}", provider.name());
-                return Ok((s, spec));
-            }
-            Err(e) => {
-                log::warn!("cull-ml: {label}: {} unavailable ({e}), falling back", provider.name());
-                last_err = e;
-            }
-        }
-    }
-    Err(MlError::Runtime(format!("{label}: {last_err}")))
+    let spec = SessionSpec { label, source, intra_threads: o.intra_threads, provider: o.provider, dims: o.dims };
+    let session = build(&spec, bytes, o.prepacked).map_err(|e| MlError::Runtime(format!("{label}: {e}")))?;
+    log::info!("cull-ml: {label} on {}", o.provider.name());
+    Ok((session, spec))
 }
 
 struct PoolState {

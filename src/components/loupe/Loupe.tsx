@@ -8,7 +8,6 @@ import { cn } from '@/lib/cn'
 import type { FaceView } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { altLabel } from '@/lib/platform'
 import { effectiveSort, framePosition, groupOrder, isBest } from '@/lib/review/view'
 import { usePrefsStore } from '@/store/prefs-store'
 import { useReviewStore } from '@/store/review-store'
@@ -161,7 +160,7 @@ export function Loupe() {
               {zoom.active && <span className="tabular rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white/90">{zoomLabel}</span>}
               {groupSize > 1 && groupIndex >= 0 && (
                 <span
-                  title={`${t('loupe.groupPosition', { index: formatNumber(groupIndex + 1), total: formatNumber(groupSize), keys: `${altLabel()}← ${altLabel()}→` })}${best ? ` · ${t('compare.best')}` : ''}`}
+                  title={`${t('loupe.groupPosition', { index: formatNumber(groupIndex + 1), total: formatNumber(groupSize), keys: 'Alt← Alt→' })}${best ? ` · ${t('compare.best')}` : ''}`}
                   className="pointer-events-auto inline-flex h-6 items-center gap-1 rounded-full bg-black/55 pl-2 pr-2.5 text-[11px] font-semibold text-white/90 backdrop-blur-md"
                 >
                   <Layers className="size-3" aria-hidden />

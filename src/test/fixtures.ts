@@ -9,8 +9,6 @@ export function photo(
     reasons?: Reason[]
     score?: number
     groupId?: number | null
-    sceneId?: number | null
-    camera?: string
     capturedAt?: number
     pending?: boolean
   } = {},
@@ -37,7 +35,7 @@ export function photo(
     capturedAt: options.capturedAt ?? Number(id.replace(/\D/g, '')) * 1000,
     width: 6000,
     height: 4000,
-    exif: { camera: options.camera ?? 'Canon EOS R5', lens: null, iso: 400, shutter: '1/250', aperture: 2, focalLength: 50 },
+    exif: { camera: 'Canon EOS R5', lens: null, iso: 400, shutter: '1/250', aperture: 2, focalLength: 50 },
     thumbUrl: null,
     status: options.pending ? 'pending' : 'analyzed',
     error: null,
@@ -45,7 +43,7 @@ export function photo(
     faces: [],
     mark: EMPTY_MARK,
     decision: finalDecision(verdict, EMPTY_MARK) as FinalDecision,
-    sceneId: options.sceneId ?? null,
+    sceneId: null,
   }
 }
 

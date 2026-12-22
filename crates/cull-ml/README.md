@@ -3,8 +3,7 @@
 Neural networks of selo: faces, eye state, CLIP embeddings (similar
 shots, text search) and aesthetic score, run locally with ONNX Runtime
 through the [`ort`](https://crates.io/crates/ort) crate, on the CPU or a
-GPU (DirectML on Windows, CUDA on Linux; CoreML on request only: on Apple
-Silicon the int8 CPU path is faster).
+GPU (DirectML).
 
 ```rust
 let models = ModelSet::load(&models_dir, &RuntimeOptions::default())?; // verifies SHA-256
@@ -12,7 +11,7 @@ models.prepare(workers);                 // sessions created now, kept
 let obs = models.analyze(&rgb_image)?;   // faces + mesh + blendshapes, embedding, aesthetic
 let obs = models.analyze_with_detail(&preview, &|long_edge| full_size(long_edge))?; // small faces
 let q = models.embed_text("a bride holding flowers")?;  // cosine with obs.embedding
-models.accelerator();                    // "CPU" | "CoreML" | "DirectML" | "CUDA"
+models.accelerator();                    // "CPU" | "DirectML"
 
 // Optional Maximum pack (see "Maximum precision" below)
 let max = MaximumModels::load(&pack_dir, &opts)?;       // verifies, one session per model
@@ -43,7 +42,7 @@ the fp16 CLIP, `--check` verifies only).
 | **MediaPipe Face Mesh V2** (Google), ONNX by [PINTO_model_zoo #410](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2) | `face_landmarks_detector_Nx3x256x256.onnx` (5.0 MB, from an 18.6 MB `.tar.gz`) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) ("Licensed under Apache License, Version 2.0"); PINTO folder LICENSE: Apache-2.0 | eye open/closed, head pose |
 | **MediaPipe Face Blendshapes V2** (Google), ONNX mirrored by [fernandotonon](https://huggingface.co/fernandotonon/QtMeshEditor-models), checked against MediaPipe's TFLite reference vectors | `face_blendshapes_v2.onnx` (1.1 MB) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) | blink / squint / smile → eye state (optional: the EAR alone without it) |
 | **CLIP ViT-B/32 image tower**, int8 (OpenAI; ONNX + quantization by [Xenova](https://huggingface.co/Xenova/clip-vit-base-patch32)) | `clip-vit-b32-vision-int8.onnx` (88.6 MB) | MIT — [openai/CLIP LICENSE](https://github.com/openai/CLIP/blob/main/LICENSE); HF card `license: mit` | embeddings, aesthetic (CPU) |
-| CLIP ViT-B/32 image tower, fp16 (optional, `--gpu`) | `clip-vit-b32-vision-fp16.onnx` (176 MB) | MIT | same, on CoreML/DirectML/CUDA |
+| CLIP ViT-B/32 image tower, fp16 (optional, `--gpu`) | `clip-vit-b32-vision-fp16.onnx` (176 MB) | MIT | same, on DirectML |
 | **CLIP ViT-B/32 text tower**, fp16 | `clip-vit-b32-text-fp16.onnx` (127 MB) | MIT | text search |
 | **LAION-Aesthetics Predictor V1**, linear head ViT-B/32 | `assets/laion_aesthetic_linear_vit_b_32.f32` (2 KB, compiled in) | MIT — [LICENSE](https://github.com/LAION-AI/aesthetic-predictor/blob/main/LICENSE), copy in `assets/` | aesthetic score |
 | CLIP BPE tokenizer: [`instant-clip-tokenizer`](https://crates.io/crates/instant-clip-tokenizer) + OpenAI vocabulary | compiled in | MIT | text search |
@@ -97,7 +96,7 @@ Rejected after evaluation:
    mesh then reads every face on it.
 4. **Face mesh** (24 largest faces whose box is ≥ 48 px in the sampled
    image, i.e. ≥ 20 px between the eyes for a frontal face,
-   `EYE_STATE_MIN_IOD_PX`; profiles included): square crop of 1.3 x
+   `eyes::MIN_IOD_PX`; profiles included): square crop of 1.3 x
    max(face w, h) centred on the box, rotated so the eye line is
    horizontal, sampled from the most detailed image (pre-reduced with the
    SIMD resizer, then bilinear) to 256x256 RGB [0,1], batched by 8. Face
@@ -171,10 +170,7 @@ same faces, mesh and blendshapes:
 (`is_maximum_models_id`): switching precision re-analyses the photos.
 
 Everything runs on the CPU (fp32, CLIP L/14 in int8, or fp16-stored weights
-computed in fp32):
-the accelerator variants were rejected (10 min of CoreML compilation for
-CLIP L/14, silent errors on the Neural Engine). CLIP L/14 keeps 2 sessions
-(3 with ≥ 8 cores and ≥ 12 GB of memory) of a few intra-op threads each,
+computed in fp32). CLIP L/14 keeps 2 sessions (3 with ≥ 8 cores and ≥ 12 GB of memory) of a few intra-op threads each,
 RF-DETR, RetinaFace and DINOv2 2 (DINOv2 with 2 threads each, an fp32
 session taking ~400 MB), whatever the number of workers;
 the engine runs at most `MaximumModels::max_workers()` analysis workers
@@ -267,33 +263,18 @@ is the more stable number. Release build, `intra_threads = 1`.
 - Load: ~0.3–0.5 s (SHA-256 of ~220 MB ≈ 0.15 s with SHA-NI / ARMv8; cached in
   `<models_dir>/.verified.json` by size + mtime, best effort).
 
-## Cargo features and execution providers
+## Execution providers
 
-| Feature | Target | Effect |
-|---|---|---|
-| `coreml` | macOS | CoreML EP (MLProgram, all compute units, compiled models cached in `RuntimeOptions::accelerator_cache_dir`) for CLIP fp16, only with `Acceleration::Accelerator`: on an M4 the fp16 graph (dynamic batch, only partly on the Neural Engine) ran 3-4x slower than int8 on the CPU |
-| `directml` | Windows | DirectML EP for CLIP fp16 |
-| `cuda` | Linux/Windows | CUDA EP (CUDA 13 + cuDNN 9 on the host) for CLIP fp16 |
+The Cargo feature `directml` (release builds) adds the DirectML provider for
+CLIP fp16. `Acceleration::Auto` tries it with the fp16 model (if present) and
+falls back to int8 on the CPU, with a log line; `accelerator()` tells what is
+in use. YuNet, Face Mesh, the blendshapes, the text towers and the Maximum
+models always run on the CPU. Graph optimisation level 3, telemetry disabled,
+intra-op spinning off when `intra_threads > 1`.
 
-Each feature compiles everywhere and is a no-op on other targets
-(`ort/lax-feature-matching` selects the plain prebuilt runtime there).
-`Acceleration::Auto` tries the compiled providers except CoreML with the
-fp16 model (if present) and falls back to int8 on the CPU silently, with a
-log line;
-`accelerator()` tells what is in use. YuNet, Face Mesh, the blendshapes and
-the text towers always run on the CPU (small, or latency-insensitive; CoreML
-splits the blendshapes into 9 partitions). Graph optimisation level 3,
-telemetry disabled, intra-op spinning off when `intra_threads > 1`.
-
-CoreML compute units are set **per model** (`runtime::CoreMlUnits`): in
-fp16 the Neural Engine silently returns wrong values for DINOv2, RF-DETR
-and CLIP ViT-L/14 (cosine −0.03 to the CPU, no error, no NaN), the GPU is
-exact. CLIP B/32 fp16 keeps CoreML's own choice (`All`); RF-DETR, the only
-Maximum model allowed on CoreML (and only with `Acceleration::Accelerator`),
-uses `CPUAndGPU`. Models with symbolic input sizes get them fixed at session
-creation (`with_dimension_override`: DINOv2 and CLIP L/14 `1x3x224x224`,
-the L/14 text tower `1x77`), so ONNX Runtime folds the shape arithmetic and
-CoreML would take each graph in one partition.
+Models with symbolic input sizes get them fixed at session creation
+(`with_dimension_override`: DINOv2 and CLIP L/14 `1x3x224x224`, the L/14 text
+tower `1x77`), so ONNX Runtime folds the shape arithmetic.
 
 ## Packaging ONNX Runtime
 

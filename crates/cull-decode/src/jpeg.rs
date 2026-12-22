@@ -187,8 +187,10 @@ pub(crate) fn decode_scaled(data: &[u8], min_long_edge: u32) -> FResult<RgbImage
 }
 
 fn decode_full_zune(data: &[u8]) -> FResult<RgbImage> {
-    let options =
-        zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGB);
+    // Not strict, it fills the missing part of a cut photo with grey.
+    let options = zune_core::options::DecoderOptions::default()
+        .set_strict_mode(true)
+        .jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGB);
     let mut dec = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(data), options);
     let pixels = dec.decode().map_err(|e| Fault::corrupt(format!("JPEG: {e:?}")))?;
     let info = dec.info().ok_or_else(|| Fault::corrupt("JPEG without frame"))?;

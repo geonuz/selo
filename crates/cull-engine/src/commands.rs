@@ -13,7 +13,7 @@ pub trait Host: Send + Sync {
     fn reveal(&self, path: &Path) -> Result<()>;
     fn open_external(&self, url: &str) -> Result<()>;
     fn platform(&self) -> &'static str {
-        crate::system::platform()
+        crate::system::PLATFORM
     }
     fn app_version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()

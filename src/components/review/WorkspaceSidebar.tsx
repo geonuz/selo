@@ -5,7 +5,6 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { cn } from '@/lib/cn'
 import type { ProjectSummary } from '@/lib/contract'
 import { useT } from '@/lib/i18n'
-import { modLabel } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
 import { useReviewStore } from '@/store/review-store'
@@ -184,10 +183,10 @@ export function WorkspaceSidebar() {
           >
             <Settings className="size-4 shrink-0" aria-hidden />
             <span className="flex-1 truncate text-left">{t('settings.title')}</span>
-            <kbd className="font-sans text-[10px] text-default-500">{modLabel()},</kbd>
+            <kbd className="font-sans text-[10px] text-default-500">Ctrl,</kbd>
           </button>
         ) : (
-          <Tooltip content={`${t('settings.title')} (${modLabel()},)`} placement="right" delay={200} closeDelay={0}>
+          <Tooltip content={`${t('settings.title')} (Ctrl,)`} placement="right" delay={200} closeDelay={0}>
             <button
               type="button"
               aria-label={t('settings.title')}

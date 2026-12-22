@@ -1,20 +1,13 @@
 use super::Item;
 use base64::Engine as _;
-use cull_types::SelectionStage;
+use cull_types::FinalDecision;
 
-fn stage_label(stage: SelectionStage, is_ko: bool) -> &'static str {
-    if is_ko {
-        match stage {
-            SelectionStage::None => "선택",
-            SelectionStage::Shortlist => "1차 찜",
-            SelectionStage::Final => "최종 확정",
-        }
-    } else {
-        match stage {
-            SelectionStage::None => "Selected",
-            SelectionStage::Shortlist => "Shortlist",
-            SelectionStage::Final => "Final",
-        }
+fn decision_label(decision: FinalDecision, is_ko: bool) -> &'static str {
+    match (decision == FinalDecision::Alternative, is_ko) {
+        (false, true) => "선택",
+        (false, false) => "Selected",
+        (true, true) => "후보",
+        (true, false) => "Alternative",
     }
 }
 
@@ -30,12 +23,12 @@ pub(super) fn csv_escape(field: &str) -> String {
 
 pub(super) fn build_retouch_csv(items: &[&Item], is_ko: bool) -> String {
     let header = if is_ko {
-        "\u{FEFF}No,파일명,원본경로,단계,별점,보정요청사항\r\n"
+        "\u{FEFF}No,파일명,원본경로,구분,별점,보정요청사항\r\n"
     } else {
-        "\u{FEFF}No,FileName,Path,Stage,Rating,RetouchNote\r\n"
+        "\u{FEFF}No,FileName,Path,Decision,Rating,RetouchNote\r\n"
     };
     let mut out = String::from(header);
-    for (idx, (asset, _, mark, _, _)) in items.iter().enumerate() {
+    for (idx, (asset, decision, mark, _, _)) in items.iter().enumerate() {
         let file_name = asset
             .primary
             .path
@@ -46,7 +39,7 @@ pub(super) fn build_retouch_csv(items: &[&Item], is_ko: bool) -> String {
             (idx + 1).to_string(),
             csv_escape(&file_name),
             csv_escape(&asset.rel_path),
-            csv_escape(stage_label(mark.stage, is_ko)),
+            decision_label(*decision, is_ko).to_string(),
             mark.rating.to_string(),
             csv_escape(&mark.retouch_note),
         ];
@@ -88,7 +81,7 @@ pub(super) fn build_contact_sheet(
         format!("Selected {}{quota} · selo", items.len())
     };
     let mut cards = String::new();
-    for (idx, (asset, _, mark, _, thumb)) in items.iter().enumerate() {
+    for (idx, (asset, decision, mark, _, thumb)) in items.iter().enumerate() {
         let file_name = asset
             .primary
             .path
@@ -108,8 +101,8 @@ pub(super) fn build_contact_sheet(
         } else {
             format!("<p class=\"note\">{}</p>", html_escape(mark.retouch_note.trim()))
         };
-        let badge = if mark.stage != SelectionStage::None {
-            format!("<span class=\"badge\">{}</span>", html_escape(stage_label(mark.stage, is_ko)))
+        let badge = if *decision == FinalDecision::Alternative {
+            format!("<span class=\"badge\">{}</span>", decision_label(*decision, is_ko))
         } else {
             String::new()
         };

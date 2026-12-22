@@ -7,10 +7,8 @@ import {
   type CullApi,
   type CullEvents,
   type CullSettings,
-  type EventType,
   type ExportOptions,
   type ExportReport,
-  type ExportScope,
   type ModelPack,
   type ModelPackState,
   type PhotoView,
@@ -25,7 +23,7 @@ import {
   type UserMark,
 } from '@/lib/contract'
 import { countDecisions, EMPTY_MARK, finalDecision } from '@/lib/review/decision'
-import { createRng, hashString } from '@/lib/procedural/random'
+import { matchesExportScope } from '@/lib/retouch'
 import { normalizeCriteria } from '@/lib/criteria'
 import { isLanguage } from '@/lib/i18n'
 import { CullError } from '../errors'
@@ -42,14 +40,14 @@ import {
   shootDay,
   type MockProjectDef,
 } from './fixtures'
-import { MockImages } from './images'
+import { pictureOf } from './picture'
+import { createRng, hashString } from './random'
 import { searchRecords } from './search'
 import { mockStats, type MockRun } from './stats'
 import { generateShoot, WEDDING_SCENES, type MockRecord } from './shoot'
 
 export interface MockOptions {
   speed?: number
-  thumbnails?: boolean
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
   params?: URLSearchParams
   latency?: number
@@ -67,8 +65,6 @@ interface ProjectState {
   analyzedAt: number | null
   precision: Precision | null
   targetCount: number | null
-  reserveCount: number
-  eventType: EventType
   reviewerA: string
   reviewerB: string
   sceneLabels: Record<string, string>
@@ -76,10 +72,7 @@ interface ProjectState {
   groups: SimilarGroup[]
   scenes: Scene[]
   sceneOf: Map<string, number>
-  thumbs: Map<string, string>
-  cover: string | null
   stopAnalysis: (() => void) | null
-  thumbsScheduled: boolean
 }
 
 type Handler<E extends keyof CullEvents> = (payload: CullEvents[E]) => void
@@ -107,7 +100,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
   const storage = options.storage === undefined ? safeStorage() : options.storage
   const speed = options.speed ?? (Number(params.get('mockSpeed')) || 1)
   const latency = options.latency ?? 120
-  const images = new MockImages(options.thumbnails ?? (params.get('mockThumbs') === '0' ? false : undefined))
   const now = () => Date.now()
   const offlineParam = params.get('mockOffline') === '1'
   const online = () => !offlineParam && navigatorOnline()
@@ -265,8 +257,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       analyzedAt: def.analyzed ? daysAgo(def.analyzed.daysAgo) : null,
       precision: def.analyzed ? 'standard' : null,
       targetCount: def.scenes.includes('ceremony') ? 50 : null,
-      reserveCount: 0,
-      eventType: def.scenes.includes('ceremony') ? 'wedding' : 'general',
       reviewerA: '',
       reviewerB: '',
       sceneLabels: {},
@@ -274,10 +264,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       groups: [],
       scenes: [],
       sceneOf: new Map(),
-      thumbs: new Map(),
-      cover: null,
       stopAnalysis: null,
-      thumbsScheduled: false,
     }
     projects.set(def.id, state)
     if (def.analyzed) {
@@ -355,7 +342,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       width: r.width,
       height: r.height,
       exif: r.exif,
-      thumbUrl: ps.thumbs.get(r.id) ?? null,
+      thumbUrl: analyzed ? pictureOf(r) : null,
       status: analyzed ? 'analyzed' : 'pending',
       error: null,
       assessment,
@@ -366,12 +353,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     }
   }
 
-  function thumbKey(ps: ProjectState, r: MockRecord): string {
-    return `${ps.def.seed}:${r.shot.seed}`
-  }
-
-  async function coverOf(ps: ProjectState): Promise<string | null> {
-    if (ps.cover) return ps.cover
+  function coverOf(ps: ProjectState): string | null {
     const records = ensureRecords(ps)
     const kinds = ['couple', 'ceremony', 'prep', 'groups'] as const
     const wanted = kinds.filter((k) => ps.def.scenes.includes(k))
@@ -380,9 +362,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       r.sceneKind === kind && r.shot.people.length > 0 && r.m.focus > 0.75 && r.m.motion < 0.3 && Math.abs(r.m.exposureBias) < 0.15 && (r.m.eyes ?? 1) > 0.6
     const candidates = records.filter(clean)
     const pick = candidates.length ? candidates[Math.floor(candidates.length * 0.4)] : records[Math.floor(records.length / 3)]
-    if (!pick) return null
-    ps.cover = await images.thumb(thumbKey(ps, pick), pick.shot, true)
-    return ps.cover
+    return pick ? pictureOf(pick) : null
   }
 
   function summary(ps: ProjectState): ProjectSummary {
@@ -396,13 +376,11 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       createdAt: ps.createdAt,
       lastOpenedAt: ps.lastOpenedAt,
       analyzedAt: ps.analyzedAt,
-      coverThumbUrl: ps.cover,
+      coverThumbUrl: coverOf(ps),
       counts: countDecisions(records.map((r) => view(ps, r))),
       settings: ps.settings,
       precision: ps.precision,
       targetCount: ps.targetCount,
-      reserveCount: ps.reserveCount,
-      eventType: ps.eventType,
       reviewerA: ps.reviewerA,
       reviewerB: ps.reviewerB,
       sceneLabels: { ...ps.sceneLabels },
@@ -427,36 +405,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     const ps = projects.get(projectId)
     if (!ps) throw new CullError('notFound', `Unknown project ${projectId}`)
     return ps
-  }
-
-  function scheduleThumbs(ps: ProjectState): void {
-    if (ps.thumbsScheduled || !images.enabled) return
-    ps.thumbsScheduled = true
-    const lead = new Set(ps.groups.map((g) => g.photoIds[0]))
-    const grouped = new Set(ps.groups.flatMap((g) => g.photoIds))
-    const records = ensureRecords(ps)
-      .filter((r) => ps.analyzed.has(r.id) && !ps.thumbs.has(r.id))
-      .map((r, i) => ({ r, key: (lead.has(r.id) || !grouped.has(r.id) ? 0 : 1) * 1e6 + i }))
-      .sort((a, b) => a.key - b.key)
-      .map(({ r }) => r)
-    let batch: PhotoView[] = []
-    let flushScheduled = false
-    const flush = () => {
-      flushScheduled = false
-      if (!batch.length) return
-      emit('photos-updated', { projectId: ps.def.id, photos: batch })
-      batch = []
-    }
-    records.forEach((r) => {
-      void images.thumb(thumbKey(ps, r), r.shot).then((url) => {
-        if (!url) return
-        ps.thumbs.set(r.id, url)
-        batch.push(view(ps, r))
-        if (flushScheduled) return
-        flushScheduled = true
-        setTimeout(flush, 140)
-      })
-    })
   }
 
   function runAnalysis(ps: ProjectState, cullSettings: CullSettings): void {
@@ -508,7 +456,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     }
 
     let budget = 0
-    const inflight: Promise<unknown>[] = []
     const analyze = () => {
       if (stopped) return
       const t = now()
@@ -521,19 +468,14 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       done += n
       const instant = n / Math.max(dt, 0.001)
       measuredRate = measuredRate ? measuredRate * 0.85 + instant * 0.15 : rate
-      inflight.push(Promise.all(
-        batch.map(async (r) => {
-          const url = await images.thumb(thumbKey(ps, r), r.shot, true)
-          if (stopped) return
-          if (url) ps.thumbs.set(r.id, url)
-          ps.analyzed.add(r.id)
-          ps.assessments.set(r.id, assess(r, ps.settings, null))
-          emit('analysis-photo', { projectId, photo: view(ps, r) })
-        }),
-      ))
+      batch.forEach((r) => {
+        ps.analyzed.add(r.id)
+        ps.assessments.set(r.id, assess(r, ps.settings, null))
+        emit('analysis-photo', { projectId, photo: view(ps, r) })
+      })
       progress('analyzing', done, records[done - 1]?.fileName ?? null)
       if (done < total) setTimeout(analyze, 110)
-      else void Promise.all(inflight).then(() => setTimeout(group, 200 / speed))
+      else setTimeout(group, 200 / speed)
     }
 
     let groupedSteps = 0
@@ -675,7 +617,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     listProjects: async () => {
       await wait(latency)
       const list = [...projects.values()].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
-      await Promise.all(list.map(coverOf))
       return list.map(summary)
     },
     openFolder: async (path, recursive) => {
@@ -707,7 +648,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const ps = addProject(def)
       ps.createdAt = now()
       ps.lastOpenedAt = now()
-      void coverOf(ps)
       return summary(ps)
     },
     removeProject: (projectId) =>
@@ -720,16 +660,12 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       await wait(latency)
       const ps = project(projectId)
       ps.lastOpenedAt = now()
-      const result = data(ps)
-      if (ps.analyzedAt) scheduleThumbs(ps)
-      return result
+      return data(ps)
     },
     updateProjectMeta: (projectId, patch) =>
       respond(() => {
         const ps = project(projectId)
         if ('targetCount' in patch) ps.targetCount = patch.targetCount && patch.targetCount > 0 ? patch.targetCount : null
-        if (patch.reserveCount !== undefined) ps.reserveCount = Math.max(0, patch.reserveCount)
-        if (patch.eventType !== undefined) ps.eventType = patch.eventType
         if (patch.reviewerA !== undefined) ps.reviewerA = patch.reviewerA.trim()
         if (patch.reviewerB !== undefined) ps.reviewerB = patch.reviewerB.trim()
         if (patch.sceneLabels) {
@@ -770,8 +706,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
           const r = ps.byId.get(id)
           if (!r) return []
           const prev = ps.marks.get(id) ?? EMPTY_MARK
-          const nextStage = patch.flag === 'reject' && patch.stage === undefined ? 'none' : (patch.stage ?? prev.stage)
-          ps.marks.set(id, { ...prev, ...patch, stage: nextStage })
+          ps.marks.set(id, { ...prev, ...patch })
           return [view(ps, r)]
         })
       }, 40),
@@ -780,12 +715,13 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const r = ps.byId.get(photoId)
       if (!r) throw new CullError('notFound', `Unknown photo ${photoId}`)
       await wait(30)
-      return images.largePreview(thumbKey(ps, r), r.shot)
+      return pictureOf(r)
     },
     search: (projectId, query) =>
       respond(() => {
         const ps = project(projectId)
-        return searchRecords(ensureRecords(ps).filter((r) => ps.analyzed.has(r.id)), query)
+        const records = ensureRecords(ps).filter((r) => ps.analyzed.has(r.id))
+        return { hits: searchRecords(records, query), unknownWords: query.match(/[가-힣]+/g) ?? [] }
       }, 320),
     statsOverview: () =>
       respond(() => {
@@ -804,16 +740,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       const ps = project(projectId)
       const views = ensureRecords(ps).map((r) => view(ps, r))
       await wait(Math.min(2600, 700 + views.length * 1.2) / speed)
-      const scope: ExportScope = exportOptions.scope ?? 'selected'
-      const matchesScope = (v: PhotoView) => {
-        if (v.decision === 'rejected') return false
-        return scope === 'finalOnly'
-          ? v.mark.stage === 'final'
-          : scope === 'shortlistAndFinal'
-            ? v.mark.stage === 'shortlist' || v.mark.stage === 'final'
-            : v.decision === 'selected'
-      }
-      const selected = views.filter(matchesScope)
+      const selected = views.filter((v) => matchesExportScope(v, exportOptions.scope ?? 'selected'))
       const rejected = views.filter((v) => v.decision === 'rejected')
       const perPhoto = (v: PhotoView) =>
         (exportOptions.copySelected.includeRaw && v.hasRaw ? 1 : 0) + (exportOptions.copySelected.includeJpeg && v.hasJpeg ? 1 : 0) || 1

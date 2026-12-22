@@ -22,7 +22,7 @@ export default defineConfig({
     watch: { ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**', '**/models/**', '**/samples/**'] },
   },
   build: {
-    target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome110' : 'safari16',
+    target: 'chrome110',
     minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
     chunkSizeWarningLimit: 1600,

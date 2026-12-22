@@ -25,11 +25,13 @@ The first version, forked from
 
 - Similar shots are grouped by scene instead of pose.
 - Maximum precision and detailed statistics are open to everyone.
-- Only Windows x64 is released.
+- Only Windows x64 is released, and the code for macOS and Linux is gone.
 
 ### Removed
 
 - Accounts, payments, usage statistics and gallery uploads
+- Searching in French, Spanish, German or Italian: English and Korean are
+  understood
 
 For earlier versions, see the
 [Pelli Instant changelog](https://github.com/Synapsr/Pelli-Instant/blob/main/CHANGELOG.md).

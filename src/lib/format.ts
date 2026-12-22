@@ -60,14 +60,6 @@ export function formatDuration(ms: number, language?: Language): string {
   return unit(s, 'second')
 }
 
-export function formatCaptureTime(ms: number, language?: Language, seconds = false): string {
-  const l = lang(language)
-  return cached(
-    `ct:${l}:${seconds}`,
-    () => new Intl.DateTimeFormat(localeOf(l), { hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, timeZone: 'UTC' }),
-  ).format(ms)
-}
-
 export function formatCaptureDate(ms: number, language?: Language): string {
   const l = lang(language)
   return cached(
@@ -84,29 +76,6 @@ export function formatCaptureDate(ms: number, language?: Language): string {
         timeZone: 'UTC',
       }),
   ).format(ms)
-}
-
-export function formatCaptureDay(ms: number, language?: Language): string {
-  const l = lang(language)
-  return cached(`cday:${l}`, () => new Intl.DateTimeFormat(localeOf(l), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })).format(ms)
-}
-
-const DAY_MS = 86_400_000
-
-export function spansSeveralDays(times: readonly (number | null)[]): boolean {
-  const days = new Set(times.filter((t): t is number => t !== null).map((t) => Math.floor(t / DAY_MS)))
-  return days.size > 1
-}
-
-export function formatTimeRange(start: number | null, end: number | null, language?: Language, withDay = false): string {
-  if (start === null) return ''
-  const a = formatCaptureTime(start, language)
-  const b = end === null ? a : formatCaptureTime(end, language)
-  if (!withDay) return b === a ? a : `${a} – ${b}`
-  const dayA = formatCaptureDay(start, language)
-  const sameDay = end === null || Math.floor(start / DAY_MS) === Math.floor(end / DAY_MS)
-  if (sameDay) return b === a ? `${dayA}, ${a}` : `${dayA}, ${a} – ${b}`
-  return `${dayA}, ${a} – ${formatCaptureDay(end, language)}, ${b}`
 }
 
 export function formatMonthShort(year: number, month: number, language?: Language): string {
@@ -132,14 +101,6 @@ export function formatDay(ms: number, language?: Language): string {
   const sameYear = new Date(ms).getFullYear() === new Date().getFullYear()
   return cached(`d:${l}:${sameYear}`, () =>
     new Intl.DateTimeFormat(localeOf(l), { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' }),
-  ).format(ms)
-}
-
-export function formatLongDay(ms: number, language?: Language): string {
-  const l = lang(language)
-  const sameYear = new Date(ms).getFullYear() === new Date().getFullYear()
-  return cached(`dl:${l}:${sameYear}`, () =>
-    new Intl.DateTimeFormat(localeOf(l), { day: 'numeric', month: 'long', year: sameYear ? undefined : 'numeric' }),
   ).format(ms)
 }
 

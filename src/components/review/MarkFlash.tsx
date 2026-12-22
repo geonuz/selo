@@ -58,30 +58,6 @@ function content(t: Translate, patch: Partial<UserMark>, reviewers: { a: string;
       </>
     )
   }
-  if (patch.stage === 'final') {
-    return (
-      <>
-        <CheckCircle2 className="size-[18px] text-[#f0ca8e]" strokeWidth={2.3} aria-hidden />
-        {t('verdict.selected')}
-      </>
-    )
-  }
-  if (patch.stage === 'shortlist') {
-    return (
-      <>
-        <Bookmark className="size-[18px] fill-sky-300 text-sky-300" strokeWidth={2.1} aria-hidden />
-        {t('verdict.alternative')}
-      </>
-    )
-  }
-  if (patch.stage === 'none' && patch.flag === undefined) {
-    return (
-      <>
-        <FlagOff className="size-4 text-white/60" aria-hidden />
-        {t('marks.flash.unflagged')}
-      </>
-    )
-  }
   if (patch.flag === 'pick') {
     return (
       <>

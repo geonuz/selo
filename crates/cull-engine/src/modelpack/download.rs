@@ -60,7 +60,7 @@ fn agent() -> ureq::Agent {
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .timeout_per_read(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
-        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::system::platform()))
+        .user_agent(format!("selo/{} ({})", env!("CARGO_PKG_VERSION"), crate::system::PLATFORM))
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
         .proxy(ureq::Proxy::try_from_env())
         .build()

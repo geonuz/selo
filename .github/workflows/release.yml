@@ -3,7 +3,6 @@ name: Release (Windows x64)
 # Windows-only release workflow: builds the NSIS installer and the portable ZIP
 # with DirectML GPU acceleration and publishes both on `v*` tags. A manual run
 # builds the same files as a workflow artifact and publishes nothing.
-# macOS is intentionally excluded until macOS testing hardware is available.
 on:
   push:
     tags:

@@ -316,8 +316,6 @@ mod tests {
             settings: CullSettings::default(),
             precision: Some(Precision::Standard),
             target_count: None,
-            reserve_count: 0,
-            event_type: cull_types::EventType::General,
             reviewer_a: String::new(),
             reviewer_b: String::new(),
             scene_labels: std::collections::BTreeMap::new(),

@@ -27,8 +27,6 @@ pub enum AnalysisError {
 
 pub type Result<T> = std::result::Result<T, AnalysisError>;
 
-pub const WORKING_LONG_EDGE: u32 = prep::WORK_LONG_EDGE as u32;
-
 pub const MIN_REGION_PX: u32 = 32;
 
 pub const MAX_REGION_PX: u32 = 640;
@@ -384,22 +382,6 @@ pub mod internals {
         std::hint::black_box((hash::phash(&g), hash::dhash(&g)));
         out.push(("hashes", ms(t)));
         out
-    }
-
-    pub fn region_debug(img: &RgbImage, region: NormRect) -> (f32, Option<f32>, u32) {
-        let (w, h) = (img.width() as f32, img.height() as f32);
-        let x0 = ((region.x * w).max(0.0)) as usize;
-        let y0 = ((region.y * h).max(0.0)) as usize;
-        let x1 = (((region.x + region.w) * w).min(w)) as usize;
-        let y1 = (((region.y + region.h) * h).min(h)) as usize;
-        let g = prep::luma_rect(img, x0, y0, x1, y1, MAX_REGION_PX as usize);
-        sharpness::region_focus(&g, None)
-    }
-
-    pub fn eye_debug(img: &RgbImage, face: &FaceObservation) -> Vec<(f32, Option<f32>, u32)> {
-        let Some((band, context)) = eye_regions(img, face) else { return Vec::new() };
-        let noise = sharpness::estimate_noise(&context);
-        band.iter().chain(std::iter::once(&context)).map(|g| sharpness::region_focus(g, noise)).collect()
     }
 
     pub fn width_to_score(width: f32) -> f32 {

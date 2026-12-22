@@ -12,7 +12,7 @@ import { useWorkspaceStore } from './workspace-store'
 const PROJECT = 'prj-lea-thomas'
 
 async function setup(override: Partial<CullApi> = {}, params = 'mockPlus=active') {
-  const mock = createMockApi({ thumbnails: false, storage: null, latency: 0, params: new URLSearchParams(params) })
+  const mock = createMockApi({ storage: null, latency: 0, params: new URLSearchParams(params) })
   setApi({ ...mock, ...override })
   const data = await mock.getProject(PROJECT)
   useReviewStore.getState().reset()
@@ -285,6 +285,20 @@ describe('review store', () => {
     expect(useReviewStore.getState().search.hits).toBeNull()
   })
 
+  it('tells which Korean words a search left out', async () => {
+    await setup()
+    const toasts: ToastInput[] = []
+    setNotifier((toast) => toasts.push(toast))
+    await useReviewStore.getState().runSearch('민수')
+    expect(useReviewStore.getState().search.unknownWords).toEqual(['민수'])
+    expect(toasts).toEqual([]) // the empty grid says it
+    await useReviewStore.getState().runSearch('민수 bouquet')
+    expect(toasts.map((toast) => toast.title)).toEqual([expect.stringContaining('민수')])
+    await useReviewStore.getState().runSearch('bouquet')
+    expect(useReviewStore.getState().search.unknownWords).toEqual([])
+    expect(toasts).toHaveLength(1)
+  })
+
   it('recomputes with a new sensitivity, keeping the photographer marks', async () => {
     await setup()
     const id = useReviewStore.getState().focusId as string
@@ -316,7 +330,6 @@ describe('review store', () => {
     await useReviewStore.getState().mark({ retouchNote: '팔뚝 정리' }, { ids: [b], advance: false })
 
     const s = useReviewStore.getState()
-    expect(s.stageCounts.noted).toBe(1)
     expect(s.photos[a].decision).toBe('alternative')
     expect(s.photos[b].decision).toBe('selected')
     expect(s.photos[b].mark.retouchNote).toBe('팔뚝 정리')
@@ -331,19 +344,17 @@ describe('review store', () => {
     s.setTab('selected')
     expect(useReviewStore.getState().visibleIds).toContain(b)
 
-    await useReviewStore.getState().updateProjectMeta({ targetCount: 60, reserveCount: 5, eventType: 'doljanchi' })
+    await useReviewStore.getState().updateProjectMeta({ targetCount: 60 })
     expect(useReviewStore.getState().project?.targetCount).toBe(60)
-    expect(useReviewStore.getState().project?.reserveCount).toBe(5)
-    expect(useReviewStore.getState().project?.eventType).toBe('doljanchi')
     const persisted = await mock.getProject(PROJECT)
     expect(persisted.project.targetCount).toBe(60)
-    expect(persisted.project.eventType).toBe('doljanchi')
   })
 
   it('supports 2-person joint mode voting, consensus filters, mutual promotion, and custom chapter labels', async () => {
     const { mock } = await setup()
     const allIds = useReviewStore.getState().visibleIds
-    const a = allIds.find((id) => useReviewStore.getState().photos[id].decision !== 'selected') as string
+    const { photos } = useReviewStore.getState()
+    const a = allIds.find((id) => photos[id].decision !== 'selected' && photos[id].mark.flag === 'none') as string
     const [b, c] = allIds.filter((id) => id !== a)
     useReviewStore.getState().setJointMode(true)
     useReviewStore.getState().setActiveReviewer('a')

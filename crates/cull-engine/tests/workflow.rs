@@ -569,7 +569,7 @@ fn choices_survive_a_restart_and_removing_the_project_keeps_the_photos() {
     let engine = engine_in(tmp.path());
     let project = call(&engine, "open_folder", json!({ "path": shoot, "recursive": true }));
     let id = &project["id"];
-    let meta = json!({ "targetCount": 2, "eventType": "wedding", "reviewerA": "신부", "reviewerB": "신랑" });
+    let meta = json!({ "targetCount": 2, "reviewerA": "신부", "reviewerB": "신랑" });
     call(&engine, "update_project_meta", json!({ "projectId": id, "patch": meta }));
     engine.analyze_blocking(id.as_str().unwrap(), CullSettings::default()).unwrap();
     let photo = call(&engine, "get_project", json!({ "projectId": id }))["photos"][0]["id"].clone();

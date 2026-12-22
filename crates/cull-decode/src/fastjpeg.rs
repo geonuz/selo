@@ -118,11 +118,13 @@ struct Bits<'a> {
     acc: u64,
     n: u32,
     stopped: bool,
+    /// Zero bits added after the end of the data.
+    padding: u32,
 }
 
 impl<'a> Bits<'a> {
     fn new(data: &'a [u8], pos: usize) -> Bits<'a> {
-        Bits { data, pos, acc: 0, n: 0, stopped: false }
+        Bits { data, pos, acc: 0, n: 0, stopped: false, padding: 0 }
     }
 
     #[inline(always)]
@@ -146,6 +148,7 @@ impl<'a> Bits<'a> {
         }
         while self.n <= 56 {
             let byte = if self.stopped {
+                self.padding += 8;
                 0
             } else {
                 match self.data.get(self.pos) {
@@ -156,6 +159,7 @@ impl<'a> Bits<'a> {
                         }
                         _ => {
                             self.stopped = true;
+                            self.padding += 8;
                             0
                         }
                     },
@@ -165,6 +169,7 @@ impl<'a> Bits<'a> {
                     }
                     None => {
                         self.stopped = true;
+                        self.padding += 8;
                         0
                     }
                 }
@@ -179,6 +184,12 @@ impl<'a> Bits<'a> {
         if self.n < 32 {
             self.refill();
         }
+    }
+
+    /// The decoder used bits that are not in the file: the photo is cut short.
+    #[inline(always)]
+    fn past_the_end(&self) -> bool {
+        self.n < self.padding
     }
 
     #[inline(always)]
@@ -225,6 +236,7 @@ impl<'a> Bits<'a> {
         self.acc = 0;
         self.n = 0;
         self.stopped = false;
+        self.padding = 0;
         while let Some(&b) = self.data.get(self.pos) {
             if b == 0xFF {
                 match self.data.get(self.pos + 1) {
@@ -540,6 +552,9 @@ fn scan<const BS: usize>(bits: &mut Bits, planes: &mut [Plane], g: &Geometry) ->
                     }
                 }
             }
+            if bits.past_the_end() {
+                return Err(BadData);
+            }
             done += 1;
             if g.restart > 0 && done.is_multiple_of(g.restart) && done < total {
                 bits.restart();
@@ -819,6 +834,17 @@ mod tests {
         }
         assert!(decode_reduced(b"\xFF\xD8\xFF\xD9", 4).is_err());
         assert!(decode_reduced(&data, 3).is_err());
+    }
+
+    #[test]
+    fn a_cut_photo_is_refused_but_a_missing_end_marker_is_not() {
+        let data = jpeg(640, 480);
+        for d in [2, 4, 8] {
+            assert!(decode_reduced(&data[..data.len() / 2], d).is_err());
+            assert!(decode_reduced(&data[..data.len() - 40], d).is_err());
+            let whole = decode_reduced(&data, d).unwrap();
+            assert_eq!(decode_reduced(&data[..data.len() - 2], d).unwrap(), whole);
+        }
     }
 
     fn truth(data: &[u8], d: u32) -> RgbImage {

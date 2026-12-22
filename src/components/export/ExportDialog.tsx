@@ -44,6 +44,12 @@ export const DEFAULT_EXPORT: ExportOptions = {
 
 let remembered: ExportOptions | null = null
 
+/** Moving files is asked for each time: its switch may sit in the closed section. */
+export function startingOptions(last: ExportOptions | null): ExportOptions {
+  const base = last ?? DEFAULT_EXPORT
+  return { ...base, moveRejected: { ...base.moveRejected, enabled: false } }
+}
+
 export function ExportDialog() {
   const open = useAppStore((s) => s.dialog === 'export')
   const close = useAppStore((s) => s.closeDialog)
@@ -148,12 +154,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const phase = useExportStore((s) => s.phase)
   const run = useExportStore((s) => s.run)
 
-  const [options, setOptions] = useState<ExportOptions>(() => {
-    const base = remembered ?? DEFAULT_EXPORT
-    const savedScope = base.scope ?? 'selected'
-    if (savedScope === 'selectedAndAlternative') return base
-    return { ...base, scope: 'selected' }
-  })
+  const [options, setOptions] = useState<ExportOptions>(() => startingOptions(remembered))
   const [separator, setSeparator] = useState<'newline' | 'comma'>('newline')
   const [withExtension, setWithExtension] = useState(false)
   const [includeNotes, setIncludeNotes] = useState(true)
@@ -167,7 +168,7 @@ function ExportContent({ onClose }: { onClose: () => void }) {
   const scope: ExportScope = options.scope ?? 'selected'
 
   const { counts, scopedPhotos, scopedBytes } = useMemo(() => {
-    const c = { selected: 0, alternative: 0, toReview: 0, rejected: 0, total: 0, raw: 0, final: 0, shortlistAndFinal: 0 }
+    const c = { selected: 0, alternative: 0, toReview: 0, rejected: 0, total: 0, raw: 0 }
     const scoped = []
     let bytes = 0
     for (const id of dateOrder) {
@@ -175,12 +176,6 @@ function ExportContent({ onClose }: { onClose: () => void }) {
       if (!p) continue
       c.total += 1
       if (p.hasRaw) c.raw += 1
-      if (p.mark.stage === 'final') {
-        c.final += 1
-        c.shortlistAndFinal += 1
-      } else if (p.mark.stage === 'shortlist') {
-        c.shortlistAndFinal += 1
-      }
       if (p.status === 'analyzed') c[p.decision] += 1
       if (matchesExportScope(p, scope)) {
         scoped.push(p)

@@ -20,7 +20,6 @@ import { LICENCES } from '@/lib/licences'
 import { GITHUB_URL } from '@/lib/links'
 import { UpdateSettings } from '@/components/update/UpdateSettings'
 import { playSound } from '@/lib/sound'
-import { isMac } from '@/lib/platform'
 import { useAppStore, type SettingsTab } from '@/store/app-store'
 import { usePackStore } from '@/store/pack-store'
 import { usePrefsStore } from '@/store/prefs-store'
@@ -185,7 +184,7 @@ function CachePanel() {
       <PanelTitle>{t('settings.nav.cache')}</PanelTitle>
       <Row label={t('settings.cache.location')} hint={<span className="selectable font-mono text-[11px]">{settings.cacheDir}</span>}>
         <Button size="sm" variant="light" radius="lg" startContent={<FolderSearch className="size-4" />} onPress={() => void api().revealInFolder(settings.cacheDir)}>
-          {isMac() ? t('common.revealInFinder') : t('common.revealInExplorer')}
+          {t('common.revealInExplorer')}
         </Button>
       </Row>
       <Row label={t('settings.cache.size')} hint={t('settings.cache.clearHint')}>
@@ -216,7 +215,7 @@ function AboutPanel() {
   const info = useAppStore((s) => s.appInfo)
   const startOnboarding = useAppStore((s) => s.startOnboarding)
   if (!info) return null
-  const platform = { macos: 'macOS', windows: 'Windows', linux: 'Linux', web: 'Web' }[info.platform]
+  const platform = { windows: 'Windows', web: 'Web' }[info.platform]
   return (
     <div>
       <div className="flex items-center justify-between">

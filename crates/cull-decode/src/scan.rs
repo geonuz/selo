@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -204,27 +205,14 @@ pub(crate) fn asset_id(rel_path: &str) -> String {
     sha1_smol::Sha1::from(rel_path.to_ascii_lowercase().as_bytes()).digest().to_string()
 }
 
-#[cfg(windows)]
 fn is_hidden_meta(meta: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
     const HIDDEN: u32 = 0x2;
     const SYSTEM: u32 = 0x4;
     meta.file_attributes() & (HIDDEN | SYSTEM) != 0
 }
 
-#[cfg(not(windows))]
-fn is_hidden_meta(_meta: &fs::Metadata) -> bool {
-    false
-}
-
-#[cfg(windows)]
 fn is_hidden_entry(entry: &fs::DirEntry) -> bool {
     entry.metadata().map(|m| is_hidden_meta(&m)).unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-fn is_hidden_entry(_entry: &fs::DirEntry) -> bool {
-    false
 }
 
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {

@@ -1,113 +1,39 @@
+use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+};
+
+pub const PLATFORM: &str = "windows";
+
 fn half_cores(cores: usize) -> usize {
     (cores / 2).max(2)
 }
 
-pub fn efficiency_cores() -> Option<usize> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut n: libc::c_int = 0;
-        let mut len = std::mem::size_of::<libc::c_int>();
-        let name = c"hw.perflevel1.logicalcpu";
-        // SAFETY: the value is a C int; buffer and length match it.
-        let ok = unsafe {
-            libc::sysctlbyname(name.as_ptr(), (&mut n as *mut libc::c_int).cast(), &mut len, std::ptr::null_mut(), 0)
-        };
-        (ok == 0 && n > 0).then_some(n as usize)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
-}
-
 pub fn background_threads() -> usize {
-    efficiency_cores().unwrap_or_else(|| half_cores(cpu_cores())).clamp(1, 32)
+    half_cores(cpu_cores()).clamp(1, 32)
 }
 
-/// Background QoS keeps macOS threads on the efficiency cores; Windows gets below-normal priority.
+/// Background work gets below-normal priority.
 pub fn set_worker_priority(background: bool) {
-    #[cfg(target_os = "macos")]
-    {
-        let class = if background {
-            libc::qos_class_t::QOS_CLASS_BACKGROUND
-        } else {
-            libc::qos_class_t::QOS_CLASS_USER_INITIATED
-        };
-        // SAFETY: plain call on the current thread with a valid class.
-        let rc = unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
-        if rc != 0 {
-            log::debug!("pthread_set_qos_class_self_np failed: {rc}");
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
-        };
-        let priority = if background { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_NORMAL };
-        // SAFETY: the pseudo-handle of the current thread is always valid.
-        unsafe {
-            SetThreadPriority(GetCurrentThread(), priority);
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = background;
+    let priority = if background { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_NORMAL };
+    // SAFETY: the pseudo-handle of the current thread is always valid.
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), priority);
     }
 }
 
 pub fn total_memory_bytes() -> Option<u64> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut size: u64 = 0;
-        let mut len = std::mem::size_of::<u64>();
-        let name = c"hw.memsize";
-        // SAFETY: `hw.memsize` is a u64; buffer and length match it.
-        let ok = unsafe {
-            libc::sysctlbyname(name.as_ptr(), (&mut size as *mut u64).cast(), &mut len, std::ptr::null_mut(), 0)
-        };
-        (ok == 0 && size > 0).then_some(size)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        // SAFETY: plain C struct, `dwLength` set as the API requires.
-        unsafe {
-            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
-            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-            (GlobalMemoryStatusEx(&mut status) != 0).then_some(status.ullTotalPhys)
-        }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let kib: u64 = text.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse().ok()?;
-        Some(kib * 1024)
+    // SAFETY: plain C struct, `dwLength` set as the API requires.
+    unsafe {
+        let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (GlobalMemoryStatusEx(&mut status) != 0).then_some(status.ullTotalPhys)
     }
 }
 
 pub fn cpu_cores() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
-}
-
-pub fn platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "windows") {
-        "windows"
-    } else {
-        "linux"
-    }
-}
-
-pub fn os() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "mac"
-    } else if cfg!(target_os = "windows") {
-        "windows"
-    } else {
-        "linux"
-    }
 }
 
 pub fn arch() -> &'static str {
@@ -127,13 +53,9 @@ pub struct KeepAwake {
 
 impl KeepAwake {
     pub fn new(_reason: &str) -> KeepAwake {
-        #[cfg(target_os = "windows")]
-        {
-            use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
-            // SAFETY: plain call that only sets flags of the current thread.
-            unsafe {
-                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
-            }
+        // SAFETY: plain call that only sets flags of the current thread.
+        unsafe {
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
         }
         KeepAwake { _thread: std::marker::PhantomData }
     }
@@ -141,12 +63,9 @@ impl KeepAwake {
 
 impl Drop for KeepAwake {
     fn drop(&mut self) {
-        #[cfg(target_os = "windows")]
         // SAFETY: as in `new`, on the same thread (the guard is not `Send`).
         unsafe {
-            windows_sys::Win32::System::Power::SetThreadExecutionState(
-                windows_sys::Win32::System::Power::ES_CONTINUOUS,
-            );
+            SetThreadExecutionState(ES_CONTINUOUS);
         }
     }
 }
@@ -161,9 +80,6 @@ mod tests {
         assert_eq!((half_cores(10), half_cores(2)), (5, 2));
         assert!(total_memory_bytes().is_some_and(|m| m > GIB));
         assert!((1..=32).contains(&background_threads()));
-        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            assert!(efficiency_cores().is_some_and(|e| e < cpu_cores()));
-        }
         std::thread::spawn(|| set_worker_priority(true)).join().unwrap();
     }
 

@@ -11,7 +11,7 @@ describe('app store', () => {
   let toasts: ToastInput[]
 
   beforeEach(() => {
-    api = createMockApi({ thumbnails: false, storage: null, latency: 0, speed: 50 })
+    api = createMockApi({ storage: null, latency: 0, speed: 50 })
     setApi(api)
     toasts = []
     setNotifier((toast) => toasts.push(toast))

@@ -492,24 +492,6 @@ impl ColorLabel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub enum EventType {
-    #[default]
-    General,
-    Wedding,
-    Doljanchi,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum SelectionStage {
-    #[default]
-    None,
-    Shortlist,
-    Final,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 pub enum Vote {
     #[default]
     None,
@@ -523,8 +505,6 @@ pub struct UserMark {
     pub flag: Flag,
     pub rating: u8,
     pub label: ColorLabel,
-    #[serde(default)]
-    pub stage: SelectionStage,
     #[serde(default)]
     pub retouch_note: String,
     #[serde(default)]

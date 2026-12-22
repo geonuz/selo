@@ -34,7 +34,6 @@ fn main() {
         intra_threads: std::env::var("INTRA").ok().and_then(|s| s.parse().ok()).unwrap_or(1),
         text_search: mode == "search",
         checksum_cache_dir: None,
-        accelerator_cache_dir: None,
         memory_bytes: None,
     };
     let t = Instant::now();

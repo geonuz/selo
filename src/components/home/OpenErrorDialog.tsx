@@ -2,7 +2,6 @@ import { Button, Modal, ModalBody, ModalContent, ModalFooter } from '@heroui/rea
 import { FolderLock, FolderX, ImageOff, TriangleAlert } from 'lucide-react'
 import { IconBox } from '@/components/ui/IconBox'
 import { useT } from '@/lib/i18n'
-import { isMac } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 
 export function OpenErrorDialog() {
@@ -21,7 +20,7 @@ export function OpenErrorDialog() {
           icon: FolderLock,
           tone: 'warning' as const,
           title: t('errors.permissionDeniedTitle'),
-          body: isMac() ? t('errors.permissionDeniedMac') : t('errors.permissionDeniedOther'),
+          body: t('errors.permissionDenied'),
         }
       case 'notFound':
         return { icon: FolderX, tone: 'warning' as const, title: t('errors.generic'), body: t('errors.notFound') }

@@ -335,7 +335,6 @@ mod tests {
         assert!(!dir.path().join(WORK).exists());
     }
 
-    #[cfg(windows)]
     #[test]
     fn the_new_version_must_start() {
         let dir = tempfile::tempdir().unwrap();

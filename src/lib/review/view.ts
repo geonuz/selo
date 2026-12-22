@@ -2,7 +2,6 @@ import type { PhotoView, Reason, SimilarGroup } from '@/lib/contract'
 
 export type FilterTab = 'selected' | 'alternative' | 'toReview' | 'rejected' | 'all' | 'duplicates'
 export type SortKey = 'date' | 'score' | 'name' | 'relevance'
-export type FunnelFilter = 'all' | 'shortlist' | 'final'
 export type ConsensusFilter = 'all' | 'bothPick' | 'onePick' | 'vetoed'
 
 export const TABS: FilterTab[] = ['selected', 'alternative', 'toReview', 'rejected', 'all', 'duplicates']
@@ -22,9 +21,6 @@ export interface ViewFilters {
   tab: FilterTab
   sort: SortKey
   reason: Reason | null
-  sceneId: number | null
-  camera: string | null
-  funnel: FunnelFilter
   consensus: ConsensusFilter
   stackGroups: boolean
   expanded: Readonly<Record<number, true>>
@@ -42,9 +38,6 @@ export const DEFAULT_FILTERS: ViewFilters = {
   tab: 'all',
   sort: 'date',
   reason: null,
-  sceneId: null,
-  camera: null,
-  funnel: 'all',
   consensus: 'all',
   stackGroups: true,
   expanded: {},
@@ -63,15 +56,15 @@ function hasReason(photo: PhotoView, reason: Reason): boolean {
 
 export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits): boolean {
   if (hits && hits[photo.id] === undefined) return false
-  if (filters.sceneId !== null && photo.sceneId !== filters.sceneId) return false
-  if (filters.camera !== null && (photo.exif.camera ?? '') !== filters.camera) return false
   if (filters.reason !== null && !hasReason(photo, filters.reason)) return false
-  if (filters.funnel === 'shortlist' && (photo.decision === 'rejected' || (photo.mark.stage !== 'shortlist' && photo.mark.stage !== 'final'))) return false
-  if (filters.funnel === 'final' && (photo.decision === 'rejected' || photo.mark.stage !== 'final')) return false
-  if (filters.consensus === 'bothPick' && !(photo.mark.voteA === 'pick' && photo.mark.voteB === 'pick')) return false
-  if (filters.consensus === 'onePick' && (photo.mark.voteA === 'pick') === (photo.mark.voteB === 'pick')) return false
-  if (filters.consensus === 'vetoed' && photo.mark.voteA !== 'veto' && photo.mark.voteB !== 'veto') return false
-  return true
+  return filters.consensus === 'all' || consensusOf(photo) === filters.consensus
+}
+
+/** A veto wins over the other reviewer's pick. */
+function consensusOf({ mark: { voteA, voteB } }: PhotoView): Exclude<ConsensusFilter, 'all'> | null {
+  if (voteA === 'veto' || voteB === 'veto') return 'vetoed'
+  if (voteA === 'pick' && voteB === 'pick') return 'bothPick'
+  return voteA === 'pick' || voteB === 'pick' ? 'onePick' : null
 }
 
 export interface ConsensusCounts {
@@ -81,56 +74,6 @@ export interface ConsensusCounts {
   votedA: number
   votedB: number
   promotableMutual: number
-}
-
-export function computeConsensusCounts(photos: Readonly<Record<string, PhotoView>>): ConsensusCounts {
-  let bothPick = 0
-  let onePick = 0
-  let vetoed = 0
-  let votedA = 0
-  let votedB = 0
-  let promotableMutual = 0
-  for (const p of Object.values(photos)) {
-    const a = p.mark.voteA
-    const b = p.mark.voteB
-    if (a !== 'none') votedA += 1
-    if (b !== 'none') votedB += 1
-    if (a === 'pick' && b === 'pick') {
-      bothPick += 1
-      if (p.mark.flag !== 'reject' && p.decision !== 'selected') promotableMutual += 1
-    } else if (a === 'pick' || b === 'pick') {
-      onePick += 1
-    }
-    if (a === 'veto' || b === 'veto') vetoed += 1
-  }
-  return { bothPick, onePick, vetoed, votedA, votedB, promotableMutual }
-}
-
-export interface StageCounts {
-  selected: number
-  shortlist: number
-  final: number
-  noted: number
-}
-
-export function computeStageCounts(photos: Readonly<Record<string, PhotoView>>): StageCounts {
-  let selected = 0
-  let shortlist = 0
-  let final = 0
-  let noted = 0
-  for (const p of Object.values(photos)) {
-    if (p.status === 'analyzed' && p.decision === 'selected') selected += 1
-    if (p.decision !== 'rejected') {
-      if (p.mark.stage === 'final') {
-        final += 1
-        shortlist += 1
-      } else if (p.mark.stage === 'shortlist') {
-        shortlist += 1
-      }
-    }
-    if (p.mark.retouchNote.trim().length > 0) noted += 1
-  }
-  return { selected, shortlist, final, noted }
 }
 
 export function inTab(photo: PhotoView, tab: FilterTab): boolean {
@@ -265,36 +208,18 @@ export function computeGroupRows(data: ReviewData, filters: ViewFilters, hits: S
 
 export type TabCounts = Record<FilterTab, number>
 
-export function computeTabCounts(data: ReviewData, filters: ViewFilters, hits: SearchHits): TabCounts {
-  const counts: TabCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
-  const groupSizes = new Map<number, number>()
-  for (const id of data.dateOrder) {
-    const p = data.photos[id]
-    if (!p || !inScope(p, filters, hits)) continue
-    counts.all += 1
-    if (p.status !== 'analyzed') continue
-    counts[p.decision] += 1
-    const gid = groupIdOf(p)
-    if (gid !== null) groupSizes.set(gid, (groupSizes.get(gid) ?? 0) + 1)
-  }
-  let dupGroups = 0
-  for (const n of groupSizes.values()) if (n > 1) dupGroups += 1
-  counts.duplicates = dupGroups
-  return counts
-}
-
 export function computeAllCounts(
   data: ReviewData,
   filters: ViewFilters,
   hits: SearchHits,
 ): {
   tabCounts: TabCounts
-  stageCounts: StageCounts
+  selectedCount: number
   consensusCounts: ConsensusCounts
   tabReasonCounts: Partial<Record<Reason, number>>
 } {
   const tabCounts: TabCounts = { selected: 0, alternative: 0, toReview: 0, rejected: 0, all: 0, duplicates: 0 }
-  const stageCounts: StageCounts = { selected: 0, shortlist: 0, final: 0, noted: 0 }
+  let selectedCount = 0
   const consensusCounts: ConsensusCounts = { bothPick: 0, onePick: 0, vetoed: 0, votedA: 0, votedB: 0, promotableMutual: 0 }
   const tabReasonCounts: Partial<Record<Reason, number>> = {}
   const groupSizes = new Map<number, number>()
@@ -304,14 +229,8 @@ export function computeAllCounts(
     const p = data.photos[id]
     if (!p) continue
 
-    if (p.mark.retouchNote.trim().length > 0) stageCounts.noted += 1
     if (p.status === 'analyzed') {
-      if (p.decision === 'selected') {
-        stageCounts.selected += 1
-        stageCounts.final += 1
-      } else if (p.decision === 'alternative') {
-        stageCounts.shortlist += 1
-      }
+      if (p.decision === 'selected') selectedCount += 1
       if (wantReasons && p.decision === filters.tab) {
         const reasons = p.assessment?.reasons
         if (reasons && reasons.length > 0) {
@@ -331,14 +250,9 @@ export function computeAllCounts(
     const { voteA, voteB } = p.mark
     if (voteA !== 'none') consensusCounts.votedA += 1
     if (voteB !== 'none') consensusCounts.votedB += 1
-    if (voteA === 'veto' || voteB === 'veto') {
-      consensusCounts.vetoed += 1
-    } else if (voteA === 'pick' && voteB === 'pick') {
-      consensusCounts.bothPick += 1
-      if (p.mark.flag !== 'reject' && p.decision !== 'selected') consensusCounts.promotableMutual += 1
-    } else if (voteA === 'pick' || voteB === 'pick') {
-      consensusCounts.onePick += 1
-    }
+    const consensus = consensusOf(p)
+    if (consensus) consensusCounts[consensus] += 1
+    if (consensus === 'bothPick' && p.mark.flag !== 'reject' && p.decision !== 'selected') consensusCounts.promotableMutual += 1
 
     if (!inScope(p, filters, hits)) continue
     tabCounts.all += 1
@@ -352,30 +266,7 @@ export function computeAllCounts(
   for (const n of groupSizes.values()) if (n > 1) dupGroups += 1
   tabCounts.duplicates = dupGroups
 
-  return { tabCounts, stageCounts, consensusCounts, tabReasonCounts }
-}
-
-export function computeReasonCounts(photos: Iterable<PhotoView>): Partial<Record<Reason, number>> {
-  const counts: Partial<Record<Reason, number>> = {}
-  for (const p of photos) {
-    const reasons = p.assessment?.reasons
-    if (!reasons) continue
-    for (const r of reasons) {
-      const key = r === 'exactDuplicate' ? 'duplicate' : r
-      if (r === 'exactDuplicate' && reasons.includes('duplicate')) continue
-      counts[key] = (counts[key] ?? 0) + 1
-    }
-  }
-  return counts
-}
-
-export function computeCameraCounts(photos: Iterable<PhotoView>): { camera: string; count: number }[] {
-  const counts = new Map<string, number>()
-  for (const p of photos) {
-    const camera = p.exif.camera ?? ''
-    counts.set(camera, (counts.get(camera) ?? 0) + 1)
-  }
-  return [...counts.entries()].map(([camera, count]) => ({ camera, count })).sort((a, b) => b.count - a.count)
+  return { tabCounts, selectedCount, consensusCounts, tabReasonCounts }
 }
 
 export function sameIds(a: readonly string[], b: readonly string[]): boolean {

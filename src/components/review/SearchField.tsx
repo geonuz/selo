@@ -3,7 +3,6 @@ import { Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
-import { modLabel } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -81,7 +80,7 @@ export function SearchField({ autoFocus = false }: { autoFocus?: boolean }) {
           <X className="size-3.5" />
         </button>
       ) : (
-        <kbd className="hidden rounded-md border border-default-200 px-1.5 font-sans text-[10px] text-default-400 group-hover:inline dark:border-white/10">{modLabel()} F</kbd>
+        <kbd className="hidden rounded-md border border-default-200 px-1.5 font-sans text-[10px] text-default-400 group-hover:inline dark:border-white/10">Ctrl F</kbd>
       )}
     </div>
   )

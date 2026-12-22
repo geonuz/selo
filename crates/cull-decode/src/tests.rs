@@ -548,6 +548,19 @@ fn corrupt_inputs_never_panic() {
 }
 
 #[test]
+fn a_cut_photo_is_an_error() {
+    let dir = TempDir::new("cut");
+    let data = jpeg(640, 480);
+    let half = dir.write("half.jpg", &data[..data.len() / 2]);
+    let no_end_marker = dir.write("no-eoi.jpg", &data[..data.len() - 2]);
+    // Reduced and full size: two decoders.
+    for edge in [100, 640] {
+        assert!(load_preview(&source(&half), edge).is_err(), "{edge}");
+        assert!(load_preview(&source(&no_end_marker), edge).is_ok(), "{edge}");
+    }
+}
+
+#[test]
 fn hevc_cr3_is_unsupported() {
     let dir = TempDir::new("hevc");
     let mut hevc = b"\0\0\0\x14CISZ\0\0\0\0\0\0\x06\x80\0\0\x04\x38\0\0\0\xb0hvcC".to_vec();
@@ -634,19 +647,23 @@ fn scan_pairs_sidecars_and_skips() {
     assert!(matches!(scan_folder(&dir.0.join("nope"), &opts), Err(DecodeError::Io { .. })));
 }
 
-#[cfg(unix)]
 #[test]
 fn scan_never_escapes_through_symlinks() {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
     let dir = TempDir::new("symlinks");
     let outside = TempDir::new("symlinks-outside");
     outside.write("SECRET.jpg", b"x");
     outside.write("sub/OUT.jpg", b"x");
     let root = dir.0.join("shoot");
     dir.write("shoot/IMG_1.jpg", b"x");
-    std::os::unix::fs::symlink(outside.0.join("SECRET.jpg"), root.join("LINK_OUT.jpg")).unwrap();
-    std::os::unix::fs::symlink(outside.0.join("sub"), root.join("linked_dir")).unwrap();
-    std::os::unix::fs::symlink(root.join("IMG_1.jpg"), root.join("LINK_IN.jpg")).unwrap();
-    std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+    // Windows lets only administrators and developer mode create links.
+    if symlink_file(outside.0.join("SECRET.jpg"), root.join("LINK_OUT.jpg")).is_err() {
+        eprintln!("SKIP: no right to create links");
+        return;
+    }
+    symlink_dir(outside.0.join("sub"), root.join("linked_dir")).unwrap();
+    symlink_file(root.join("IMG_1.jpg"), root.join("LINK_IN.jpg")).unwrap();
+    symlink_dir(&root, root.join("loop")).unwrap();
     let all = scan_folder(&root, &ScanOptions::default()).unwrap();
     let rels: Vec<&str> = all.iter().map(|a| a.rel_path.as_str()).collect();
     assert_eq!(rels, vec!["IMG_1.jpg", "LINK_IN.jpg"]);

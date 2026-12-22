@@ -15,8 +15,8 @@ describe('pack failure details', () => {
   it('give the code, the message and the app', () => {
     const text = packFailureDetails(
       { status: 'failed', code: 'checkFailed', message: 'clip-l14-vision-int8: wrong results (correlation 0.412 with the reference, at least 0.85 expected)', receivedBytes: 1, totalBytes: 1 },
-      { version: '1.1.1', platform: 'macos', arch: 'aarch64' },
+      { version: '1.1.1', platform: 'windows', arch: 'x64' },
     )
-    expect(text).toBe('checkFailed — clip-l14-vision-int8: wrong results (correlation 0.412 with the reference, at least 0.85 expected)\nselo 1.1.1 · macos aarch64')
+    expect(text).toBe('checkFailed — clip-l14-vision-int8: wrong results (correlation 0.412 with the reference, at least 0.85 expected)\nselo 1.1.1 · windows x64')
   })
 })

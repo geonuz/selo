@@ -9,7 +9,6 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatNumber, formatRelative } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { isMac } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 
 function Count({ decision, value, label }: { decision: FinalDecision; value: number; label: string }) {
@@ -79,7 +78,7 @@ export const ProjectCard = memo(function ProjectCard({
             </DropdownTrigger>
             <DropdownMenu aria-label={t('home.projectMenu')} variant="flat">
               <DropdownItem key="reveal" startContent={<FolderSearch className="size-4" />} onPress={() => void api().revealInFolder(project.rootPath)}>
-                {isMac() ? t('common.revealInFinder') : t('common.revealInExplorer')}
+                {t('common.revealInExplorer')}
               </DropdownItem>
               <DropdownItem key="forget" startContent={<Trash2 className="size-4" />} className="text-danger" color="danger" onPress={() => setConfirm(true)}>
                 {t('home.forget')}

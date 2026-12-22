@@ -1,15 +1,11 @@
-//! DINOv2 stays in fp32: its int8 export returns garbage on x86 (cosine 0.13 to fp32). Nothing runs on
-//! the Neural Engine, whose fp16 path silently returns wrong values for these models.
+//! DINOv2 stays in fp32: its int8 export returns garbage on x86 (cosine 0.13 to fp32).
 
 use crate::clip::{self, ClipText, ClipVision};
 use crate::faces::{nms, Face};
 use crate::imgproc::{resize, RgbView};
 use crate::manifest;
-use crate::runtime::{
-    build_first, compiled_accelerators, default_pool_size, output_f32, CoreMlUnits, ModelOpts, ModelSource, Provider,
-    SessionPool,
-};
-use crate::{guard, Acceleration, MlError, Result, RuntimeOptions};
+use crate::runtime::{build_first, default_pool_size, output_f32, ModelOpts, ModelSource, SessionPool};
+use crate::{guard, MlError, Result, RuntimeOptions};
 use cull_types::{NormRect, SubjectKind, SubjectMask, SubjectObservation};
 use fast_image_resize::{FilterType, ResizeAlg};
 use ort::session::Session;
@@ -174,16 +170,7 @@ impl MaximumModels {
         let (_, text_path) = verified(dir, CLIP_TEXT)?;
 
         let (tag, path) = verified(dir, RFDETR)?;
-        let accels: Vec<Provider> = match opts.acceleration {
-            Acceleration::Accelerator => compiled_accelerators(),
-            _ => Vec::new(),
-        };
-        let o = ModelOpts {
-            candidates: &accels,
-            cache_dir: opts.accelerator_cache_dir.as_deref(),
-            coreml_units: CoreMlUnits::CpuAndGpu,
-            ..ModelOpts::cpu(heavy_threads.min(2))
-        };
+        let o = ModelOpts::cpu(heavy_threads.min(2));
         let (first, spec) = build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
         let rfdetr = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
         tags.push(tag.to_string());

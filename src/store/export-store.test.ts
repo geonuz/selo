@@ -17,7 +17,7 @@ const CONTEXT = { revealPath: '/Users/camille/Photos', rejectsFolder: '_selo_rej
 
 describe('export store: local export', () => {
   beforeEach(() => {
-    const api = createMockApi({ thumbnails: false, storage: null, latency: 0, speed: 50 })
+    const api = createMockApi({ storage: null, latency: 0, speed: 50 })
     setApi(api)
     useExportStore.getState().reset()
     useAppStore.setState({ settings: { ...MOCK_SETTINGS }, dialog: null })

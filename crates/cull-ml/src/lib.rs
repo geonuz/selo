@@ -19,11 +19,9 @@ pub use cull_types::HeadPose;
 use cull_types::{FaceObservation, MlObservations, NormPoint, NormRect};
 use image::RgbImage;
 use imgproc::{fit_long_side, resize, RgbView};
-use runtime::{build_first, compiled_accelerators, default_pool_size, ModelOpts, ModelSource, Provider, SessionPool};
+use runtime::{build_first, default_pool_size, ModelOpts, ModelSource, Provider, SessionPool};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-
-pub const EYE_STATE_MIN_IOD_PX: f32 = eyes::MIN_IOD_PX;
 
 pub const DETAIL_IOD_PX: f32 = 40.0;
 const DETAIL_MIN_CONFIDENCE: f32 = 0.8;
@@ -61,7 +59,6 @@ pub enum Acceleration {
     #[default]
     Auto,
     CpuOnly,
-    Accelerator,
 }
 
 #[derive(Debug, Clone)]
@@ -70,7 +67,6 @@ pub struct RuntimeOptions {
     pub intra_threads: usize,
     pub text_search: bool,
     pub checksum_cache_dir: Option<std::path::PathBuf>,
-    pub accelerator_cache_dir: Option<std::path::PathBuf>,
     pub memory_bytes: Option<u64>,
 }
 
@@ -81,7 +77,6 @@ impl Default for RuntimeOptions {
             intra_threads: 1,
             text_search: true,
             checksum_cache_dir: None,
-            accelerator_cache_dir: None,
             memory_bytes: None,
         }
     }
@@ -178,22 +173,11 @@ impl ModelSet {
             (None, _) => None,
         };
 
-        let accels: Vec<Provider> = match opts.acceleration {
-            Acceleration::CpuOnly => Vec::new(),
-            Acceleration::Accelerator => compiled_accelerators(),
-            Acceleration::Auto => compiled_accelerators().into_iter().filter(|p| *p != Provider::CoreMl).collect(),
-        };
-        let accel_cache = opts.accelerator_cache_dir.as_deref();
         let mut vision = None;
-        if !accels.is_empty() {
+        if cfg!(feature = "directml") && opts.acceleration == Acceleration::Auto {
             if let Some((entry, path)) = manifest::verify_file(dir, "clip-vision-fp16")? {
                 let src = ModelSource::File(path);
-                let o = ModelOpts {
-                    candidates: &accels,
-                    cpu_fallback: false,
-                    cache_dir: accel_cache,
-                    ..ModelOpts::cpu(intra)
-                };
+                let o = ModelOpts { provider: Provider::DirectMl, ..ModelOpts::cpu(intra) };
                 match build_first("clip-vision-fp16", src, None, &o) {
                     Ok((first, spec)) => {
                         standard_tags.push(format!("{}-{}", entry.tag, clip::PREPROCESS_TAG));

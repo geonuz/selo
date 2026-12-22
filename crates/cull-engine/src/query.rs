@@ -1,369 +1,7 @@
-//! The CLIP text tower only understands English: known words are translated, the others pass through.
+//! The CLIP text tower only understands English: known Korean words are translated, the others are reported.
 
+/// Korean words and their English. An empty translation drops the word.
 const GLOSSARY: &[(&str, &str)] = &[
-    ("premiere danse", "first dance"),
-    ("ouverture de bal", "first dance"),
-    ("coucher de soleil", "sunset"),
-    ("lever de soleil", "sunrise"),
-    ("piece montee", "wedding cake"),
-    ("gateau de mariage", "wedding cake"),
-    ("vin d honneur", "cocktail reception"),
-    ("echange des alliances", "exchange of wedding rings"),
-    ("photo de groupe", "group photo"),
-    ("photos de groupe", "group photo"),
-    ("seance couple", "couple portrait"),
-    ("demoiselle d honneur", "bridesmaid"),
-    ("demoiselles d honneur", "bridesmaids"),
-    ("garcon d honneur", "groomsman"),
-    ("noir et blanc", "black and white"),
-    ("lancer de riz", "rice toss"),
-    ("lancer du bouquet", "bouquet toss"),
-    ("robe de mariee", "wedding dress"),
-    ("noeud papillon", "bow tie"),
-    ("lunettes de soleil", "sunglasses"),
-    ("hotel de ville", "town hall"),
-    ("mairie", "town hall"),
-    ("primer baile", "first dance"),
-    ("puesta de sol", "sunset"),
-    ("tarta nupcial", "wedding cake"),
-    ("blanco y negro", "black and white"),
-    ("dama de honor", "bridesmaid"),
-    ("vestido de novia", "wedding dress"),
-    ("gafas de sol", "sunglasses"),
-    ("erster tanz", "first dance"),
-    ("sonnenuntergang", "sunset"),
-    ("schwarz weiss", "black and white"),
-    ("primo ballo", "first dance"),
-    ("torta nuziale", "wedding cake"),
-    ("bianco e nero", "black and white"),
-    ("abito da sposa", "wedding dress"),
-    ("occhiali da sole", "sunglasses"),
-    ("tramonto", "sunset"),
-    ("mariee", "bride"),
-    ("marie", "groom"),
-    ("maries", "bride and groom"),
-    ("couple", "couple"),
-    ("enfant", "child"),
-    ("enfants", "children"),
-    ("bebe", "baby"),
-    ("famille", "family"),
-    ("invites", "guests"),
-    ("invite", "guest"),
-    ("pere", "father"),
-    ("mere", "mother"),
-    ("parents", "parents"),
-    ("grand-mere", "grandmother"),
-    ("grand-pere", "grandfather"),
-    ("temoin", "best man"),
-    ("temoins", "witnesses"),
-    ("pretre", "priest"),
-    ("homme", "man"),
-    ("femme", "woman"),
-    ("fille", "girl"),
-    ("garcon", "boy"),
-    ("amis", "friends"),
-    ("chien", "dog"),
-    ("perro", "dog"),
-    ("hund", "dog"),
-    ("cane", "dog"),
-    ("neonato", "baby"),
-    ("novia", "bride"),
-    ("novio", "groom"),
-    ("novios", "bride and groom"),
-    ("nino", "child"),
-    ("ninos", "children"),
-    ("familia", "family"),
-    ("braut", "bride"),
-    ("brautigam", "groom"),
-    ("brautpaar", "bride and groom"),
-    ("kind", "child"),
-    ("kinder", "children"),
-    ("familie", "family"),
-    ("gaste", "guests"),
-    ("sposa", "bride"),
-    ("sposo", "groom"),
-    ("sposi", "bride and groom"),
-    ("bambino", "child"),
-    ("bambini", "children"),
-    ("famiglia", "family"),
-    ("ospiti", "guests"),
-    ("bouquet", "bouquet of flowers"),
-    ("fleurs", "flowers"),
-    ("fleur", "flower"),
-    ("alliance", "wedding ring"),
-    ("alliances", "wedding rings"),
-    ("bague", "ring"),
-    ("bagues", "rings"),
-    ("gateau", "cake"),
-    ("champagne", "champagne"),
-    ("verre", "glass"),
-    ("verres", "glasses"),
-    ("table", "table"),
-    ("voiture", "car"),
-    ("maquillage", "makeup"),
-    ("coiffure", "hairstyle"),
-    ("decoration", "decoration"),
-    ("bougies", "candles"),
-    ("bougie", "candle"),
-    ("ramo", "bouquet of flowers"),
-    ("flores", "flowers"),
-    ("anillos", "rings"),
-    ("anillo", "ring"),
-    ("tarta", "cake"),
-    ("coche", "car"),
-    ("brautstrauss", "bridal bouquet"),
-    ("blumen", "flowers"),
-    ("ringe", "rings"),
-    ("ring", "ring"),
-    ("torte", "cake"),
-    ("kuchen", "cake"),
-    ("auto", "car"),
-    ("fiori", "flowers"),
-    ("anelli", "rings"),
-    ("anello", "ring"),
-    ("torta", "cake"),
-    ("macchina", "car"),
-    ("robe", "dress"),
-    ("voile", "veil"),
-    ("costume", "suit"),
-    ("chaussures", "shoes"),
-    ("chaussure", "shoe"),
-    ("haut", "top"),
-    ("chemise", "shirt"),
-    ("tee-shirt", "t-shirt"),
-    ("veste", "jacket"),
-    ("manteau", "coat"),
-    ("pantalon", "trousers"),
-    ("jupe", "skirt"),
-    ("chapeau", "hat"),
-    ("cravate", "tie"),
-    ("lunettes", "glasses"),
-    ("vestido", "dress"),
-    ("camisa", "shirt"),
-    ("camiseta", "t-shirt"),
-    ("chaqueta", "jacket"),
-    ("abrigo", "coat"),
-    ("pantalones", "trousers"),
-    ("falda", "skirt"),
-    ("sombrero", "hat"),
-    ("corbata", "tie"),
-    ("pajarita", "bow tie"),
-    ("gafas", "glasses"),
-    ("velo", "veil"),
-    ("zapatos", "shoes"),
-    ("traje", "suit"),
-    ("kleid", "dress"),
-    ("brautkleid", "wedding dress"),
-    ("oberteil", "top"),
-    ("hemd", "shirt"),
-    ("jacke", "jacket"),
-    ("mantel", "coat"),
-    ("hose", "trousers"),
-    ("hut", "hat"),
-    ("krawatte", "tie"),
-    ("fliege", "bow tie"),
-    ("brille", "glasses"),
-    ("sonnenbrille", "sunglasses"),
-    ("schleier", "veil"),
-    ("schuhe", "shoes"),
-    ("anzug", "suit"),
-    ("abito", "dress"),
-    ("vestito", "dress"),
-    ("camicia", "shirt"),
-    ("maglietta", "t-shirt"),
-    ("giacca", "jacket"),
-    ("cappotto", "coat"),
-    ("pantaloni", "trousers"),
-    ("gonna", "skirt"),
-    ("cappello", "hat"),
-    ("cravatta", "tie"),
-    ("farfallino", "bow tie"),
-    ("occhiali", "glasses"),
-    ("scarpe", "shoes"),
-    ("rouge", "red"),
-    ("bleu", "blue"),
-    ("vert", "green"),
-    ("jaune", "yellow"),
-    ("noir", "black"),
-    ("blanc", "white"),
-    ("blanche", "white"),
-    ("violet", "purple"),
-    ("violette", "purple"),
-    ("gris", "gray"),
-    ("marron", "brown"),
-    ("brun", "brown"),
-    ("dore", "gold"),
-    ("argent", "silver"),
-    ("argente", "silver"),
-    ("rojo", "red"),
-    ("roja", "red"),
-    ("azul", "blue"),
-    ("verde", "green"),
-    ("amarillo", "yellow"),
-    ("amarilla", "yellow"),
-    ("negro", "black"),
-    ("negra", "black"),
-    ("blanco", "white"),
-    ("blanca", "white"),
-    ("rosa", "pink"),
-    ("morado", "purple"),
-    ("morada", "purple"),
-    ("lila", "purple"),
-    ("naranja", "orange"),
-    ("dorado", "gold"),
-    ("dorada", "gold"),
-    ("plateado", "silver"),
-    ("plateada", "silver"),
-    ("rot", "red"),
-    ("blau", "blue"),
-    ("grun", "green"),
-    ("gelb", "yellow"),
-    ("schwarz", "black"),
-    ("weiss", "white"),
-    ("grau", "gray"),
-    ("braun", "brown"),
-    ("silber", "silver"),
-    ("silbern", "silver"),
-    ("rosso", "red"),
-    ("rossa", "red"),
-    ("blu", "blue"),
-    ("azzurro", "blue"),
-    ("azzurra", "blue"),
-    ("giallo", "yellow"),
-    ("gialla", "yellow"),
-    ("nero", "black"),
-    ("nera", "black"),
-    ("bianco", "white"),
-    ("bianca", "white"),
-    ("viola", "purple"),
-    ("arancione", "orange"),
-    ("grigio", "gray"),
-    ("grigia", "gray"),
-    ("marrone", "brown"),
-    ("oro", "gold"),
-    ("argento", "silver"),
-    ("eglise", "church"),
-    ("plage", "beach"),
-    ("mer", "sea"),
-    ("montagne", "mountain"),
-    ("foret", "forest"),
-    ("jardin", "garden"),
-    ("chateau", "castle"),
-    ("salle", "hall"),
-    ("ville", "city"),
-    ("rue", "street"),
-    ("champ", "field"),
-    ("montagnes", "mountains"),
-    ("parc", "park"),
-    ("lac", "lake"),
-    ("riviere", "river"),
-    ("chapelle", "chapel"),
-    ("scene", "stage"),
-    ("iglesia", "church"),
-    ("capilla", "chapel"),
-    ("ayuntamiento", "town hall"),
-    ("municipio", "town hall"),
-    ("playa", "beach"),
-    ("mar", "sea"),
-    ("montana", "mountain"),
-    ("bosque", "forest"),
-    ("castillo", "castle"),
-    ("parque", "park"),
-    ("lago", "lake"),
-    ("rio", "river"),
-    ("calle", "street"),
-    ("ciudad", "city"),
-    ("campo", "field"),
-    ("restaurante", "restaurant"),
-    ("escenario", "stage"),
-    ("kirche", "church"),
-    ("kapelle", "chapel"),
-    ("rathaus", "town hall"),
-    ("standesamt", "town hall"),
-    ("strand", "beach"),
-    ("meer", "sea"),
-    ("berg", "mountain"),
-    ("berge", "mountains"),
-    ("wald", "forest"),
-    ("garten", "garden"),
-    ("schloss", "castle"),
-    ("burg", "castle"),
-    ("see", "lake"),
-    ("fluss", "river"),
-    ("strasse", "street"),
-    ("stadt", "city"),
-    ("feld", "field"),
-    ("buhne", "stage"),
-    ("chiesa", "church"),
-    ("cappella", "chapel"),
-    ("spiaggia", "beach"),
-    ("mare", "sea"),
-    ("montagna", "mountain"),
-    ("bosco", "forest"),
-    ("giardino", "garden"),
-    ("parco", "park"),
-    ("castello", "castle"),
-    ("fiume", "river"),
-    ("strada", "street"),
-    ("citta", "city"),
-    ("ristorante", "restaurant"),
-    ("palco", "stage"),
-    ("ceremonie", "ceremony"),
-    ("cortege", "wedding procession"),
-    ("danse", "dancing"),
-    ("danser", "dancing"),
-    ("bisou", "kiss"),
-    ("baiser", "kiss"),
-    ("rire", "laughing"),
-    ("rires", "laughing"),
-    ("sourire", "smiling"),
-    ("calin", "hug"),
-    ("etreinte", "hug"),
-    ("pleurs", "crying"),
-    ("larmes", "tears"),
-    ("emotion", "emotional moment"),
-    ("discours", "speech"),
-    ("toast", "toast"),
-    ("repas", "dinner"),
-    ("diner", "dinner"),
-    ("soiree", "party"),
-    ("fete", "party"),
-    ("preparatifs", "getting ready"),
-    ("habillage", "getting dressed"),
-    ("portrait", "portrait"),
-    ("groupe", "group of people"),
-    ("ceremonia", "ceremony"),
-    ("baile", "dancing"),
-    ("beso", "kiss"),
-    ("abrazo", "hug"),
-    ("sonrisa", "smiling"),
-    ("risa", "laughing"),
-    ("trauung", "wedding ceremony"),
-    ("tanz", "dancing"),
-    ("kuss", "kiss"),
-    ("umarmung", "hug"),
-    ("lacheln", "smiling"),
-    ("lachen", "laughing"),
-    ("rede", "speech"),
-    ("cerimonia", "ceremony"),
-    ("ballo", "dancing"),
-    ("bacio", "kiss"),
-    ("abbraccio", "hug"),
-    ("sorriso", "smiling"),
-    ("risata", "laughing"),
-    ("nuit", "night"),
-    ("soleil", "sun"),
-    ("pluie", "rain"),
-    ("neige", "snow"),
-    ("contre-jour", "backlit"),
-    ("silhouette", "silhouette"),
-    ("noche", "night"),
-    ("atardecer", "sunset"),
-    ("nieve", "snow"),
-    ("nacht", "night"),
-    ("schnee", "snow"),
-    ("notte", "night"),
-    ("neve", "snow"),
     ("신부대기실", "bride in bridal waiting room"),
     ("신부 대기실", "bride in bridal waiting room"),
     ("신부 입장", "bride walking down the aisle"),
@@ -529,12 +167,371 @@ const GLOSSARY: &[(&str, &str)] = &[
     ("은색", "silver"),
     ("실버", "silver"),
     ("베이지", "beige"),
-];
-
-const STOP_WORDS: &[&str] = &[
-    "le", "la", "les", "l", "un", "une", "des", "de", "du", "d", "et", "avec", "sur", "dans", "en", "au", "aux", "el",
-    "los", "las", "una", "y", "con", "del", "der", "die", "das", "ein", "eine", "und", "mit", "im", "il", "lo", "gli",
-    "e", "con", "nel", "della", "dei",
+    // People
+    ("임산부", "pregnant woman"),
+    ("임신", "pregnant woman"),
+    ("만삭", "pregnant woman"),
+    ("산모", "pregnant woman"),
+    ("신생아", "newborn baby"),
+    ("사람", "person"),
+    ("인물", "person"),
+    ("한 사람", "one person"),
+    ("혼자", "one person alone"),
+    ("두 사람", "two people"),
+    ("둘", "two people"),
+    ("세 사람", "three people"),
+    ("여러 사람", "group of people"),
+    ("많은 사람", "crowd of people"),
+    ("군중", "crowd of people"),
+    ("관객", "audience"),
+    ("손님", "guests"),
+    ("신혼부부", "newlyweds"),
+    ("연인", "couple"),
+    ("남편", "husband"),
+    ("아내", "wife"),
+    ("아들", "son"),
+    ("딸", "daughter"),
+    ("형제", "brothers"),
+    ("자매", "sisters"),
+    ("남매", "brother and sister"),
+    ("쌍둥이", "twins"),
+    ("조부모", "grandparents"),
+    ("손자", "grandson"),
+    ("손녀", "granddaughter"),
+    ("남성", "man"),
+    ("여성", "woman"),
+    ("소년", "boy"),
+    ("소녀", "girl"),
+    ("학생", "students"),
+    ("선생님", "teacher"),
+    ("사회자", "host with a microphone"),
+    ("사진사", "photographer"),
+    ("사진작가", "photographer"),
+    // Faces and actions
+    ("눈 감은", "closed eyes"),
+    ("눈감은", "closed eyes"),
+    ("눈을 감은", "closed eyes"),
+    ("눈 감긴", "closed eyes"),
+    ("눈이 감긴", "closed eyes"),
+    ("눈 감고", "closed eyes"),
+    ("눈을 감고", "closed eyes"),
+    ("웃는", "smiling"),
+    ("웃고", "smiling"),
+    ("우는", "crying"),
+    ("울고", "crying"),
+    ("행복", "happy"),
+    ("즐거운", "happy"),
+    ("슬픈", "sad"),
+    ("놀란", "surprised"),
+    ("춤추는", "dancing"),
+    ("춤추고", "dancing"),
+    ("댄스", "dancing"),
+    ("달리는", "running"),
+    ("달리기", "running"),
+    ("뛰는", "running"),
+    ("뛰어가는", "running"),
+    ("점프", "jumping"),
+    ("걷는", "walking"),
+    ("걷고", "walking"),
+    ("걸어가는", "walking"),
+    ("산책", "walking"),
+    ("앉은", "sitting"),
+    ("앉아", "sitting"),
+    ("서 있는", "standing"),
+    ("누운", "lying down"),
+    ("누워", "lying down"),
+    ("자는", "sleeping"),
+    ("잠든", "sleeping"),
+    ("안아주는", "hugging"),
+    ("껴안은", "hugging"),
+    ("껴안고", "hugging"),
+    ("안고", "holding in arms"),
+    ("손잡은", "holding hands"),
+    ("손 잡은", "holding hands"),
+    ("손잡고", "holding hands"),
+    ("손 잡고", "holding hands"),
+    ("노래", "singing"),
+    ("먹는", "eating"),
+    ("먹고", "eating"),
+    ("마시는", "drinking"),
+    ("박수", "clapping"),
+    ("박수치는", "clapping"),
+    ("인사", "greeting"),
+    ("큰절", "deep bow in traditional korean hanbok"),
+    ("기도", "praying"),
+    ("노는", "playing"),
+    ("놀고", "playing"),
+    ("놀이", "playing"),
+    ("던지는", "throwing"),
+    ("수영", "swimming"),
+    ("포즈", "posing"),
+    ("셀카", "selfie"),
+    ("손하트", "heart hand gesture"),
+    ("하트", "heart"),
+    ("브이", "peace sign"),
+    ("바라보는", "looking"),
+    ("보는", "looking"),
+    ("마주 보는", "looking at each other"),
+    ("마주보는", "looking at each other"),
+    ("축하", "celebration"),
+    // Events
+    ("결혼", "wedding"),
+    ("웨딩", "wedding"),
+    ("약혼", "engagement"),
+    ("프로포즈", "marriage proposal"),
+    ("폐백", "korean traditional wedding ceremony"),
+    ("전통혼례", "korean traditional wedding ceremony"),
+    ("돌사진", "korean first birthday baby portrait"),
+    ("생일", "birthday"),
+    ("생일 파티", "birthday party"),
+    ("생일파티", "birthday party"),
+    ("환갑", "60th birthday celebration"),
+    ("칠순", "70th birthday celebration"),
+    ("팔순", "80th birthday celebration"),
+    ("졸업", "graduation"),
+    ("졸업식", "graduation ceremony"),
+    ("입학식", "school entrance ceremony"),
+    ("파티", "party"),
+    ("축제", "festival"),
+    ("행사", "event"),
+    ("공연", "performance on stage"),
+    ("콘서트", "concert"),
+    ("운동회", "school sports day"),
+    ("운동", "sports"),
+    ("축구", "soccer"),
+    ("여행", "travel"),
+    ("캠핑", "camping"),
+    ("소풍", "picnic"),
+    ("크리스마스", "christmas"),
+    ("크리스마스 트리", "christmas tree"),
+    ("핼러윈", "halloween"),
+    ("할로윈", "halloween"),
+    // Food
+    ("음식", "food"),
+    ("요리", "food"),
+    ("식사", "meal"),
+    ("밥", "meal"),
+    ("접시", "plate"),
+    ("뷔페", "buffet"),
+    ("과일", "fruit"),
+    ("사과", "apple"),
+    ("딸기", "strawberries"),
+    ("호박", "pumpkin"),
+    ("채소", "vegetables"),
+    ("고기", "meat"),
+    ("디저트", "dessert"),
+    ("빵", "bread"),
+    ("떡", "korean rice cake"),
+    ("쿠키", "cookies"),
+    ("아이스크림", "ice cream"),
+    ("와인", "wine"),
+    ("맥주", "beer"),
+    ("술", "alcoholic drinks"),
+    ("커피", "coffee"),
+    ("음료", "drinks"),
+    ("컵", "cup"),
+    ("술잔", "wine glass"),
+    ("와인잔", "wine glass"),
+    // Things
+    ("선물", "gift"),
+    ("편지", "letter"),
+    ("카드", "card"),
+    ("청첩장", "wedding invitation"),
+    ("풍선", "balloons"),
+    ("장식", "decoration"),
+    ("리본", "ribbon"),
+    ("꽃가루", "confetti"),
+    ("불꽃놀이", "fireworks"),
+    ("폭죽", "confetti"),
+    ("조명", "lights"),
+    ("액자", "picture frame"),
+    ("인형", "doll"),
+    ("곰인형", "teddy bear"),
+    ("장난감", "toys"),
+    ("책", "book"),
+    ("의자", "chair"),
+    ("소파", "sofa"),
+    ("침대", "bed"),
+    ("거울", "mirror"),
+    ("창문", "window"),
+    ("창가", "by the window"),
+    ("문", "door"),
+    ("계단", "stairs"),
+    ("우산", "umbrella"),
+    ("가방", "bag"),
+    ("시계", "watch"),
+    ("마이크", "microphone"),
+    ("피아노", "piano"),
+    ("기타", "guitar"),
+    ("바이올린", "violin"),
+    ("악기", "musical instrument"),
+    ("카메라", "camera"),
+    ("휴대폰", "phone"),
+    ("핸드폰", "phone"),
+    ("스마트폰", "phone"),
+    ("유모차", "stroller"),
+    ("차", "car"),
+    ("웨딩카", "wedding car"),
+    ("자전거", "bicycle"),
+    ("오토바이", "motorcycle"),
+    ("버스", "bus"),
+    ("기차", "train"),
+    ("비행기", "airplane"),
+    ("보트", "boat"),
+    // Clothes
+    ("옷", "clothes"),
+    ("치마", "skirt"),
+    ("바지", "pants"),
+    ("청바지", "jeans"),
+    ("원피스", "dress"),
+    ("티셔츠", "t-shirt"),
+    ("교복", "school uniform"),
+    ("학사모", "graduation cap"),
+    ("하이힐", "high heels"),
+    ("맨발", "barefoot"),
+    ("수영복", "swimsuit"),
+    ("귀걸이", "earrings"),
+    ("목걸이", "necklace"),
+    ("왕관", "crown"),
+    ("티아라", "tiara"),
+    ("장갑", "gloves"),
+    // Animals
+    ("동물", "animal"),
+    ("반려동물", "pet"),
+    ("애완동물", "pet"),
+    ("개", "dog"),
+    ("말", "horse"),
+    ("말 타는", "riding a horse"),
+    ("승마", "riding a horse"),
+    ("토끼", "rabbit"),
+    ("오리", "duck"),
+    ("갈매기", "seagull"),
+    ("나비", "butterfly"),
+    ("물고기", "fish"),
+    // Nature and places
+    ("하늘", "sky"),
+    ("구름", "clouds"),
+    ("별", "stars"),
+    ("달", "moon"),
+    ("태양", "sun"),
+    ("햇빛", "sunlight"),
+    ("햇살", "sunlight"),
+    ("해돋이", "sunrise"),
+    ("일출", "sunrise"),
+    ("석양", "sunset"),
+    ("해질녘", "sunset"),
+    ("파도", "waves"),
+    ("모래", "sand"),
+    ("바닷가", "beach"),
+    ("호수", "lake"),
+    ("강", "river"),
+    ("강가", "riverside"),
+    ("계곡", "valley"),
+    ("폭포", "waterfall"),
+    ("섬", "island"),
+    ("들판", "field"),
+    ("풀밭", "grass field"),
+    ("잔디", "grass"),
+    ("잔디밭", "lawn"),
+    ("나무", "trees"),
+    ("나뭇잎", "leaves"),
+    ("장미", "roses"),
+    ("튤립", "tulips"),
+    ("해바라기", "sunflowers"),
+    ("벚꽃", "cherry blossoms"),
+    ("꽃밭", "flower field"),
+    ("단풍", "autumn leaves"),
+    ("낙엽", "fallen autumn leaves"),
+    ("갈대", "reeds"),
+    ("억새", "silver grass"),
+    ("눈사람", "snowman"),
+    ("눈 오는", "snowing"),
+    ("눈 내리는", "snowing"),
+    ("비 오는", "raining"),
+    ("비 내리는", "raining"),
+    ("길", "road"),
+    ("도로", "road"),
+    ("거리", "street"),
+    ("골목", "alley"),
+    ("다리", "bridge"),
+    ("도시", "city"),
+    ("건물", "building"),
+    ("야경", "city at night"),
+    ("집", "house"),
+    ("방", "room"),
+    ("거실", "living room"),
+    ("부엌", "kitchen"),
+    ("주방", "kitchen"),
+    ("실내", "indoors"),
+    ("실외", "outdoors"),
+    ("스튜디오", "photo studio"),
+    ("카페", "cafe"),
+    ("식당", "restaurant"),
+    ("레스토랑", "restaurant"),
+    ("호텔", "hotel"),
+    ("학교", "school"),
+    ("놀이터", "playground"),
+    ("놀이공원", "amusement park"),
+    ("수영장", "swimming pool"),
+    ("농장", "farm"),
+    ("무대", "stage"),
+    ("한옥", "traditional korean house"),
+    ("고궁", "korean palace"),
+    ("경복궁", "korean palace"),
+    // Time
+    ("봄", "spring"),
+    ("여름", "summer"),
+    ("가을", "autumn"),
+    ("겨울", "winter"),
+    ("아침", "morning"),
+    ("낮", "daytime"),
+    ("저녁", "evening"),
+    // Framing
+    ("얼굴", "face"),
+    ("손", "hands"),
+    ("발", "feet"),
+    ("클로즈업", "close-up"),
+    ("전신", "full body"),
+    ("옆모습", "side profile"),
+    ("그림자", "shadow"),
+    ("풍경", "landscape"),
+    ("독사진", "portrait of one person"),
+    ("증명사진", "id photo"),
+    ("흐린", "blurry"),
+    ("흔들린", "blurry"),
+    ("어두운", "dark"),
+    ("밝은", "bright"),
+    // Words that say nothing about the picture
+    ("사진", ""),
+    ("모습", ""),
+    ("장면", ""),
+    ("컷", ""),
+    ("스냅", ""),
+    ("있는", ""),
+    ("하는", ""),
+    ("찍은", ""),
+    ("나온", ""),
+    ("보이는", ""),
+    ("함께", ""),
+    ("같이", ""),
+    ("입은", ""),
+    ("신은", ""),
+    ("쓴", ""),
+    ("낀", ""),
+    ("든", ""),
+    ("들고", ""),
+    ("그리고", ""),
+    ("앞", ""),
+    ("옆", ""),
+    ("뒤", ""),
+    ("위", ""),
+    ("아래", ""),
+    ("안에", ""),
+    ("안에서", ""),
+    ("속", ""),
+    ("때", ""),
+    ("날", ""),
+    ("중인", ""),
 ];
 
 const COLOURS: &[&str] = &[
@@ -542,98 +539,25 @@ const COLOURS: &[&str] = &[
     "gold", "silver", "beige",
 ];
 
-const COLOURS_BEFORE: &[&str] = &[
-    "rot",
-    "blau",
-    "grun",
-    "gelb",
-    "schwarz",
-    "weiss",
-    "grau",
-    "braun",
-    "silber",
-    "silbern",
-    "빨간",
-    "빨강",
-    "빨간색",
-    "파란",
-    "파랑",
-    "파란색",
-    "초록",
-    "초록색",
-    "녹색",
-    "노란",
-    "노랑",
-    "노란색",
-    "검은",
-    "검정",
-    "검은색",
-    "하얀",
-    "하양",
-    "흰",
-    "흰색",
-    "분홍",
-    "분홍색",
-    "핑크",
-    "보라",
-    "보라색",
-    "주황",
-    "주황색",
-    "회색",
-    "갈색",
-    "금색",
-    "골드",
-    "은색",
-    "실버",
-    "베이지",
-];
-
-fn korean_stem(word: &str) -> Option<(&'static str, &'static str)> {
-    const PARTICLES: &[&str] =
-        &["에서", "으로", "이랑", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "랑", "로"];
-    if !word.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)) {
-        return None;
-    }
-    PARTICLES.iter().find_map(|p| {
-        let stem = word.strip_suffix(p)?;
-        if stem.chars().count() < 1 {
-            return None;
-        }
-        GLOSSARY.iter().copied().find(|&(key, _)| key == stem)
-    })
+fn is_hangul(c: char) -> bool {
+    ('\u{AC00}'..='\u{D7A3}').contains(&c)
 }
 
-fn fold(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars().flat_map(char::to_lowercase) {
-        match c {
-            'à' | 'â' | 'ä' | 'á' | 'ã' => out.push('a'),
-            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
-            'î' | 'ï' | 'í' | 'ì' => out.push('i'),
-            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => out.push('o'),
-            'ù' | 'û' | 'ü' | 'ú' => out.push('u'),
-            'ç' => out.push('c'),
-            'ñ' => out.push('n'),
-            'ß' => out.push_str("ss"),
-            'œ' => out.push_str("oe"),
-            'æ' => out.push_str("ae"),
-            '\'' | '’' | ',' | ';' | '.' | '!' | '?' | '"' | '«' | '»' | '(' | ')' => out.push(' '),
-            c => out.push(c),
-        }
-    }
-    out
+fn lookup(key: &str) -> Option<&'static str> {
+    GLOSSARY.iter().find(|(k, _)| *k == key).map(|&(_, en)| en)
 }
 
-/// Also a first name or an English word without its accent ("Marie", "scene").
-const ACCENT_REQUIRED: &[&str] = &["marie", "maries", "scene"];
-
-fn inflected_colour(word: &str) -> Option<(&'static str, &'static str)> {
-    ["s", "e", "es", "en", "er", "em"].iter().find_map(|end| {
-        let stem = word.strip_suffix(end)?;
-        GLOSSARY.iter().copied().find(|&(key, en)| key == stem && COLOURS.contains(&en))
-    })
+/// The word itself, then without its ending ("신부가", "축하하는"), then without the plural ("하객들이").
+fn translate_word(word: &str) -> Option<&'static str> {
+    const ENDINGS: &[&str] = &[
+        "에서", "으로", "이랑", "하고", "에게", "하는", "은", "는", "이", "가", "을", "를", "의", "에", "와", "과",
+        "랑", "로", "도", "만", "한",
+    ];
+    let stems = || std::iter::once(word).chain(ENDINGS.iter().filter_map(|e| word.strip_suffix(e)));
+    stems().find_map(lookup).or_else(|| stems().filter_map(|s| s.strip_suffix("들")).find_map(lookup))
 }
 
+/// A colour goes with the word after it.
 #[derive(Default)]
 struct Items {
     list: Vec<String>,
@@ -641,24 +565,14 @@ struct Items {
 }
 
 impl Items {
-    fn push(&mut self, item: String, colour_first: bool) {
-        let is_colour = |s: &str| COLOURS.contains(&s);
-        if is_colour(&item) {
-            match self.list.last_mut() {
-                Some(noun) if !colour_first && self.colour.is_none() && !is_colour(noun) => {
-                    *noun = format!("{item} {noun}")
-                }
-                _ => {
-                    self.list.extend(self.colour.take());
-                    self.colour = Some(item);
-                }
-            }
+    fn push(&mut self, item: &str) {
+        if COLOURS.contains(&item) {
+            self.list.extend(self.colour.replace(item.to_string()));
         } else {
-            let item = match self.colour.take() {
+            self.list.push(match self.colour.take() {
                 Some(colour) => format!("{colour} {item}"),
-                None => item,
-            };
-            self.list.push(item);
+                None => item.to_string(),
+            });
         }
     }
 
@@ -668,116 +582,93 @@ impl Items {
     }
 }
 
-pub fn to_clip_prompt(query: &str) -> String {
-    let folded = fold(query);
-    let words: Vec<&str> = folded.split_whitespace().collect();
-    let originals: Vec<String> = query
-        .split(|c: char| c.is_whitespace() || "'’,;.!?\"«»()".contains(c))
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    let accented = |i: usize| originals.get(i).is_some_and(|w| w.as_str() != words[i]);
+#[derive(Debug, PartialEq)]
+pub struct Prompt {
+    /// `None` when no word of the search is understood.
+    pub text: Option<String>,
+    /// Korean words that are not in the glossary.
+    pub unknown: Vec<String>,
+}
+
+pub fn to_clip_prompt(query: &str) -> Prompt {
+    if !query.contains(is_hangul) {
+        return Prompt { text: Some(query.trim().to_string()), unknown: Vec::new() };
+    }
+    let lower = query.to_lowercase();
+    let words: Vec<&str> =
+        lower.split(|c: char| c.is_whitespace() || "'’‘“”,;.!?\"«»()".contains(c)).filter(|w| !w.is_empty()).collect();
     let mut items = Items::default();
-    let mut translated = false;
+    let mut unknown = Vec::new();
     let mut i = 0;
-    'outer: while i < words.len() {
-        for n in (1..=4.min(words.len() - i)).rev() {
-            let phrase = words[i..i + n].join(" ");
-            if n == 1 && ACCENT_REQUIRED.contains(&phrase.as_str()) && !accented(i) {
-                continue;
-            }
-            let entry = GLOSSARY.iter().copied().find(|&(key, _)| key == phrase);
-            let matched =
-                entry
-                    .or_else(|| inflected_colour(&phrase))
-                    .or_else(|| if n == 1 { korean_stem(&phrase) } else { None });
-            if let Some((key, en)) = matched {
-                items.push(en.to_string(), COLOURS_BEFORE.contains(&key));
-                translated = true;
-                i += n;
-                continue 'outer;
-            }
+    while i < words.len() {
+        let phrase = (2..=4.min(words.len() - i)).rev().find_map(|n| Some((n, lookup(&words[i..i + n].join(" "))?)));
+        let (n, en) = phrase.unwrap_or((1, translate_word(words[i]).unwrap_or(words[i])));
+        if en.contains(is_hangul) {
+            unknown.push(en.to_string());
+        } else if !en.is_empty() {
+            items.push(en);
         }
-        if !STOP_WORDS.contains(&words[i]) {
-            items.push(words[i].to_string(), false);
-        } else {
-            translated = true;
-        }
-        i += 1;
+        i += n;
     }
-    let out = items.finish();
-    if !translated || out.is_empty() {
-        return query.trim().to_string();
-    }
-    format!("a photo of {}", out.join(", "))
+    let items = items.finish();
+    Prompt { text: (!items.is_empty()).then(|| format!("a photo of {}", items.join(", "))), unknown }
 }
 
 #[cfg(test)]
 mod tests {
     use super::to_clip_prompt;
 
-    #[test]
-    fn translates_photographer_queries() {
-        assert_eq!(to_clip_prompt("mariée bouquet"), "a photo of bride, bouquet of flowers");
-        assert_eq!(to_clip_prompt("Première danse des mariés"), "a photo of first dance, bride and groom");
-        assert_eq!(to_clip_prompt("gâteau"), "a photo of cake");
-        assert_eq!(to_clip_prompt("erster Tanz"), "a photo of first dance");
-        assert_eq!(to_clip_prompt("la novia con flores"), "a photo of bride, flowers");
-        assert_eq!(to_clip_prompt("coucher de soleil sur la plage"), "a photo of sunset, beach");
+    fn prompt(query: &str) -> String {
+        let prompt = to_clip_prompt(query);
+        assert!(prompt.unknown.is_empty(), "{query}: {:?}", prompt.unknown);
+        prompt.text.unwrap()
     }
 
     #[test]
-    fn colours_clothing_and_places() {
-        assert_eq!(to_clip_prompt("haut rouge"), "a photo of red top");
-        assert_eq!(to_clip_prompt("robe bleue"), "a photo of blue dress");
-        assert_eq!(to_clip_prompt("église"), "a photo of church");
-        assert_eq!(to_clip_prompt("plage coucher de soleil"), "a photo of beach, sunset");
-        assert_eq!(to_clip_prompt("mariée en robe blanche"), "a photo of bride, white dress");
-        assert_eq!(to_clip_prompt("nœud papillon noir"), "a photo of black bow tie");
-        assert_eq!(to_clip_prompt("chaussures noires et costume beige"), "a photo of black shoes, beige suit");
-        assert_eq!(to_clip_prompt("robe rose"), "a photo of rose dress");
-        assert_eq!(to_clip_prompt("rouge"), "a photo of red");
-        assert_eq!(to_clip_prompt("scène"), "a photo of stage");
-        assert_eq!(to_clip_prompt("câlin dans la neige"), "a photo of hug, snow");
-        assert_eq!(to_clip_prompt("vestido de novia"), "a photo of wedding dress");
-        assert_eq!(to_clip_prompt("camisa blanca y corbata roja"), "a photo of white shirt, red tie");
-        assert_eq!(to_clip_prompt("perro en la playa"), "a photo of dog, beach");
-        assert_eq!(to_clip_prompt("rotes Kleid"), "a photo of red dress");
-        assert_eq!(to_clip_prompt("Braut im weißen Kleid"), "a photo of bride, white dress");
-        assert_eq!(to_clip_prompt("Brautstrauß"), "a photo of bridal bouquet");
-        assert_eq!(to_clip_prompt("Standesamt"), "a photo of town hall");
-        assert_eq!(to_clip_prompt("abito rosso"), "a photo of red dress");
-        assert_eq!(to_clip_prompt("camicia bianca e cravatta nera"), "a photo of white shirt, black tie");
-        assert_eq!(to_clip_prompt("sposa con il cane"), "a photo of bride, dog");
-    }
-
-    #[test]
-    fn glossary_keys_are_folded_and_unique() {
+    fn glossary_keys_are_lower_case_and_unique() {
         let mut seen = std::collections::HashSet::new();
         for (key, _) in super::GLOSSARY {
-            assert_eq!(&super::fold(key), key, "{key}");
+            assert_eq!(&key.to_lowercase(), key, "{key}");
             assert!(seen.insert(key), "duplicate key {key}");
         }
     }
 
     #[test]
     fn translates_korean_event_queries() {
-        assert_eq!(to_clip_prompt("신부 부케"), "a photo of bride, bouquet of flowers");
-        assert_eq!(to_clip_prompt("신부대기실"), "a photo of bride in bridal waiting room");
-        assert_eq!(to_clip_prompt("빨간 한복"), "a photo of red traditional korean hanbok");
-        assert_eq!(to_clip_prompt("돌잡이 아기"), "a photo of korean first birthday doljabi ceremony, baby");
-        assert_eq!(to_clip_prompt("원판사진"), "a photo of formal group photo");
-        assert_eq!(to_clip_prompt("신부가 부케를"), "a photo of bride, bouquet of flowers");
-        assert_eq!(to_clip_prompt("하얀 웨딩드레스 뒷모습"), "a photo of white wedding dress, from behind");
+        assert_eq!(prompt("신부 부케"), "a photo of bride, bouquet of flowers");
+        assert_eq!(prompt("신부대기실"), "a photo of bride in bridal waiting room");
+        assert_eq!(prompt("빨간 한복"), "a photo of red traditional korean hanbok");
+        assert_eq!(prompt("돌잡이 아기"), "a photo of korean first birthday doljabi ceremony, baby");
+        assert_eq!(prompt("원판사진"), "a photo of formal group photo");
+        assert_eq!(prompt("신부가 부케를"), "a photo of bride, bouquet of flowers");
+        assert_eq!(prompt("하얀 웨딩드레스 뒷모습"), "a photo of white wedding dress, from behind");
+        assert_eq!(prompt("눈 감은 사람"), "a photo of closed eyes, person");
+        assert_eq!(prompt("하객들이 축하하는 사진"), "a photo of wedding guests, celebration");
+        assert_eq!(prompt("아들과 말"), "a photo of son, horse");
     }
 
     #[test]
-    fn keeps_english_and_names() {
-        assert_eq!(to_clip_prompt("a bride holding flowers"), "a bride holding flowers");
-        assert_eq!(to_clip_prompt("Léa et Thomas"), "a photo of lea, thomas");
-        assert_eq!(to_clip_prompt("Marie et Paul"), "a photo of marie, paul");
-        assert_eq!(to_clip_prompt("le marié"), "a photo of groom");
-        assert_eq!(to_clip_prompt("red roses"), "red roses");
-        assert_eq!(to_clip_prompt("night scene"), "night scene");
+    fn unknown_korean_words_are_reported_and_left_out() {
+        let known_and_not = to_clip_prompt("민수 신부");
+        assert_eq!(known_and_not.text.as_deref(), Some("a photo of bride"));
+        assert_eq!(known_and_not.unknown, ["민수"]);
+        let nothing_known = to_clip_prompt("민수 사진");
+        assert_eq!(nothing_known.text, None);
+        assert_eq!(nothing_known.unknown, ["민수"]);
+    }
+
+    #[test]
+    fn other_queries_reach_the_model_unchanged() {
+        for query in [
+            "a bride holding flowers",
+            "hut in the forest",
+            "people who see the bride",
+            "bride in robe",
+            "couple on the beach",
+            "Léa et Thomas",
+        ] {
+            assert_eq!(prompt(&format!(" {query} ")), query);
+        }
+        assert_eq!(prompt("신부 red dress"), "a photo of bride, red dress");
     }
 }

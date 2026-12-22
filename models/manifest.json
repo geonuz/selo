@@ -80,7 +80,7 @@
       "license": "MIT",
       "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
       "source": "OpenAI CLIP ViT-B/32, fp16 ONNX export by Xenova (transformers.js)",
-      "purpose": "Same image embedding in fp16, preferred when a GPU/NPU execution provider (CoreML, DirectML, CUDA) is compiled in and works; slow on CPU.",
+      "purpose": "Same image embedding in fp16, preferred when DirectML is compiled in and works; slow on CPU.",
       "required": false,
       "bundle": "gpu"
     },

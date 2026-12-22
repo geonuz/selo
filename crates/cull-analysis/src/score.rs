@@ -1,4 +1,5 @@
 use crate::exposure;
+use crate::group::{cosine_unit, norm};
 use crate::hash::{exact_copy_sets, CopyKey};
 use crate::{EmbeddingSpace, PhotoFacts};
 use cull_types::{
@@ -572,27 +573,114 @@ fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings
     d
 }
 
+/// Greedy choice of the `k` photos of `pool` to propose: score, a share for each scene, variety.
+/// Returns the ones left out.
+fn beyond_target<'a>(
+    k: usize,
+    pool: &[usize],
+    photos: &[PhotoFacts<'a>],
+    scored: &[Scored],
+    scenes: &[Scene],
+    index: &HashMap<&str, usize>,
+    key: impl Fn(usize) -> (f32, Option<i64>, &'a str),
+) -> Vec<usize> {
+    if pool.len() <= k {
+        return Vec::new();
+    }
+    let mut scene_of: Vec<u32> = vec![0; photos.len()];
+    for sc in scenes {
+        for id in &sc.photo_ids {
+            if let Some(&idx) = index.get(id.as_str()) {
+                scene_of[idx] = sc.id;
+            }
+        }
+    }
+    let mut scene_pool_counts: HashMap<u32, usize> = HashMap::new();
+    for &i in pool {
+        *scene_pool_counts.entry(scene_of[i]).or_default() += 1;
+    }
+    let active_scenes = scene_pool_counts.len().max(1);
+    let total_pool = pool.len() as f32;
+    let mut scene_quota: HashMap<u32, f32> = HashMap::new();
+    for (&sid, &cnt) in &scene_pool_counts {
+        let proportional = (cnt as f32 / total_pool) * k as f32;
+        let floor = if k >= active_scenes { 1.0 } else { 0.0 };
+        scene_quota.insert(sid, proportional.max(floor));
+    }
+    let mut scene_picked: HashMap<u32, usize> = HashMap::new();
+
+    let (s_min, s_max) = pool
+        .iter()
+        .map(|&i| scored[i].score)
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let s_span = (s_max - s_min).max(1.0);
+
+    let norms: Vec<f32> = pool.iter().map(|&i| photos[i].embedding.map(norm).unwrap_or(0.0)).collect();
+    let mut used = vec![false; pool.len()];
+    let mut max_sim = vec![0.0f32; pool.len()];
+
+    for _ in 0..k {
+        let mut best_pos: Option<usize> = None;
+        let mut best_util = f32::NEG_INFINITY;
+        for (pos, &idx) in pool.iter().enumerate() {
+            if used[pos] {
+                continue;
+            }
+            let norm_q = ((scored[idx].score - s_min) / s_span).clamp(0.0, 1.0);
+            let sid = scene_of[idx];
+            let quota = scene_quota.get(&sid).copied().unwrap_or(0.0);
+            let have = scene_picked.get(&sid).copied().unwrap_or(0) as f32;
+            let chapter_bonus =
+                if quota > 0.0 && have < quota { 0.18 * ((quota - have) / quota).clamp(0.0, 1.0) } else { 0.0 };
+            let sim_raw = max_sim[pos];
+            let redundancy = match photos[idx].embedding_space {
+                EmbeddingSpace::DinoV2 => ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0),
+                EmbeddingSpace::ClipB32 => ((sim_raw - 0.70) / 0.30).clamp(0.0, 1.0),
+            };
+            let util = 0.68 * norm_q + chapter_bonus - 0.24 * redundancy;
+            let better = match best_pos {
+                None => true,
+                Some(bp) => {
+                    if (util - best_util).abs() > 1e-6 {
+                        util > best_util
+                    } else {
+                        rank_cmp(key(idx), key(pool[bp])) == std::cmp::Ordering::Less
+                    }
+                }
+            };
+            if better {
+                best_util = util;
+                best_pos = Some(pos);
+            }
+        }
+        let Some(bp) = best_pos else { break };
+        used[bp] = true;
+        let chosen = pool[bp];
+        *scene_picked.entry(scene_of[chosen]).or_default() += 1;
+        if let Some(c_emb) = photos[chosen].embedding {
+            let c_norm = norms[bp];
+            let c_space = photos[chosen].embedding_space;
+            for (pos, &idx) in pool.iter().enumerate() {
+                if used[pos] || photos[idx].embedding_space != c_space {
+                    continue;
+                }
+                if let Some(emb) = photos[idx].embedding {
+                    let sim = cosine_unit(c_emb, c_norm, emb, norms[pos]);
+                    if sim > max_sim[pos] {
+                        max_sim[pos] = sim;
+                    }
+                }
+            }
+        }
+    }
+
+    pool.iter().zip(used).filter(|(_, used)| !used).map(|(&i, _)| i).collect()
+}
+
 struct Decision {
     verdict: Verdict,
     reasons: Vec<Reason>,
     decided: bool,
-}
-
-fn emb_norm(v: &[f32]) -> f32 {
-    v.iter().map(|x| x * x).sum::<f32>().sqrt()
-}
-
-fn emb_cosine(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
-    if a.len() != b.len() || a.is_empty() || na <= 0.0 || nb <= 0.0 {
-        return 0.0;
-    }
-    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
-    let cos = dot / (na * nb);
-    if cos.is_finite() {
-        cos
-    } else {
-        0.0
-    }
 }
 
 pub(crate) fn assess_with_target(
@@ -775,103 +863,8 @@ pub(crate) fn assess_with_target(
     }
 
     if let Some(target) = target_count.filter(|&k| k > 0) {
-        let k = target as usize;
-        if scene_best.len() > k {
-            let mut scene_of: Vec<u32> = vec![0; n];
-            for sc in scenes {
-                for id in &sc.photo_ids {
-                    if let Some(&idx) = index.get(id.as_str()) {
-                        scene_of[idx] = sc.id;
-                    }
-                }
-            }
-            let mut scene_pool_counts: HashMap<u32, usize> = HashMap::new();
-            for &i in &scene_best {
-                *scene_pool_counts.entry(scene_of[i]).or_default() += 1;
-            }
-            let active_scenes = scene_pool_counts.len().max(1);
-            let total_pool = scene_best.len() as f32;
-            let mut scene_quota: HashMap<u32, f32> = HashMap::new();
-            for (&sid, &cnt) in &scene_pool_counts {
-                let proportional = (cnt as f32 / total_pool) * k as f32;
-                let floor = if k >= active_scenes { 1.0 } else { 0.0 };
-                scene_quota.insert(sid, proportional.max(floor));
-            }
-            let mut scene_picked: HashMap<u32, usize> = HashMap::new();
-
-            let (s_min, s_max) = scene_best
-                .iter()
-                .map(|&i| scored[i].score)
-                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-            let s_span = (s_max - s_min).max(1.0);
-
-            let norms: Vec<f32> =
-                scene_best.iter().map(|&i| photos[i].embedding.map(emb_norm).unwrap_or(0.0)).collect();
-            let mut used = vec![false; scene_best.len()];
-            let mut max_sim = vec![0.0f32; scene_best.len()];
-            let mut picked_positions: Vec<usize> = Vec::with_capacity(k);
-
-            for _ in 0..k {
-                let mut best_pos: Option<usize> = None;
-                let mut best_util = f32::NEG_INFINITY;
-                for (pos, &idx) in scene_best.iter().enumerate() {
-                    if used[pos] {
-                        continue;
-                    }
-                    let norm_q = ((scored[idx].score - s_min) / s_span).clamp(0.0, 1.0);
-                    let sid = scene_of[idx];
-                    let quota = scene_quota.get(&sid).copied().unwrap_or(0.0);
-                    let have = scene_picked.get(&sid).copied().unwrap_or(0) as f32;
-                    let chapter_bonus =
-                        if quota > 0.0 && have < quota { 0.18 * ((quota - have) / quota).clamp(0.0, 1.0) } else { 0.0 };
-                    let sim_raw = max_sim[pos];
-                    let redundancy = match photos[idx].embedding_space {
-                        EmbeddingSpace::DinoV2 => ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0),
-                        EmbeddingSpace::ClipB32 => ((sim_raw - 0.70) / 0.30).clamp(0.0, 1.0),
-                    };
-                    let util = 0.68 * norm_q + chapter_bonus - 0.24 * redundancy;
-                    let better = match best_pos {
-                        None => true,
-                        Some(bp) => {
-                            if (util - best_util).abs() > 1e-6 {
-                                util > best_util
-                            } else {
-                                rank_cmp(key(idx), key(scene_best[bp])) == std::cmp::Ordering::Less
-                            }
-                        }
-                    };
-                    if better {
-                        best_util = util;
-                        best_pos = Some(pos);
-                    }
-                }
-                let Some(bp) = best_pos else { break };
-                used[bp] = true;
-                picked_positions.push(bp);
-                let chosen = scene_best[bp];
-                *scene_picked.entry(scene_of[chosen]).or_default() += 1;
-                if let Some(c_emb) = photos[chosen].embedding {
-                    let c_norm = norms[bp];
-                    let c_space = photos[chosen].embedding_space;
-                    for (pos, &idx) in scene_best.iter().enumerate() {
-                        if used[pos] || photos[idx].embedding_space != c_space {
-                            continue;
-                        }
-                        if let Some(emb) = photos[idx].embedding {
-                            let sim = emb_cosine(c_emb, c_norm, emb, norms[pos]);
-                            if sim > max_sim[pos] {
-                                max_sim[pos] = sim;
-                            }
-                        }
-                    }
-                }
-            }
-
-            for (pos, &idx) in scene_best.iter().enumerate() {
-                if !used[pos] {
-                    decisions[idx].verdict = Verdict::Alternate;
-                }
-            }
+        for i in beyond_target(target as usize, &scene_best, photos, &scored, scenes, &index, key) {
+            decisions[i].verdict = Verdict::Alternate;
         }
     }
 

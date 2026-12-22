@@ -12,9 +12,7 @@ workspace = true
 [features]
 default = []
 # Hardware acceleration of the AI models (see crates/cull-ml).
-coreml = ["cull-ml/coreml"]
 directml = ["cull-ml/directml"]
-cuda = ["cull-ml/cuda"]
 
 [dependencies]
 cull-types.workspace = true
@@ -33,12 +31,9 @@ crossbeam-channel = "0.5"
 parking_lot = "0.12"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip", "platform-verifier"] }
 base64 = "0.23"
+zip.workspace = true
+time = { version = "0.3", features = ["local-offset"] }
 
-# Thread priority and memory size (macOS), free disk space (every Unix).
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",

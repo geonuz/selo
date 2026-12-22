@@ -121,7 +121,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 - **Guided trimming**: compares photos in turn, to drop the extra ones or bring up alternatives.
 - **Compare**: up to 4 photos at the same zoom, with face close-ups that move together.
 - **Face check**: crops every face of a group photo and shows closed eyes and soft faces first.
-- **Search**: try "bride bouquet" or "red dress". Korean works too, through a dictionary built into the app.
+- **Search**: try "bride bouquet" or "red dress". Korean works too, through a dictionary built into the app, and selo tells you when it does not know a word.
 - **Retouching notes**: write a request on each photo, such as "remove the person in the background".
 
 </details>

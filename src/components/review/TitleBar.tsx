@@ -10,7 +10,6 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
-import { isMac, modLabel } from '@/lib/platform'
 import type { FilterTab } from '@/lib/review/view'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { DecisionDot } from '@/components/ui/Decision'
@@ -95,7 +94,7 @@ function TitleAndSearch({ tabs }: { tabs: RefObject<HTMLDivElement | null> }) {
                 {t('common.photos', { count: total })}
               </p>
             </div>
-            <Tooltip content={`${t('review.search.badge')} (${modLabel()} F)`} delay={300} closeDelay={0}>
+            <Tooltip content={`${t('review.search.badge')} (Ctrl F)`} delay={300} closeDelay={0}>
               <Button
                 isIconOnly
                 size="sm"
@@ -204,7 +203,7 @@ export function TitleBar() {
               {refine ? t('analysis.rerunMaximum') : t('analysis.rerunFresh')}
             </DropdownItem>
             <DropdownItem key="reveal" startContent={<FolderSearch className="size-4" />} onPress={() => project && void api().revealInFolder(project.rootPath)}>
-              {isMac() ? t('common.revealInFinder') : t('common.revealInExplorer')}
+              {t('common.revealInExplorer')}
             </DropdownItem>
             <DropdownItem key="shortcuts" startContent={<Keyboard className="size-4" />} shortcut="?" onPress={() => openDialog('shortcuts')}>
               {t('review.shortcuts')}
@@ -217,7 +216,7 @@ export function TitleBar() {
           className="btn-brand ml-1.5 h-8 gap-1.5 px-4 text-[13px] font-semibold"
           startContent={<Share className="size-3.5" />}
           onPress={() => openDialog('export')}
-          title={`${t('review.export')} (${modLabel()} E)`}
+          title={`${t('review.export')} (Ctrl E)`}
         >
           {t('review.export')}
         </Button>

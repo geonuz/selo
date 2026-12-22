@@ -16,10 +16,8 @@ export type Flag = 'none' | 'pick' | 'alternative' | 'review' | 'reject'
 export type ColorLabel = 'none' | 'red' | 'yellow' | 'green' | 'blue' | 'purple'
 export type FinalDecision = 'selected' | 'alternative' | 'toReview' | 'rejected'
 export type XmpDecision = 'selected' | 'toReview' | 'rejected'
-export type EventType = 'general' | 'wedding' | 'doljanchi'
-export type SelectionStage = 'none' | 'shortlist' | 'final'
 export type Vote = 'none' | 'pick' | 'veto'
-export type ExportScope = 'selected' | 'selectedAndAlternative' | 'finalOnly' | 'shortlistAndFinal'
+export type ExportScope = 'selected' | 'selectedAndAlternative'
 export type Stage = 'scanning' | 'loading' | 'analyzing' | 'grouping' | 'done'
 export interface NormRect {
   x: number
@@ -84,7 +82,6 @@ export interface UserMark {
   flag: Flag
   rating: number
   label: ColorLabel
-  stage: SelectionStage
   retouchNote: string
   voteA: Vote
   voteB: Vote
@@ -176,8 +173,6 @@ export interface ProjectSummary {
   settings: CullSettings
   precision: Precision | null
   targetCount: number | null
-  reserveCount: number
-  eventType: EventType
   reviewerA: string
   reviewerB: string
   sceneLabels: Record<string, string>
@@ -185,8 +180,6 @@ export interface ProjectSummary {
 
 export interface ProjectMetaPatch {
   targetCount?: number | null
-  reserveCount?: number
-  eventType?: EventType
   reviewerA?: string
   reviewerB?: string
   sceneLabels?: Record<string, string>
@@ -213,6 +206,12 @@ export interface AnalysisSummary {
 export interface SearchHit {
   photoId: string
   score: number
+}
+
+export interface SearchResults {
+  hits: SearchHit[]
+  /** Korean words left out of the search: the app cannot translate them. */
+  unknownWords: string[]
 }
 
 export type RejectionKey = Reason | 'byYou' | 'other'
@@ -321,7 +320,7 @@ export type Theme = 'system' | 'dark' | 'light'
 
 export interface AppInfo {
   version: string
-  platform: 'macos' | 'windows' | 'linux' | 'web'
+  platform: 'windows' | 'web'
   arch: string
   accelerator: string
   modelsReady: boolean
@@ -391,7 +390,7 @@ export interface CullApi {
 
   setMarks(projectId: string, photoIds: string[], patch: Partial<UserMark>): Promise<PhotoView[]>
   largePreview(projectId: string, photoId: string): Promise<string>
-  search(projectId: string, query: string): Promise<SearchHit[]>
+  search(projectId: string, query: string): Promise<SearchResults>
   statsOverview(): Promise<StatsOverview>
 
   exportProject(projectId: string, options: ExportOptions): Promise<ExportReport>
@@ -479,5 +478,3 @@ export const COMMANDS = {
   checkForUpdate: 'check_for_update',
   installUpdate: 'install_update',
 } as const satisfies Record<Exclude<keyof CullApi, 'on'>, string>
-
-export type CommandName = (typeof COMMANDS)[keyof typeof COMMANDS]

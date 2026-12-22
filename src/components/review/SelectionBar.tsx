@@ -16,10 +16,9 @@ export function SelectionBar() {
   const project = useReviewStore((s) => s.project)
   const jointMode = useReviewStore((s) => s.jointMode)
   const setJointMode = useReviewStore((s) => s.setJointMode)
-  const stageCounts = useReviewStore((s) => s.stageCounts)
   const tabCounts = useReviewStore((s) => s.tabCounts)
   const consensusCounts = useReviewStore((s) => s.consensusCounts)
-  const selectedCount = stageCounts.selected
+  const selectedCount = useReviewStore((s) => s.selectedCount)
   const totalCount = useReviewStore((s) => s.dateOrder.length)
   const analyzedCount = tabCounts.selected + tabCounts.alternative + tabCounts.toReview + tabCounts.rejected
 
@@ -29,7 +28,7 @@ export function SelectionBar() {
 
   if (!project) return null
 
-  const quota = project.targetCount ? computeQuotaStatus(selectedCount, project.targetCount, 0) : null
+  const quota = project.targetCount ? computeQuotaStatus(selectedCount, project.targetCount) : null
 
   const canPromoteWorldCup = tabCounts.alternative >= 2
   const canTrimWorldCup = Boolean(quota && quota.delta > 0 && selectedCount >= 2)

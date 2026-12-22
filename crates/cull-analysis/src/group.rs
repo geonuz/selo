@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 pub(crate) const PHASH_SIMILAR_MAX: u32 = 10;
 pub(crate) const BURST_GAP_MS: i64 = 2_000;
-fn norm(v: &[f32]) -> f32 {
+pub(crate) fn norm(v: &[f32]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
@@ -41,7 +41,8 @@ fn setup_cosine_thresholds(space: EmbeddingSpace, user: f32) -> (f32, f32) {
     (min, (min - 0.08).max(0.55))
 }
 
-fn cosine_unit(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
+/// -1 when the two embeddings cannot be compared.
+pub(crate) fn cosine_unit(a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
     if a.len() != b.len() || a.is_empty() || na <= 0.0 || nb <= 0.0 {
         return -1.0;
     }

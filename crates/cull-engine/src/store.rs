@@ -1,7 +1,7 @@
 use crate::EngineError;
 use cull_types::{
-    ColorLabel, CullSettings, EventType, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SelectionStage,
-    SourceFile, SubjectObservation, TechnicalMetrics, UserMark, Vote,
+    ColorLabel, CullSettings, ExifInfo, FaceObservation, Flag, PhotoAsset, Precision, SubjectObservation,
+    TechnicalMetrics, UserMark, Vote,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = r#"
+-- No longer used, kept for the libraries that have them: project.reserve_count, project.event_type, mark.stage.
 CREATE TABLE IF NOT EXISTS project (
     id              TEXT PRIMARY KEY,
     root_path       TEXT NOT NULL UNIQUE,
@@ -110,8 +111,6 @@ pub struct ProjectRow {
     pub settings: CullSettings,
     pub precision: Option<Precision>,
     pub target_count: Option<u32>,
-    pub reserve_count: u32,
-    pub event_type: EventType,
     pub reviewer_a: String,
     pub reviewer_b: String,
     pub scene_labels: BTreeMap<u32, String>,
@@ -187,38 +186,6 @@ fn precision_str(p: Precision) -> &'static str {
     match p {
         Precision::Standard => "standard",
         Precision::Maximum => "maximum",
-    }
-}
-
-fn event_type_str(e: EventType) -> &'static str {
-    match e {
-        EventType::General => "general",
-        EventType::Wedding => "wedding",
-        EventType::Doljanchi => "doljanchi",
-    }
-}
-
-fn parse_event_type(s: &str) -> EventType {
-    match s {
-        "wedding" => EventType::Wedding,
-        "doljanchi" => EventType::Doljanchi,
-        _ => EventType::General,
-    }
-}
-
-fn stage_str(s: SelectionStage) -> &'static str {
-    match s {
-        SelectionStage::None => "none",
-        SelectionStage::Shortlist => "shortlist",
-        SelectionStage::Final => "final",
-    }
-}
-
-fn parse_stage(s: &str) -> SelectionStage {
-    match s {
-        "shortlist" => SelectionStage::Shortlist,
-        "final" => SelectionStage::Final,
-        _ => SelectionStage::None,
     }
 }
 
@@ -376,12 +343,10 @@ impl Store {
         let settings_json: String = r.get(7)?;
         let precision: Option<String> = r.get(8)?;
         let target_count: Option<i64> = r.get(9)?;
-        let reserve_count: i64 = r.get(10)?;
-        let event_type: String = r.get(11)?;
-        let reviewer_a: String = r.get(12)?;
-        let reviewer_b: String = r.get(13)?;
-        let scene_labels_json: String = r.get(14)?;
-        let summary_json: Option<String> = r.get(15)?;
+        let reviewer_a: String = r.get(10)?;
+        let reviewer_b: String = r.get(11)?;
+        let scene_labels_json: String = r.get(12)?;
+        let summary_json: Option<String> = r.get(13)?;
         Ok(ProjectRow {
             id: r.get(0)?,
             root_path: PathBuf::from(r.get::<_, String>(1)?),
@@ -393,8 +358,6 @@ impl Store {
             settings: serde_json::from_str(&settings_json).unwrap_or_default(),
             precision: precision.and_then(|p| serde_json::from_value(serde_json::Value::String(p)).ok()),
             target_count: target_count.and_then(|n| u32::try_from(n).ok()).filter(|&n| n > 0),
-            reserve_count: u32::try_from(reserve_count.max(0)).unwrap_or(0),
-            event_type: parse_event_type(&event_type),
             reviewer_a,
             reviewer_b,
             scene_labels: parse_scene_labels(&scene_labels_json),
@@ -403,7 +366,7 @@ impl Store {
     }
 
     const PROJECT_COLS: &'static str = "id, root_path, name, recursive, created_at, \
-        last_opened_at, analyzed_at, settings_json, precision, target_count, reserve_count, event_type, \
+        last_opened_at, analyzed_at, settings_json, precision, target_count, \
         reviewer_a, reviewer_b, scene_labels_json, summary_json";
 
     pub fn projects(&self) -> Result<Vec<ProjectRow>, EngineError> {
@@ -427,15 +390,14 @@ impl Store {
     pub fn upsert_project(&self, p: &ProjectRow) -> Result<(), EngineError> {
         self.conn.execute(
             "INSERT INTO project (id, root_path, name, recursive, created_at, last_opened_at,
-                                  analyzed_at, settings_json, precision, target_count, reserve_count, event_type,
+                                  analyzed_at, settings_json, precision, target_count,
                                   reviewer_a, reviewer_b, scene_labels_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name, recursive = excluded.recursive,
                 last_opened_at = excluded.last_opened_at, analyzed_at = excluded.analyzed_at,
                 settings_json = excluded.settings_json, precision = excluded.precision,
-                target_count = excluded.target_count, reserve_count = excluded.reserve_count,
-                event_type = excluded.event_type, reviewer_a = excluded.reviewer_a,
+                target_count = excluded.target_count, reviewer_a = excluded.reviewer_a,
                 reviewer_b = excluded.reviewer_b, scene_labels_json = excluded.scene_labels_json",
             params![
                 p.id,
@@ -448,8 +410,6 @@ impl Store {
                 serde_json::to_string(&p.settings)?,
                 p.precision.map(precision_str),
                 p.target_count.map(|n| n as i64),
-                p.reserve_count as i64,
-                event_type_str(p.event_type),
                 p.reviewer_a,
                 p.reviewer_b,
                 serialize_scene_labels(&p.scene_labels)?,
@@ -699,7 +659,7 @@ impl Store {
 
     pub fn marks(&self, project_id: &str) -> Result<Vec<(String, UserMark)>, EngineError> {
         let mut st = self.conn.prepare(
-            "SELECT photo_id, flag, rating, label, stage, retouch_note, vote_a, vote_b FROM mark WHERE project_id = ?1",
+            "SELECT photo_id, flag, rating, label, retouch_note, vote_a, vote_b FROM mark WHERE project_id = ?1",
         )?;
         let rows = st.query_map(params![project_id], |r| {
             Ok((
@@ -708,10 +668,9 @@ impl Store {
                     flag: parse_flag(&r.get::<_, String>(1)?),
                     rating: r.get::<_, i64>(2)?.clamp(0, 5) as u8,
                     label: parse_label(&r.get::<_, String>(3)?),
-                    stage: parse_stage(&r.get::<_, String>(4)?),
-                    retouch_note: r.get::<_, String>(5)?,
-                    vote_a: parse_vote(&r.get::<_, String>(6)?),
-                    vote_b: parse_vote(&r.get::<_, String>(7)?),
+                    retouch_note: r.get::<_, String>(4)?,
+                    vote_a: parse_vote(&r.get::<_, String>(5)?),
+                    vote_b: parse_vote(&r.get::<_, String>(6)?),
                 },
             ))
         })?;
@@ -727,8 +686,8 @@ impl Store {
         let tx = self.conn.transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, stage, retouch_note, vote_a, vote_b, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT OR REPLACE INTO mark (project_id, photo_id, flag, rating, label, retouch_note, vote_a, vote_b, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
             for (id, m) in marks {
                 st.execute(params![
@@ -737,7 +696,6 @@ impl Store {
                     flag_str(m.flag),
                     m.rating as i64,
                     label_str(m.label),
-                    stage_str(m.stage),
                     m.retouch_note,
                     vote_str(m.vote_a),
                     vote_str(m.vote_b),
@@ -758,14 +716,10 @@ pub fn camera_mark(rating: Option<i8>) -> Option<UserMark> {
     }
 }
 
-pub fn file_fingerprint(f: &SourceFile) -> (u64, i64) {
-    (f.size, f.modified_ms)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cull_types::FileKind;
+    use cull_types::{FileKind, SourceFile};
 
     fn asset(id: &str, rel: &str) -> PhotoAsset {
         PhotoAsset {
@@ -801,8 +755,6 @@ mod tests {
             settings: CullSettings::default(),
             precision: Some(Precision::Maximum),
             target_count: Some(60),
-            reserve_count: 5,
-            event_type: EventType::Wedding,
             reviewer_a: "민지".into(),
             reviewer_b: "준호".into(),
             scene_labels: BTreeMap::from([(1, "신부대기실".into())]),
@@ -838,8 +790,6 @@ mod tests {
         assert_eq!(a[0].search_embedding.as_deref(), Some(&[0.25f32][..]));
         assert_eq!(s.project("p").unwrap().unwrap().precision, Some(Precision::Maximum));
         assert_eq!(s.project("p").unwrap().unwrap().target_count, Some(60));
-        assert_eq!(s.project("p").unwrap().unwrap().reserve_count, 5);
-        assert_eq!(s.project("p").unwrap().unwrap().event_type, EventType::Wedding);
         assert_eq!(s.project("p").unwrap().unwrap().reviewer_a, "민지");
         assert_eq!(s.project("p").unwrap().unwrap().reviewer_b, "준호");
         assert_eq!(s.project("p").unwrap().unwrap().scene_labels.get(&1).map(String::as_str), Some("신부대기실"));
@@ -847,14 +797,12 @@ mod tests {
             flag: Flag::Pick,
             rating: 4,
             label: ColorLabel::Green,
-            stage: SelectionStage::Final,
             retouch_note: "팔뚝 정리".into(),
             vote_a: Vote::Pick,
             vote_b: Vote::Veto,
         };
         s.save_marks("p", &[("a".into(), mark_with_note.clone())], 9).unwrap();
         assert_eq!(s.marks("p").unwrap()[0].1.rating, 4);
-        assert_eq!(s.marks("p").unwrap()[0].1.stage, SelectionStage::Final);
         assert_eq!(s.marks("p").unwrap()[0].1.retouch_note, "팔뚝 정리");
         assert_eq!(s.marks("p").unwrap()[0].1.vote_a, Vote::Pick);
         assert_eq!(s.marks("p").unwrap()[0].1.vote_b, Vote::Veto);
@@ -906,15 +854,12 @@ mod tests {
         assert_eq!(store.kv_get("schema_version").unwrap().as_deref(), Some("4"));
         let p = store.project("p1").unwrap().unwrap();
         assert_eq!(p.target_count, None);
-        assert_eq!(p.reserve_count, 0);
-        assert_eq!(p.event_type, EventType::General);
         assert_eq!(p.reviewer_a, "");
         assert_eq!(p.reviewer_b, "");
         assert!(p.scene_labels.is_empty());
         let marks = store.marks("p1").unwrap();
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].1.flag, Flag::Pick);
-        assert_eq!(marks[0].1.stage, SelectionStage::None);
         assert_eq!(marks[0].1.retouch_note, "");
         assert_eq!(marks[0].1.vote_a, Vote::None);
         assert_eq!(marks[0].1.vote_b, Vote::None);

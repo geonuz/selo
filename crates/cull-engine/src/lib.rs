@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub use cull_analysis;
 pub use cull_decode;
@@ -203,6 +204,78 @@ mod tests {
     }
 
     #[test]
+    fn the_oldest_previews_make_room() {
+        let tmp = tempfile::tempdir().unwrap();
+        let start = std::time::SystemTime::now();
+        let paths = ["new", "old", "older"].map(|n| tmp.path().join(n));
+        for (age, path) in paths.iter().enumerate() {
+            std::fs::write(path, [0; 10]).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(start - std::time::Duration::from_secs(60 * age as u64)).unwrap();
+        }
+        super::drop_oldest(tmp.path(), &paths[0], 20);
+        assert_eq!(paths.each_ref().map(|p| p.exists()), [true, true, false]);
+        super::drop_oldest(tmp.path(), &paths[2], 5);
+        assert_eq!(paths.each_ref().map(|p| p.exists()), [false, false, false]);
+    }
+
+    fn shoot(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let folder = dir.join("shoot");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), bytes).unwrap();
+        folder
+    }
+
+    #[test]
+    fn an_edited_photo_gets_a_new_large_preview() {
+        let tmp = tempfile::tempdir().unwrap();
+        let png = |colour: u8| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let img = image::RgbImage::from_pixel(32, 24, image::Rgb([colour; 3]));
+            img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let folder = shoot(tmp.path(), "IMG_1.png", &png(20));
+        let engine = crate::testing::test_engine(tmp.path(), std::sync::Arc::new(crate::NullSink));
+        let project = engine.open_folder(&folder, false).unwrap().id;
+        let photo = engine.get_project(&project).unwrap().photos[0].id.clone();
+        let first = engine.large_preview_path(&project, &photo).unwrap();
+        assert_eq!(engine.large_preview_path(&project, &photo).unwrap(), first);
+        let file = folder.join("IMG_1.png");
+        std::fs::write(&file, png(200)).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        let second = engine.large_preview_path(&project, &photo).unwrap();
+        assert_ne!(second, first);
+        assert_ne!(std::fs::read(&second).unwrap(), std::fs::read(&first).unwrap());
+        engine.remove_project(&project).unwrap();
+        assert!(!first.exists() && !second.exists(), "forgotten with their project");
+    }
+
+    #[test]
+    fn a_new_analysis_waits_for_the_cancelled_one() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+        let tmp = tempfile::tempdir().unwrap();
+        let jpeg = crate::cull_decode::encode_jpeg(&image::RgbImage::new(32, 24), 80);
+        let folder = shoot(tmp.path(), "IMG_1.jpg", &jpeg);
+        let engine = crate::testing::test_engine(tmp.path(), Arc::new(crate::NullSink));
+        let project = engine.open_folder(&folder, false).unwrap().id;
+        let settings = crate::cull_types::CullSettings::default();
+
+        engine.running.lock().insert(project.clone(), Arc::new(AtomicBool::new(false)));
+        let earlier = super::OwnedRunning(engine.clone(), project.clone());
+        assert_eq!(engine.start_analysis(&project, settings.clone()).unwrap_err().code(), "alreadyRunning");
+        engine.cancel_analysis(&project);
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(earlier);
+        });
+        engine.start_analysis(&project, settings).unwrap();
+        ends.join().unwrap();
+    }
+
+    #[test]
     fn a_full_disk_is_named_as_such() {
         use super::EngineError;
         use std::io::{Error, ErrorKind};
@@ -304,11 +377,35 @@ impl ProjectState {
     }
 }
 
+/// Keeps `dir` under `limit` bytes; `keep` was just written.
+fn drop_oldest(dir: &Path, keep: &Path, limit: u64) {
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), e.path()))
+        })
+        .collect();
+    files.sort();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    for (_, size, path) in files.iter().filter(|f| f.2 != keep) {
+        if total <= limit {
+            break;
+        }
+        if std::fs::remove_file(path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
 struct OwnedRunning(Arc<Engine>, String);
 
 impl Drop for OwnedRunning {
     fn drop(&mut self) {
         self.0.running.lock().remove(&self.1);
+        self.0.run_ended.notify_all();
     }
 }
 
@@ -328,6 +425,10 @@ impl Drop for Counted<'_> {
 }
 
 const MAX_CACHED_STATES: usize = 2;
+const CANCELLED_RUN_ENDS: Duration = Duration::from_secs(60);
+/// Full-size previews of RAW, TIFF and PNG photos, a few MB each; the oldest go first.
+const LARGE_PREVIEWS_DIR: &str = "large";
+const LARGE_PREVIEWS_BYTES: u64 = 2 << 30;
 
 pub struct Engine {
     pub(crate) config: EngineConfig,
@@ -339,6 +440,7 @@ pub struct Engine {
     state_lru: Mutex<VecDeque<String>>,
     cache_bytes: Mutex<Option<u64>>,
     running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    run_ended: Condvar,
     pub(crate) settings: RwLock<settings::AppSettings>,
     pub(crate) exports: AtomicUsize,
     pub(crate) pack: modelpack::PackManager,
@@ -371,6 +473,7 @@ impl Engine {
             state_lru: Mutex::new(VecDeque::new()),
             cache_bytes: Mutex::new(None),
             running: Mutex::new(HashMap::new()),
+            run_ended: Condvar::new(),
             exports: AtomicUsize::new(0),
             settings: RwLock::new(settings),
         }))
@@ -426,7 +529,6 @@ impl Engine {
             acceleration,
             // The models may sit in a read-only or signed folder.
             checksum_cache_dir: Some(self.config.data_dir.clone()),
-            accelerator_cache_dir: Some(self.config.cache_dir.join("ml-compiled")),
             memory_bytes: system::total_memory_bytes(),
             ..Default::default()
         }
@@ -507,12 +609,7 @@ impl Engine {
             return Err(EngineError::FolderNotFound(root.display().to_string()));
         }
         let key = root.to_string_lossy().to_string();
-        let id = sha1_hex(&if cfg!(any(target_os = "windows", target_os = "macos")) {
-            key.to_lowercase()
-        } else {
-            key.clone()
-        })[..16]
-            .to_string();
+        let id = sha1_hex(&key.to_lowercase())[..16].to_string();
         if self.is_running(&id) {
             return Err(EngineError::AlreadyRunning);
         }
@@ -535,8 +632,6 @@ impl Engine {
                 analyzed_at: existing.as_ref().and_then(|e| e.analyzed_at),
                 precision: existing.as_ref().and_then(|e| e.precision),
                 target_count: existing.as_ref().and_then(|e| e.target_count),
-                reserve_count: existing.as_ref().map(|e| e.reserve_count).unwrap_or(0),
-                event_type: existing.as_ref().map(|e| e.event_type).unwrap_or_default(),
                 reviewer_a: existing.as_ref().map(|e| e.reviewer_a.clone()).unwrap_or_default(),
                 reviewer_b: existing.as_ref().map(|e| e.reviewer_b.clone()).unwrap_or_default(),
                 scene_labels: existing.as_ref().map(|e| e.scene_labels.clone()).unwrap_or_default(),
@@ -580,6 +675,12 @@ impl Engine {
         let dir = self.project_cache_dir(project_id);
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| EngineError::io(&dir, e))?;
+        }
+        let of_project = format!("{project_id}.");
+        for file in std::fs::read_dir(self.config.cache_dir.join(LARGE_PREVIEWS_DIR)).into_iter().flatten().flatten() {
+            if file.file_name().to_string_lossy().starts_with(&of_project) {
+                std::fs::remove_file(file.path()).map_err(|e| EngineError::io(&file.path(), e))?;
+            }
         }
         self.invalidate_cache_size();
         Ok(())
@@ -657,8 +758,6 @@ impl Engine {
             settings: p.settings.clone(),
             precision: p.precision,
             target_count: p.target_count,
-            reserve_count: p.reserve_count,
-            event_type: p.event_type,
             reviewer_a: p.reviewer_a.clone(),
             reviewer_b: p.reviewer_b.clone(),
             scene_labels: p.scene_labels.clone(),
@@ -686,12 +785,6 @@ impl Engine {
         let target_changed = patch.target_count.is_some();
         if let Some(target) = patch.target_count {
             row.target_count = target.filter(|&n| n > 0);
-        }
-        if let Some(reserve) = patch.reserve_count {
-            row.reserve_count = reserve;
-        }
-        if let Some(event_type) = patch.event_type {
-            row.event_type = event_type;
         }
         if let Some(reviewer_a) = patch.reviewer_a {
             row.reviewer_a = reviewer_a.trim().to_string();
@@ -857,17 +950,22 @@ impl Engine {
         settings: CullSettings,
         fresh: bool,
     ) -> Result<()> {
-        let mut row = self.project_row(project_id)?;
         let cancel = {
             let mut running = self.running.lock();
-            if running.contains_key(project_id) {
-                return Err(EngineError::AlreadyRunning);
+            let deadline = Instant::now() + CANCELLED_RUN_ENDS;
+            while let Some(earlier) = running.get(project_id) {
+                // A cancelled run still finishes the photos it holds: wait for it.
+                let cancelled = earlier.load(Ordering::Relaxed);
+                if !cancelled || self.run_ended.wait_until(&mut running, deadline).timed_out() {
+                    return Err(EngineError::AlreadyRunning);
+                }
             }
             let flag = Arc::new(AtomicBool::new(false));
             running.insert(project_id.to_string(), flag.clone());
             flag
         };
         let running_guard = OwnedRunning(self.clone(), project_id.to_string());
+        let mut row = self.project_row(project_id)?;
         if fresh {
             self.store.lock().clear_analyses(project_id)?;
             row.analyzed_at = None;
@@ -930,7 +1028,14 @@ impl Engine {
         if asset.primary.kind == FileKind::Jpeg {
             return Ok(asset.primary.path.clone());
         }
-        let cached = self.project_cache_dir(project_id).join(format!("{photo_id}.f.jpg"));
+        // The date is in the name: an edited photo gets a new preview, and the window a new address.
+        let modified_ms = std::fs::metadata(&asset.primary.path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(asset.primary.modified_ms, |d| d.as_millis() as i64);
+        let dir = self.config.cache_dir.join(LARGE_PREVIEWS_DIR);
+        let cached = dir.join(format!("{project_id}.{photo_id}.{modified_ms}.jpg"));
         if cached.exists() {
             return Ok(cached);
         }
@@ -942,6 +1047,7 @@ impl Engine {
             },
         };
         pipeline::write_atomic(&cached, &bytes)?;
+        drop_oldest(&dir, &cached, LARGE_PREVIEWS_BYTES);
         self.invalidate_cache_size();
         Ok(cached)
     }
@@ -950,8 +1056,11 @@ impl Engine {
         Ok(self.url_for(&self.large_preview_path(project_id, photo_id)?))
     }
 
-    pub fn search(&self, project_id: &str, query: &str) -> Result<Vec<SearchHit>> {
-        let prompt = query::to_clip_prompt(query);
+    pub fn search(&self, project_id: &str, query: &str) -> Result<SearchResults> {
+        let query::Prompt { text, unknown: unknown_words } = query::to_clip_prompt(query);
+        let Some(prompt) = text else {
+            return Ok(SearchResults { hits: Vec::new(), unknown_words });
+        };
         let maximum = self.project_row(project_id)?.precision == Some(cull_types::Precision::Maximum);
         let q = if maximum {
             self.maximum_text().ok_or(EngineError::SearchUnavailable)?.embed_text(&prompt)?
@@ -986,7 +1095,7 @@ impl Engine {
             hits.retain(|h| h.score >= best - 0.06);
         }
         hits.truncate(500);
-        Ok(hits)
+        Ok(SearchResults { hits, unknown_words })
     }
 
     pub fn cache_size(&self) -> u64 {
@@ -1015,9 +1124,6 @@ impl Engine {
         let dir = &self.config.cache_dir;
         if dir.exists() {
             for e in std::fs::read_dir(dir).map_err(|e| EngineError::io(dir, e))?.flatten() {
-                if e.file_name() == "ml-compiled" {
-                    continue;
-                }
                 let p = e.path();
                 let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
                 r.map_err(|e| EngineError::io(&p, e))?;

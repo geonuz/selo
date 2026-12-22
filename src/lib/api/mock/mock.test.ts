@@ -5,7 +5,7 @@ import { createMockApi } from './index'
 import { concepts } from './search'
 
 function engine(params = '') {
-  return createMockApi({ thumbnails: false, storage: null, latency: 0, speed: 60, params: new URLSearchParams(params) })
+  return createMockApi({ storage: null, latency: 0, speed: 60, params: new URLSearchParams(params) })
 }
 
 async function until(ready: () => boolean, timeout = 15_000): Promise<void> {
@@ -130,7 +130,6 @@ describe('mock engine', () => {
       flag: 'pick',
       rating: 5,
       label: 'none',
-      stage: 'none',
       retouchNote: '',
       voteA: 'none',
       voteB: 'none',
@@ -230,12 +229,12 @@ describe('mock engine', () => {
     expect(concepts('Mariée et bouquet')).toEqual(['mariee', 'bouquet'])
     expect(concepts('bride')).toEqual(['mariee'])
     expect(concepts('coucher de soleil')).toEqual(['coucher de soleil'])
-    const fr = await api.search('prj-lea-thomas', 'mariée bouquet')
-    const en = await api.search('prj-lea-thomas', 'bride bouquet')
+    const { hits: fr } = await api.search('prj-lea-thomas', 'mariée bouquet')
+    const { hits: en } = await api.search('prj-lea-thomas', 'bride bouquet')
     expect(fr.length).toBeGreaterThan(10)
     expect(en.map((h) => h.photoId)).toEqual(fr.map((h) => h.photoId))
     expect(fr[0].score).toBeGreaterThanOrEqual(fr[fr.length - 1].score)
-    expect(await api.search('prj-lea-thomas', 'zzz')).toEqual([])
+    expect(await api.search('prj-lea-thomas', 'zzz')).toEqual({ hits: [], unknownWords: [] })
   })
 
   it('reports folder errors with typed codes', async () => {

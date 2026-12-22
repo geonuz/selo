@@ -96,7 +96,7 @@ describe('cancelAnalysis navigation', () => {
         error: null,
         assessment: null,
         faces: [],
-        mark: { flag: 'none', rating: 0, label: 'none', stage: 'none', retouchNote: '', voteA: 'none', voteB: 'none' },
+        mark: { flag: 'none', rating: 0, label: 'none', retouchNote: '', voteA: 'none', voteB: 'none' },
         decision: 'selected',
         sceneId: null,
       },

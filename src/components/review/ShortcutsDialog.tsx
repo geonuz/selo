@@ -4,7 +4,6 @@ import { Keyboard } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { IconBox } from '@/components/ui/IconBox'
 import { useT, type TKey } from '@/lib/i18n'
-import { altLabel, modLabel } from '@/lib/platform'
 import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
 
@@ -24,18 +23,16 @@ export function ShortcutsDialog() {
   const close = useAppStore((s) => s.closeDialog)
   const autoAdvance = usePrefsStore((s) => s.autoAdvance)
   const setAutoAdvance = usePrefsStore((s) => s.setAutoAdvance)
-  const mod = modLabel()
-  const alt = altLabel()
 
   const groups: { title: TKey; rows: Row[] }[] = [
     {
       title: 'shortcuts.navigation',
       rows: [
         { label: 'shortcuts.navigate', keys: ['←', '→'] },
-        { label: 'shortcuts.groupNavigate', keys: [alt, '←', '→'] },
+        { label: 'shortcuts.groupNavigate', keys: ['Alt', '←', '→'] },
         { label: 'shortcuts.rows', keys: ['↑', '↓'] },
-        { label: 'shortcuts.selectAll', keys: [mod, 'A'] },
-        { label: 'shortcuts.search', keys: [mod, 'F'] },
+        { label: 'shortcuts.selectAll', keys: ['Ctrl', 'A'] },
+        { label: 'shortcuts.search', keys: ['Ctrl', 'F'] },
         { label: 'shortcuts.escape', keys: ['Esc'] },
       ],
     },
@@ -53,7 +50,7 @@ export function ShortcutsDialog() {
         { label: 'shortcuts.choose', keys: ['S'] },
         { label: 'shortcuts.stars', keys: ['0', '…', '5'] },
         { label: 'shortcuts.labels', keys: ['6', '7', '8', '9'] },
-        { label: 'shortcuts.undo', keys: [mod, 'Z'] },
+        { label: 'shortcuts.undo', keys: ['Ctrl', 'Z'] },
       ],
     },
     {
@@ -64,7 +61,7 @@ export function ShortcutsDialog() {
         { label: 'shortcuts.fullscreen', keys: ['F'] },
         { label: 'shortcuts.compare', keys: ['C'] },
         { label: 'shortcuts.group', keys: ['G'] },
-        { label: 'shortcuts.export', keys: [mod, 'E'] },
+        { label: 'shortcuts.export', keys: ['Ctrl', 'E'] },
         { label: 'shortcuts.help', keys: ['?'] },
       ],
     },
@@ -99,7 +96,7 @@ export function ShortcutsDialog() {
                   ))}
                 </ul>
                 {g.title === 'shortcuts.marking' && <p className="mt-2 text-pretty text-[11px] leading-snug text-default-400">{t('shortcuts.arrowsHint')}</p>}
-                {g.title === 'shortcuts.views' && <p className="mt-2 text-pretty text-[11px] leading-snug text-default-400">{t('shortcuts.compareHint', { mod })}</p>}
+                {g.title === 'shortcuts.views' && <p className="mt-2 text-pretty text-[11px] leading-snug text-default-400">{t('shortcuts.compareHint')}</p>}
               </section>
             ))}
           </div>

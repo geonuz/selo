@@ -139,8 +139,7 @@ are skipped.
   Standard.
 - Animal faces are sometimes taken for faces.
 - The text models understand English. [`query.rs`](../crates/cull-engine/src/query.rs)
-  translates known Korean, French, Spanish, German and Italian words; others
-  pass through.
+  translates known Korean words; everything else passes through.
 
 ## Licences and training data
 

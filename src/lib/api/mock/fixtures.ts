@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type AppInfo, type AppSettings, type Language } from '@/lib/contract'
-import type { SceneKind } from '@/lib/procedural/types'
+import type { SceneKind } from './compose'
 import { WEDDING_SCENES } from './shoot'
 
 const DAY = 86_400_000

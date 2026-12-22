@@ -26,7 +26,7 @@ export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSum
   }, [goalOpen, project.targetCount])
 
   const saveGoal = () => {
-    void updateProjectMeta({ targetCount: draftCount, reserveCount: 0 })
+    void updateProjectMeta({ targetCount: draftCount })
     setGoalOpen(false)
   }
 
@@ -34,7 +34,7 @@ export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSum
     if (savingGoal) return
     setSavingGoal(true)
     try {
-      await updateProjectMeta({ targetCount: draftCount, reserveCount: 0 })
+      await updateProjectMeta({ targetCount: draftCount })
       await recompute(project.settings)
       setGoalOpen(false)
     } catch (error) {
@@ -106,7 +106,7 @@ export function QuotaPopover({ project, quota, analyzed }: { project: ProjectSum
                 type="button"
                 onClick={() => {
                   setDraftTarget('')
-                  void updateProjectMeta({ targetCount: null, reserveCount: 0 })
+                  void updateProjectMeta({ targetCount: null })
                   setGoalOpen(false)
                 }}
                 className="text-[11px] text-default-400 hover:text-foreground"

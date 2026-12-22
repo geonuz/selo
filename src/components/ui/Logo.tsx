@@ -52,5 +52,4 @@ export function SeloLogo({ className, size = 'md' }: { className?: string; size?
   )
 }
 
-export const InstantMark = SeloMark
 export const InstantLogo = SeloLogo

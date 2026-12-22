@@ -1,6 +1,7 @@
 use crate::{EngineError, Result};
 use cull_types::{FileKind, PhotoAsset};
 use std::fs::Metadata;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -45,14 +46,9 @@ pub(super) fn export_folder(dir: &Path) -> Result<()> {
     if marker.exists() {
         return Ok(());
     }
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
     let mut file = std::fs::OpenOptions::new();
-    file.write(true).create(true).truncate(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
-        file.attributes(FILE_ATTRIBUTE_HIDDEN);
-    }
+    file.write(true).create(true).truncate(true).attributes(FILE_ATTRIBUTE_HIDDEN);
     let text = "Folder filled by selo: its analyses never import these photos again.\n\
                 To analyse them, open this folder itself in selo.\n";
     file.open(&marker)
@@ -121,11 +117,23 @@ pub(super) fn copy_photo(media: &[PathBuf], sidecar: Option<&Path>, stem: &str, 
     Err(EngineError::io(&dir.join(stem), std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name")))
 }
 
+/// A copy keeps the read-only attribute of a locked photo, and then refuses its date.
+fn make_writable(path: &Path) -> std::io::Result<()> {
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    if !permissions.readonly() {
+        return Ok(());
+    }
+    #[expect(clippy::permissions_set_readonly_false, reason = "a file attribute here, not a Unix mode")]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(path, permissions)
+}
+
 fn copy_atomic(src: &Path, target: &Path) -> Result<()> {
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = target.with_file_name(format!(".{name}.pelli-tmp"));
+    let tmp = target.with_file_name(format!(".{name}.selo-tmp"));
     let result = (|| {
         std::fs::copy(src, &tmp)?;
+        make_writable(&tmp)?;
         if let Ok(modified) = std::fs::metadata(src)?.modified() {
             let _ = std::fs::File::options().write(true).open(&tmp)?.set_modified(modified);
         }
@@ -183,6 +191,7 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
             let copied = (|| {
                 std::fs::copy(from, to)?;
+                make_writable(to)?;
                 let out = std::fs::File::options().write(true).open(to)?;
                 out.sync_all()?;
                 if out.metadata()?.len() != std::fs::metadata(from)?.len() {
@@ -194,7 +203,7 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
                 let _ = std::fs::remove_file(to);
                 return Err(EngineError::io(to, e));
             }
-            std::fs::remove_file(from).map_err(|e| {
+            make_writable(from).and_then(|()| std::fs::remove_file(from)).map_err(|e| {
                 let _ = std::fs::remove_file(to);
                 EngineError::io(from, e)
             })
@@ -252,6 +261,22 @@ mod tests {
             ["IMG_1-1.CR3", "IMG_1-1.CR3.xmp", "IMG_1-1.JPG", "IMG_1.CR3", "IMG_1.JPG", "IMG_1.xmp"]
         );
         assert_eq!(std::fs::read(dest.join("IMG_1-1.CR3")).unwrap(), b"raw-b");
+    }
+
+    #[test]
+    fn a_read_only_photo_is_copied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let locked = write(&tmp.path().join("IMG_1.JPG"), b"jpeg");
+        let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&locked, permissions).unwrap();
+        let dest = tmp.path().join("out");
+        copy_photo(std::slice::from_ref(&locked), None, "IMG_1", &dest).unwrap();
+        copy_photo(std::slice::from_ref(&locked), None, "IMG_1", &dest).unwrap();
+        assert_eq!(names(&dest), ["IMG_1.JPG"], "the date was kept: the second copy sees the same photo");
+        assert!(!std::fs::metadata(dest.join("IMG_1.JPG")).unwrap().permissions().readonly());
+        assert!(std::fs::metadata(&locked).unwrap().permissions().readonly(), "the original stays locked");
+        make_writable(&locked).unwrap();
     }
 
     #[test]
@@ -313,23 +338,16 @@ mod tests {
         assert!(!rejects.join("IMG_2.CR3").exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_failed_move_puts_the_moved_files_back() {
-        use std::os::unix::fs::PermissionsExt;
-        // SAFETY: no arguments, no side effect.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
+        const FILE_SHARE_READ: u32 = 1;
         let tmp = tempfile::tempdir().unwrap();
-        let mut c = asset(tmp.path(), "IMG_3", false);
-        let locked = tmp.path().join("locked");
-        let twin = write(&locked.join("IMG_3.JPG"), b"jpg");
-        std::fs::create_dir_all(locked.join("_Rejets")).unwrap();
-        c.companions[0].path = twin.clone();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let c = asset(tmp.path(), "IMG_3", false);
+        let twin = c.companions[0].path.clone();
+        // Another program that has the photo open.
+        let open = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(&twin).unwrap();
         let result = move_photo(&c, "_Rejets");
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        drop(open);
         assert!(result.is_err());
         assert!(c.primary.path.exists(), "the RAW went back");
         assert!(twin.exists());

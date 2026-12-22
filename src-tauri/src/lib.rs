@@ -48,12 +48,7 @@ const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b')');
 
 fn asset_url(path: &Path) -> String {
-    let encoded = utf8_percent_encode(&path.to_string_lossy(), URI_COMPONENT).to_string();
-    if cfg!(target_os = "windows") {
-        format!("http://asset.localhost/{encoded}")
-    } else {
-        format!("asset://localhost/{encoded}")
-    }
+    format!("http://asset.localhost/{}", utf8_percent_encode(&path.to_string_lossy(), URI_COMPONENT))
 }
 
 struct TauriEvents(AppHandle);
@@ -95,33 +90,22 @@ impl Host for TauriHost {
     }
 
     fn reveal(&self, path: &Path) -> EngineResult<()> {
-        #[cfg(target_os = "windows")]
-        {
-            let clean = normalize_windows_shell_path(&path.to_string_lossy());
-            let clean_str = clean.to_string_lossy().into_owned();
-            if clean.is_dir() {
-                if self.0.opener().open_path(&clean_str, None::<&str>).is_ok() {
-                    return Ok(());
-                }
-                std::process::Command::new("explorer.exe").arg(&clean).spawn().map(|_| ()).map_err(host_err)
-            } else {
-                if self.0.opener().reveal_item_in_dir(&clean).is_ok() {
-                    return Ok(());
-                }
-                std::process::Command::new("explorer.exe")
-                    .arg(format!("/select,{clean_str}"))
-                    .spawn()
-                    .map(|_| ())
-                    .map_err(host_err)
+        let clean = normalize_windows_shell_path(&path.to_string_lossy());
+        let clean_str = clean.to_string_lossy().into_owned();
+        if clean.is_dir() {
+            if self.0.opener().open_path(&clean_str, None::<&str>).is_ok() {
+                return Ok(());
             }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            if path.is_dir() {
-                self.0.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(host_err)
-            } else {
-                self.0.opener().reveal_item_in_dir(path).map_err(host_err)
+            std::process::Command::new("explorer.exe").arg(&clean).spawn().map(|_| ()).map_err(host_err)
+        } else {
+            if self.0.opener().reveal_item_in_dir(&clean).is_ok() {
+                return Ok(());
             }
+            std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{clean_str}"))
+                .spawn()
+                .map(|_| ())
+                .map_err(host_err)
         }
     }
 
@@ -185,7 +169,6 @@ impl Storage {
 }
 
 /// The language the installer and the interface pick too: the one Windows is displayed in.
-#[cfg(target_os = "windows")]
 fn speaks_korean() -> bool {
     #[link(name = "kernel32")]
     extern "system" {
@@ -193,11 +176,6 @@ fn speaks_korean() -> bool {
     }
     // SAFETY: the function takes no argument and only returns a language identifier.
     is_korean(unsafe { GetUserDefaultUILanguage() })
-}
-
-#[cfg(not(target_os = "windows"))]
-fn speaks_korean() -> bool {
-    false
 }
 
 fn is_korean(language_id: u16) -> bool {
@@ -213,6 +191,20 @@ fn read_only_message(dir: &Path, korean: bool) -> String {
         "selo cannot write to this folder. Move the selo folder somewhere writable, such as Documents or a USB drive, and start it again."
     };
     format!("{text}\n\n{}", dir.display())
+}
+
+fn library_message(database: &Path, cause: &str, korean: bool) -> String {
+    let text = if korean {
+        "사진 라이브러리를 열 수 없어 selo를 시작하지 못했습니다. 저장 공간이 남아 있는지, 다른 프로그램이 이 파일을 쓰고 있지 않은지 확인한 뒤 다시 실행하세요."
+    } else {
+        "selo could not open its photo library, so it cannot start. Check that the disk has free space and that no other program uses this file, then start selo again."
+    };
+    format!("{text}\n\n{}\n{cause}", database.display())
+}
+
+/// Without a window or a console, this dialog is all the user would see.
+fn show_fatal(app: &tauri::App, message: String) {
+    app.dialog().message(message).title("selo").kind(MessageDialogKind::Error).show(|_| std::process::exit(1));
 }
 
 struct AppState {
@@ -273,8 +265,7 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
         Storage::Installed => (handle.path().app_data_dir()?, handle.path().app_cache_dir()?.join("previews"), None),
         Storage::Portable(dir) => (dir.clone(), dir.join("previews"), Some(dir.join("webview"))),
         Storage::PortableReadOnly(dir) => {
-            let message = read_only_message(dir, speaks_korean());
-            app.dialog().message(message).title("selo").kind(MessageDialogKind::Error).show(|_| std::process::exit(1));
+            show_fatal(app, read_only_message(dir, speaks_korean()));
             return Ok(());
         }
     };
@@ -282,19 +273,29 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
         target: "pelli_cull_app_lib::diagnostics",
         "selo {} on {} {}",
         env!("CARGO_PKG_VERSION"),
-        cull_engine::system::os(),
+        cull_engine::system::PLATFORM,
         cull_engine::system::arch()
     );
-    std::fs::create_dir_all(&cache_dir)?;
+    let database = data_dir.join("library.sqlite");
+    // A failure is reported below: the engine creates this folder too.
+    let _ = std::fs::create_dir_all(&cache_dir);
     handle.asset_protocol_scope().allow_directory(&cache_dir, true)?;
-    let engine = Engine::open_deferred(EngineConfig {
+    let opened = Engine::open_deferred(EngineConfig {
         data_dir,
         cache_dir,
         models_dir: models_dir(&handle),
         pack_dir: None,
         url_mapper: Arc::new(|p: &Path| asset_url(p)),
         events: Arc::new(TauriEvents(handle.clone())),
-    })?;
+    });
+    let engine = match opened {
+        Ok(engine) => engine,
+        Err(e) => {
+            log::error!(target: "pelli_cull_app_lib::diagnostics", "cannot open the library: {e}");
+            show_fatal(app, library_message(&database, &e.to_string(), speaks_korean()));
+            return Ok(());
+        }
+    };
     app.manage(AppState { engine, host: Arc::new(TauriHost(handle.clone())) });
     let portable = matches!(storage, Storage::Portable(_)).then(std::env::current_exe).transpose()?;
     updates::start(&handle, portable);
@@ -366,8 +367,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        file_log_allowed, is_korean, normalize_windows_shell_path, portable_data_dir, read_only_message,
-        PORTABLE_MARKER,
+        file_log_allowed, is_korean, library_message, normalize_windows_shell_path, portable_data_dir,
+        read_only_message, PORTABLE_MARKER,
     };
     use log::{Level, MetadataBuilder};
     use std::path::{Path, PathBuf};
@@ -398,6 +399,10 @@ mod tests {
         let dir = Path::new("data");
         assert!(read_only_message(dir, true).starts_with("이 폴더"));
         assert!(read_only_message(dir, false).starts_with("selo cannot"));
+        for korean in [true, false] {
+            let message = library_message(&dir.join("library.sqlite"), "database disk image is malformed", korean);
+            assert!(message.contains("library.sqlite") && message.ends_with("malformed"), "{message}");
+        }
     }
 
     #[test]

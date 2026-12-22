@@ -43,8 +43,7 @@ export function toggledFlagForDecision(
 }
 
 export function applyMarkPatch(photo: PhotoView, patch: Partial<UserMark>): PhotoView {
-  const nextStage = patch.flag === 'reject' && patch.stage === undefined ? 'none' : (patch.stage ?? photo.mark.stage)
-  const mark: UserMark = { ...photo.mark, ...patch, stage: nextStage }
+  const mark: UserMark = { ...photo.mark, ...patch }
   return { ...photo, mark, decision: finalDecision(photo.assessment?.verdict, mark) }
 }
 
@@ -58,7 +57,6 @@ export const EMPTY_MARK: UserMark = {
   flag: 'none',
   rating: 0,
   label: 'none',
-  stage: 'none',
   retouchNote: '',
   voteA: 'none',
   voteB: 'none',

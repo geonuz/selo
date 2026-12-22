@@ -33,25 +33,25 @@ describe('retouch helpers', () => {
   })
 
   it('computes quota states accurately', () => {
-    expect(computeQuotaStatus(30, 50, 5)).toMatchObject({ delta: -20, state: 'under', ratio: 0.6 })
-    expect(computeQuotaStatus(50, 50, 5)).toMatchObject({ delta: 0, state: 'exact', ratio: 1 })
-    expect(computeQuotaStatus(53, 50, 5)).toMatchObject({ delta: 3, state: 'reserve', ratio: 1 })
-    expect(computeQuotaStatus(62, 50, 5)).toMatchObject({ delta: 12, state: 'over', ratio: 1 })
+    expect(computeQuotaStatus(30, 50)).toMatchObject({ delta: -20, state: 'under', ratio: 0.6 })
+    expect(computeQuotaStatus(50, 50)).toMatchObject({ delta: 0, state: 'exact', ratio: 1 })
+    expect(computeQuotaStatus(62, 50)).toMatchObject({ delta: 12, state: 'over', ratio: 1 })
   })
 
   it('formats selection filename lists with options', () => {
     const p1 = photo('IMG_0001')
     const p2 = photo('IMG_0002')
-    const a = { ...p1, mark: { ...p1.mark, flag: 'pick' as const, rating: 5, stage: 'final' as const, retouchNote: '팔뚝 정리' } }
-    const b = { ...p2, mark: { ...p2.mark, flag: 'pick' as const, rating: 4, stage: 'shortlist' as const, retouchNote: '' } }
+    const a = { ...p1, mark: { ...p1.mark, flag: 'pick' as const, rating: 5, retouchNote: '팔뚝 정리' } }
+    const b = { ...p2, mark: { ...p2.mark, flag: 'pick' as const, rating: 4, retouchNote: '' } }
     expect(stripExtension('IMG_0001.CR3')).toBe('IMG_0001')
     expect(formatSelectionList([a, b], { separator: 'comma', withExtension: false, includeNotes: false })).toBe('IMG_0001, IMG_0002')
     expect(formatSelectionList([a, b], { separator: 'newline', withExtension: true, includeNotes: true })).toBe(
       'IMG_0001.CR3 — 팔뚝 정리\nIMG_0002.CR3',
     )
-    expect(matchesExportScope(a, 'finalOnly')).toBe(true)
-    expect(matchesExportScope(b, 'finalOnly')).toBe(false)
-    expect(matchesExportScope(b, 'shortlistAndFinal')).toBe(true)
+    const spare = photo('IMG_0003', { verdict: 'alternate' })
+    expect([p1, spare].map((p) => matchesExportScope(p, 'selected'))).toEqual([true, false])
+    const rejected = photo('IMG_0004', { verdict: 'reject' })
+    expect([p1, spare, rejected].map((p) => matchesExportScope(p, 'selectedAndAlternative'))).toEqual([true, true, false])
   })
 
   it('appends retouch preset chips without duplicating', () => {

@@ -1,7 +1,6 @@
 import type { ExifSummary, FaceView, FileKind } from '@/lib/contract'
-import { composeMoment, frameFromMoment, type MomentPlan } from '@/lib/procedural/compose'
-import { clamp, createRng, type Rng } from '@/lib/procedural/random'
-import { faceBox, type SceneKind, type Shot } from '@/lib/procedural/types'
+import { composeMoment, faceBox, frameFromMoment, type SceneKind, type Shot } from './compose'
+import { clamp, createRng, type Rng } from './random'
 
 export interface Measures {
   focus: number
@@ -153,7 +152,7 @@ function framesInMoment(rng: Rng, kind: SceneKind): number {
   return rng.int(4, bursty ? 9 : 6)
 }
 
-function measureFrame(rng: Rng, kind: SceneKind, plan: MomentPlan, momentBias: number, momentAesthetic: number): Measures {
+function measureFrame(rng: Rng, kind: SceneKind, plan: Shot, momentBias: number, momentAesthetic: number): Measures {
   const party = kind === 'party'
   let focus = clamp(rng.range(0.74, 0.96) - (party ? 0.12 : kind === 'dinner' ? 0.06 : 0))
   if (rng.chance(party ? 0.1 : 0.05)) focus = rng.range(0.06, 0.32)
@@ -183,7 +182,7 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
     const { start, end } = SCHEDULE[kind]
     const span = (end - start) * 3600_000
     let produced = 0
-    let setupPlan: MomentPlan | null = null
+    let setupPlan: Shot | null = null
     const sceneStart = records.length
     while (produced < target) {
       momentId += 1
@@ -191,7 +190,7 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
         setupId += 1
         setupPlan = composeMoment(kind, rng)
       }
-      const plan: MomentPlan = rng.chance(0.6) ? { ...setupPlan, backdrop: setupPlan.backdrop } : composeMoment(kind, rng)
+      const plan = rng.chance(0.6) ? setupPlan : composeMoment(kind, rng)
       const frames = Math.min(framesInMoment(rng, kind), target - produced)
       const bodyIndex = kind === 'groups' || plan.people.length > 3 ? 0 : rng.chance(0.55) ? 0 : 1
       const body = BODIES[bodyIndex]
@@ -207,13 +206,7 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
 
       for (let f = 0; f < frames; f++) {
         const m = measureFrame(rng, kind, plan, momentBias, momentAesthetic)
-        const shot = frameFromMoment(plan, rng, {
-          defocus: m.focus < 0.45 ? 0.15 + ((0.45 - m.focus) / 0.45) * 0.75 : 0,
-          subjectDefocus: m.subjectFocus !== null && m.subjectFocus < 0.4 && m.focus > 0.5 ? 0.35 + (0.4 - m.subjectFocus) * 1.5 : 0,
-          motion: m.motion > 0.45 ? m.motion : 0,
-          exposure: Math.abs(m.exposureBias) > 0.1 ? m.exposureBias : 0,
-          blink: kind === 'groups' ? 0.028 : 0.05,
-        })
+        const shot = frameFromMoment(plan, rng, kind === 'groups' ? 0.028 : 0.05)
         const faces: FaceView[] = shot.people
           .filter((p) => p.size * 1000 > 18)
           .map((p) => {

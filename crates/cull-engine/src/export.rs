@@ -1,16 +1,14 @@
+mod archive;
 mod documents;
 mod files;
-mod zip;
 
+use self::archive::write_zip;
 use self::documents::{build_contact_sheet, build_retouch_csv};
 use self::files::{copy_photo, export_folder, files_to_copy, move_photo, sanitize_folder_name};
-use self::zip::write_zip_stored;
 use crate::view::{ExportError, ExportOptions, ExportReport, ExportScope};
 use crate::{Engine, EngineError, Result};
 use cull_analysis::{XmpPayload, XmpSource};
-use cull_types::{
-    final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, SelectionStage, UserMark,
-};
+use cull_types::{final_decision, ColorLabel, FileKind, FinalDecision, Flag, LabelLanguage, PhotoAsset, UserMark};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -20,18 +18,11 @@ pub const CONTACT_SHEET_NAME: &str = "selo-contact-sheet.html";
 pub const ZIP_ARCHIVE_NAME: &str = "selo-selected.zip";
 type Item = (PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>);
 
-fn matches_scope(decision: FinalDecision, mark: &UserMark, scope: ExportScope) -> bool {
-    if decision == FinalDecision::Rejected {
-        return false;
-    }
+fn matches_scope(decision: FinalDecision, scope: ExportScope) -> bool {
     match scope {
         ExportScope::Selected => decision == FinalDecision::Selected,
         ExportScope::SelectedAndAlternative => {
             matches!(decision, FinalDecision::Selected | FinalDecision::Alternative)
-        }
-        ExportScope::FinalOnly => mark.stage == SelectionStage::Final,
-        ExportScope::ShortlistAndFinal => {
-            matches!(mark.stage, SelectionStage::Shortlist | SelectionStage::Final)
         }
     }
 }
@@ -117,7 +108,7 @@ impl Engine {
             if fresh {
                 export_folder(&dest)?;
             }
-            for (asset, ..) in items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)) {
+            for (asset, ..) in items.iter().filter(|i| matches_scope(i.1, opts.scope)) {
                 let asset = asset_map.get(&asset.id).unwrap_or(asset);
                 let (media, sidecar) =
                     files_to_copy(asset, opts.copy_selected.include_raw, opts.copy_selected.include_jpeg);
@@ -141,6 +132,11 @@ impl Engine {
                 match move_photo(asset, &name) {
                     Ok(moved) => {
                         report.moved += 1;
+                        // At once: a crash later in the export must not lose where this photo went.
+                        crate::log_failure(
+                            "moved photo not saved",
+                            self.store.lock().update_assets_batch(project_id, std::slice::from_ref(&moved)),
+                        );
                         asset_map.insert(moved.id.clone(), moved.clone());
                         moved_assets.push(moved);
                     }
@@ -151,7 +147,7 @@ impl Engine {
         }
 
         let is_ko = self.language() == "ko";
-        let delivered: Vec<&Item> = items.iter().filter(|i| matches_scope(i.1, &i.2, opts.scope)).collect();
+        let delivered: Vec<&Item> = items.iter().filter(|i| matches_scope(i.1, opts.scope)).collect();
 
         if opts.file_list {
             let stems: Vec<&str> = delivered.iter().map(|i| i.0.stem.as_str()).collect();
@@ -188,17 +184,22 @@ impl Engine {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| project.root_path.clone());
             let zip_path = dest_dir.join(ZIP_ARCHIVE_NAME);
-            let files: Vec<PathBuf> = delivered
+            let files: Vec<(&str, PathBuf)> = delivered
                 .iter()
                 .flat_map(|(asset, ..)| {
-                    let asset = asset_map.get(&asset.id).unwrap_or(asset);
+                    let current = asset_map.get(&asset.id).unwrap_or(asset);
                     let (media, _) =
-                        files_to_copy(asset, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
-                    media
+                        files_to_copy(current, opts.zip_selected.include_raw, opts.zip_selected.include_jpeg);
+                    media.into_iter().map(|path| (asset.id.as_str(), path))
                 })
                 .collect();
-            match write_zip_stored(&zip_path, &files) {
-                Ok(()) => report.zip_path = Some(zip_path.to_string_lossy().into_owned()),
+            match write_zip(&zip_path, &files) {
+                Ok(unread) => {
+                    if unread.len() < files.len() {
+                        report.zip_path = Some(zip_path.to_string_lossy().into_owned());
+                    }
+                    report.errors.extend(unread);
+                }
                 Err(e) => fail(&mut report, "", e.to_string()),
             }
         }
@@ -225,12 +226,48 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::documents::csv_escape;
-    use super::zip::crc32_update;
     use super::*;
     use cull_types::{FileKind, SourceFile};
 
     #[test]
-    fn studio_exports_csv_html_and_zip() {
+    fn a_moved_photo_is_saved_before_the_next_one_moves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shoot = tmp.path().join("shoot");
+        std::fs::create_dir_all(&shoot).unwrap();
+        for name in ["A.jpg", "B.jpg"] {
+            std::fs::write(shoot.join(name), b"jpeg").unwrap();
+        }
+        let engine = crate::testing::test_engine(tmp.path(), std::sync::Arc::new(crate::NullSink));
+        let project = engine.open_folder(&shoot, false).unwrap().id;
+        let ids: Vec<String> = engine.get_project(&project).unwrap().photos.into_iter().map(|p| p.id).collect();
+        let reject = crate::view::MarkPatch { flag: Some(Flag::Reject), ..Default::default() };
+        engine.set_marks(&project, &ids, reject).unwrap();
+        // Stands for a crash after the first photo: nothing about the second one is saved.
+        engine.store.lock().execute_for_tests(
+            "CREATE TRIGGER crash BEFORE UPDATE ON photo WHEN OLD.rel_path = 'B.jpg'
+             BEGIN SELECT RAISE(FAIL, 'crash'); END;",
+        );
+        let options = serde_json::from_value(serde_json::json!({
+            "xmp": {
+                "enabled": false,
+                "rating": { "selected": 3, "toReview": 0, "rejected": -1 },
+                "label": { "selected": "green", "toReview": "yellow", "rejected": "red" },
+                "keepUserMarks": true
+            },
+            "copySelected": {
+                "enabled": false, "destination": null, "includeRaw": true, "includeJpeg": true, "keepStructure": true
+            },
+            "moveRejected": { "enabled": true, "folderName": "_rejected" },
+            "fileList": false
+        }))
+        .unwrap();
+        assert!(engine.export_project(&project, &options).is_err());
+        let saved = engine.store.lock().photos(&project).unwrap();
+        assert_eq!(saved[0].primary.path.parent().unwrap().file_name().unwrap(), "_rejected");
+    }
+
+    #[test]
+    fn studio_exports_csv_and_html() {
         let tmp = tempfile::tempdir().unwrap();
         let img = tmp.path().join("IMG_0001.JPG");
         std::fs::write(&img, b"jpeg-bytes-here").unwrap();
@@ -238,7 +275,7 @@ mod tests {
             id: "1".into(),
             rel_path: "IMG_0001.JPG".into(),
             stem: "IMG_0001".into(),
-            primary: SourceFile { path: img.clone(), kind: FileKind::Jpeg, size: 15, modified_ms: 1 },
+            primary: SourceFile { path: img, kind: FileKind::Jpeg, size: 15, modified_ms: 1 },
             companions: vec![],
             xmp_sidecar: None,
         };
@@ -246,7 +283,6 @@ mod tests {
             flag: Flag::Pick,
             rating: 5,
             label: ColorLabel::Green,
-            stage: SelectionStage::Final,
             retouch_note: "팔뚝 정리, 배경 사람 제거".into(),
             ..Default::default()
         };
@@ -256,20 +292,19 @@ mod tests {
         let csv = build_retouch_csv(&list, true);
         assert!(csv.starts_with('\u{FEFF}'));
         assert!(csv.contains("IMG_0001.JPG"));
-        assert!(csv.contains("최종 확정"));
+        assert!(csv.contains(",선택,"));
         assert!(csv.contains("\"팔뚝 정리, 배경 사람 제거\""));
 
         let csv_en = build_retouch_csv(&list, false);
-        assert!(csv_en.contains("FileName,Path,Stage"));
-        assert!(csv_en.contains(",Final,"));
+        assert!(csv_en.contains("FileName,Path,Decision"));
+        assert!(csv_en.contains(",Selected,"));
 
         assert_eq!(csv_escape("-5kg 팔뚝 정리"), "'-5kg 팔뚝 정리");
         assert_eq!(csv_escape("+밝게, 피부"), "\"'+밝게, 피부\"");
 
-        assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::FinalOnly));
-        assert!(!matches_scope(FinalDecision::Rejected, &entry.2, ExportScope::ShortlistAndFinal));
-
-        assert_eq!(!crc32_update(0xFFFF_FFFF, b"123456789"), 0xCBF4_3926);
+        assert!(!matches_scope(FinalDecision::Alternative, ExportScope::Selected));
+        assert!(matches_scope(FinalDecision::Alternative, ExportScope::SelectedAndAlternative));
+        assert!(!matches_scope(FinalDecision::Rejected, ExportScope::SelectedAndAlternative));
 
         let html = build_contact_sheet("본식 스냅", Some(50), &list, true);
         assert!(html.contains("본식 스냅"));
@@ -278,11 +313,5 @@ mod tests {
 
         let html_en = build_contact_sheet("Wedding", Some(50), &list, false);
         assert!(html_en.contains("Selected 1 / target 50"));
-
-        let zip_path = tmp.path().join("out.zip");
-        write_zip_stored(&zip_path, &[img]).unwrap();
-        let raw = std::fs::read(&zip_path).unwrap();
-        assert_eq!(&raw[0..4], b"PK\x03\x04");
-        assert!(raw.windows(15).any(|w| w == b"jpeg-bytes-here"));
     }
 }

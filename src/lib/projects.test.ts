@@ -17,8 +17,6 @@ function project(id: string, name: string, lastOpenedAt: number, rootPath = `/Ph
     settings: DEFAULT_SETTINGS,
     precision: null,
     targetCount: null,
-    reserveCount: 0,
-    eventType: 'general',
     reviewerA: '',
     reviewerB: '',
     sceneLabels: {},

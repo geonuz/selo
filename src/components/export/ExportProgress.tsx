@@ -4,7 +4,6 @@ import type { ReactNode } from 'react'
 import { IconBox } from '@/components/ui/IconBox'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
-import { isMac } from '@/lib/platform'
 import { exportErrorText, useExportStore } from '@/store/export-store'
 
 export function ExportRunning() {
@@ -76,7 +75,7 @@ export function ExportReportView() {
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         {context && (
           <Button variant="flat" startContent={<FolderSearch className="size-4" />} onPress={() => void api().revealInFolder(context.revealPath)}>
-            {isMac() ? t('common.revealInFinder') : t('common.revealInExplorer')}
+            {t('common.revealInExplorer')}
           </Button>
         )}
       </div>

@@ -1,5 +1,5 @@
 import type { Assessment, CullSettings, GroupKind, Reason, Scene, Sensitivity, SimilarGroup, Verdict } from '@/lib/contract'
-import { clamp } from '@/lib/procedural/random'
+import { clamp } from './random'
 import type { MockRecord } from './shoot'
 
 interface Thresholds {

@@ -197,13 +197,6 @@ fn failed_row(
 
 const MEASURED_FACES: usize = 8;
 
-pub fn analyze_image(
-    img: &RgbImage,
-    models: Option<&cull_ml::ModelSet>,
-) -> (TechnicalMetrics, MlObservations, Option<String>) {
-    analyze_image_with_detail(img, models, None, &|_| None)
-}
-
 pub fn analyze_image_with_detail(
     img: &RgbImage,
     models: Option<&cull_ml::ModelSet>,
@@ -272,6 +265,28 @@ pub fn load_detail(asset: &PhotoAsset, preview_long: u32, long_edge: u32) -> Opt
         }
     }
     None
+}
+
+/// Totals of the photos of the shoot, once decided.
+fn summarise(st: &ProjectState, project_id: &str, duration: Duration, precision: Precision) -> AnalysisSummary {
+    let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
+    let mut failed = 0;
+    for a in &st.assets {
+        failed += u32::from(st.analyses.get(&a.id).is_some_and(|r| r.metrics.is_none()));
+        for r in st.assessments.get(&a.id).iter().flat_map(|x| &x.reasons) {
+            *reasons.entry(reason_key(*r)).or_default() += 1;
+        }
+    }
+    AnalysisSummary {
+        project_id: project_id.to_string(),
+        analyzed: st.analyzed_count(),
+        failed,
+        duration_ms: duration.as_millis() as u64,
+        counts: st.counts(),
+        reasons,
+        groups: st.groups.len() as u32,
+        precision,
+    }
 }
 
 pub(crate) struct AnalysisJob<'a> {
@@ -578,49 +593,7 @@ impl AnalysisJob<'_> {
         let (summary, cached_summary) = {
             let mut st = state.lock();
             st.decide(&latest.settings, latest.target_count);
-            let mut counts = DecisionCounts::default();
-            let mut reasons: BTreeMap<String, u32> = BTreeMap::new();
-            let mut analyzed = 0;
-            let mut failed = 0;
-            for a in &st.assets {
-                let is_measured = match st.analyses.get(&a.id) {
-                    Some(r) if r.metrics.is_some() => {
-                        analyzed += 1;
-                        true
-                    }
-                    Some(_) => {
-                        failed += 1;
-                        false
-                    }
-                    None => false,
-                };
-                if !is_measured {
-                    continue;
-                }
-                let assessment = st.assessments.get(&a.id);
-                if let Some(x) = assessment {
-                    for r in &x.reasons {
-                        *reasons.entry(reason_key(*r)).or_default() += 1;
-                    }
-                }
-                counts.add(final_decision(
-                    assessment.map(|x| x.verdict),
-                    &st.marks.get(&a.id).cloned().unwrap_or_default(),
-                ));
-            }
-            (
-                AnalysisSummary {
-                    project_id: pid.to_string(),
-                    analyzed,
-                    failed,
-                    duration_ms: started.elapsed().as_millis() as u64,
-                    counts,
-                    reasons,
-                    groups: st.groups.len() as u32,
-                    precision,
-                },
-                st.cached_summary(),
-            )
+            (summarise(&st, pid, started.elapsed(), precision), st.cached_summary())
         };
         let analyzed_at = if !cancelled { Some(now_ms()) } else { None };
         let new_precision = if summary.analyzed > 0 { Some(precision) } else { None };
@@ -687,7 +660,8 @@ impl AnalysisJob<'_> {
             photo_id: asset.id.clone(),
             file_size: asset.primary.size,
             file_mtime: asset.primary.modified_ms,
-            models: models_id.to_string(),
+            // Without a model name the next analysis tries this photo again.
+            models: if warning.is_some() { String::new() } else { models_id.to_string() },
             exif: Some(exif),
             metrics: Some(metrics),
             embedding: ml.embedding,
@@ -746,13 +720,20 @@ mod tests {
 
     #[test]
     fn only_new_or_changed_photos_are_analysed_again() {
-        let assets =
-            vec![asset("new", 10), asset("done", 10), asset("changed", 20), asset("failed", 10), asset("old", 10)];
+        let assets = vec![
+            asset("new", 10),
+            asset("done", 10),
+            asset("changed", 20),
+            asset("failed", 10),
+            asset("old", 10),
+            asset("no-ml", 10),
+        ];
         let analyses: HashMap<String, AnalysisRow> = [
             row("done", 10, "m2", true),
             row("changed", 10, "m2", true),
             row("failed", 10, "m2", false),
             row("old", 10, "m1", true),
+            row("no-ml", 10, "", true),
         ]
         .into_iter()
         .map(|r| (r.photo_id.clone(), r))
@@ -766,7 +747,8 @@ mod tests {
                 ("done", Need::ThumbOnly),
                 ("changed", Need::Full),
                 ("failed", Need::Full),
-                ("old", Need::Full)
+                ("old", Need::Full),
+                ("no-ml", Need::Full)
             ]
         );
         let mut after = analyses.clone();
@@ -775,6 +757,25 @@ mod tests {
         }
         assert_eq!(analysed_in_run(&todo, &after, 5), 2);
         assert_eq!(analysed_in_run(&todo, &analyses, 5), 0);
+    }
+
+    #[test]
+    fn the_summary_counts_measured_and_failed_photos() {
+        let mut st = ProjectState {
+            assets: vec![asset("measured", 1), asset("failed", 1), asset("waiting", 1)],
+            ..Default::default()
+        };
+        for r in [row("measured", 1, "m", true), row("failed", 1, "m", false)] {
+            st.analyses.insert(r.photo_id.clone(), r);
+        }
+        st.decide(&cull_types::CullSettings::default(), None);
+        let reasons = st.assessments["measured"].reasons.len();
+        let s = summarise(&st, "p", Duration::from_millis(1500), Precision::Standard);
+        assert_eq!((s.analyzed, s.failed, s.duration_ms, s.groups), (1, 1, 1500, 0));
+        let c = s.counts;
+        assert_eq!(c.selected + c.alternative + c.to_review + c.rejected, 1);
+        assert!(reasons > 0, "a photo without detail has a defect");
+        assert_eq!(s.reasons.values().sum::<u32>() as usize, reasons);
     }
 
     #[test]
