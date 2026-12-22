@@ -62,6 +62,10 @@ is unfinished, or what used to be there.
 | "lint is wrong here" | `#[expect(…, reason = "…")]` or `// biome-ignore <rule>: <reason>` |
 | "keep in sync with…" | a test that compares both sides |
 
+English is the default language of the project: code, documents, issues and
+releases. `README.ko.md` is the Korean README; change both together. The
+installer and the app follow the Windows display language, Korean or English.
+
 Three tests hold the two languages together: `contract.test.ts` (commands),
 `licences.test.ts` (model credits) and `i18n.test.ts` (every message exists in
 Korean and English, is shown somewhere, and names only files the export writes).

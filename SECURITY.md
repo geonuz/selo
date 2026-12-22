@@ -1,25 +1,16 @@
-# 보안 정책 · Security policy
+# Security policy
 
-## 신고 방법
+**Please don't open a public issue.** Report the problem privately through
+[Security → Report a vulnerability](https://github.com/geonuz/selo/security/advisories/new),
+in English or Korean, with:
 
-**공개 이슈로 올리지 마세요.** 저장소의
-[Security → Report a vulnerability](https://github.com/geonuz/selo/security/advisories/new)에서
-비공개로 알려 주세요.
+- the selo version (Settings → About) or the commit you built, and your Windows
+  version;
+- what an attacker could do, and what they need to do it;
+- the steps, or the smallest file that reproduces it.
 
-함께 적어 주시면 좋습니다.
-
-- selo 버전(설정 → 정보) 또는 빌드한 커밋, Windows 버전
-- 공격자가 할 수 있는 일과 그에 필요한 조건
-- 재현 방법. 파일 때문에 생기는 문제라면 재현되는 가장 작은 파일
-
-공유할 권리가 없는 사진은 첨부하지 마세요. 최신 릴리스만 보안 수정을 받습니다.
-
-## Reporting (English)
-
-Please don't open a public issue. Use
-[Report a vulnerability](https://github.com/geonuz/selo/security/advisories/new)
-with the version, what an attacker could do, and the steps or the smallest file
-that reproduces it. Only the latest release receives security fixes.
+Don't attach photos you have no right to share. Only the latest release
+receives security fixes.
 
 ## Scope
 
@@ -37,3 +28,11 @@ In scope, the code of this repository:
 Out of scope: ONNX Runtime, Tauri, the models and other dependencies (report
 them upstream, and tell us if selo is affected), builds made by others, and
 attacks that need an already compromised computer.
+
+## 한국어
+
+보안 문제는 공개 이슈로 올리지 말고
+[비공개 신고](https://github.com/geonuz/selo/security/advisories/new)로 알려
+주세요. 한국어로 적으셔도 됩니다. selo 버전(설정 → 정보)과 Windows 버전, 공격자가
+할 수 있는 일, 재현 방법을 함께 적어 주세요. 공유할 권리가 없는 사진은 첨부하지
+마세요.

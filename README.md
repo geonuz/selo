@@ -3,223 +3,226 @@
   selo
 </h1>
 
-<h3 align="center">수천 장의 행사 사진에서, 보정 맡길 몇십 장만.</h3>
+<h3 align="center">From thousands of event photos to the few dozen worth retouching.</h3>
 
 <p align="center">
-결혼식·돌잔치·가족 행사 원본에서 보정 의뢰할 사진을 고르는 Windows용 무료 오픈소스 앱<br>
-<sub>A free, open-source, fully local AI photo selector for choosing which event photos to have retouched.</sub>
+A free, open-source Windows app for choosing which wedding, birthday and family photos to have retouched.<br>
+The AI runs entirely on your PC.
 </p>
 
+<p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
+
 <p align="center">
-  <a href="#지원-환경">지원 환경</a> ·
-  <a href="#설치">설치</a> ·
-  <a href="#이렇게-씁니다">사용법</a> ·
-  <a href="#기능">기능</a> ·
-  <a href="#단축키">단축키</a> ·
-  <a href="#안전과-개인정보">안전과 개인정보</a> ·
-  <a href="#자주-묻는-질문">FAQ</a> ·
-  <a href="#도움과-참여">도움과 참여</a>
+  <a href="#requirements">Requirements</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="#safety-and-privacy">Privacy</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#help-and-contributing">Help</a>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4" alt="Windows 10, 11 x64">
-  <img src="https://img.shields.io/badge/AI-100%25%20local-dfa24e" alt="AI 100% 로컬 실행">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 라이선스"></a>
+  <img src="https://img.shields.io/badge/AI-100%25%20local-dfa24e" alt="100% local AI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
 
-<p align="center"><sub>화면 언어: 한국어 · English</sub></p>
+**Your photographer sends 1,000 to 5,000 originals and asks you to pick 30 to 80. selo helps you do it.** The AI sets aside missed focus, motion blur and near-identical bursts, then suggests candidates to match your target number. The final choice is always yours. No account, no payment, no upload.
 
-**selo는 작가에게 받은 원본 1,000~5,000장 중에서 보정할 30~80장을 고르는 일을 돕습니다.** 흔들리거나 초점이 나간 사진, 똑같은 연사를 AI가 먼저 걸러 내고, 정해진 매수에 맞춰 후보를 제안합니다. 최종 선택은 언제나 사람이 합니다. 계정도, 결제도, 업로드도 없습니다.
+![The review screen, with similar shots stacked and two people's votes side by side](docs/images/review.webp)
 
-![비슷한 컷을 묶고 두 사람의 의견을 함께 보여 주는 선별 화면](docs/images/review.webp)
+<p align="center"><sub>The pictures shown are demo illustrations.</sub></p>
 
-<p align="center"><sub>화면 속 사진은 데모용 그림입니다.</sub></p>
+## Requirements
 
-## 지원 환경
-
-| 항목 | 지원 |
+| | Supported |
 | --- | --- |
-| 운영체제 | Windows 10, 11 (x64) |
-| 메모리 | 표준 정밀도 8 GB 이상, 최고 정밀도 16 GB 권장 |
-| 그래픽 | 없어도 됩니다. DirectX 12 GPU가 있으면 표준 분석에 씁니다(DirectML). |
-| 사진 | JPEG, PNG, TIFF, 카메라 RAW (CR2 · CR3 · NEF · ARW · RAF · ORF · RW2 · DNG · PEF · SRW 등) |
+| System | Windows 10 or 11 (x64) |
+| Memory | 8 GB or more for Standard precision, 16 GB recommended for Maximum |
+| Graphics | Optional. A DirectX 12 GPU speeds up the Standard analysis (DirectML). |
+| Photos | JPEG, PNG, TIFF and camera RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG, PEF, SRW and more) |
+| Languages | English and Korean |
 
 > [!NOTE]
-> HEIC/HEIF 사진과 HDR PQ로 찍은 Canon CR3는 아직 읽지 못합니다. macOS와 Linux는 배포하지 않습니다.
+> HEIC/HEIF photos and Canon CR3 files shot in HDR PQ cannot be read yet. There is no macOS or Linux release.
 
-## 설치
+## Install
 
 > [!IMPORTANT]
-> **아직 첫 정식 릴리스 전입니다.** 설치 파일이 [Releases](https://github.com/geonuz/selo/releases)에 올라오기 전에는 [소스에서 실행](CONTRIBUTING.md)해야 합니다.
+> **There is no official release yet.** Until the files appear in [Releases](https://github.com/geonuz/selo/releases), [run selo from source](CONTRIBUTING.md).
 
-[Releases](https://github.com/geonuz/selo/releases)에서 하나를 골라 받습니다. 기능은 같습니다.
+Pick one from [Releases](https://github.com/geonuz/selo/releases). Both have the same features.
 
-| | 설치 버전 | 포터블 버전 |
+| | Installer | Portable |
 | --- | --- | --- |
-| 파일 | `selo-windows-x64-setup.exe` | `selo-windows-x64-portable.zip` |
-| 시작 | 실행해 설치 | 압축을 모두 푼 뒤 `selo\selo.exe` 실행 |
-| 데이터 위치 | Windows 사용자 폴더 | 압축을 푼 `selo\data` 폴더 |
-| 새 버전 | 새 설치 파일로 덮어 설치 | 새 ZIP을 같은 위치에 풀어 덮어쓰기 (`data`는 유지) |
-| 이런 경우 | 한 PC에서 계속 쓸 때 | 설치 없이 쓰거나 USB에 담아 다닐 때 |
+| File | `selo-windows-x64-setup.exe` | `selo-windows-x64-portable.zip` |
+| Start | Run it to install | Extract everything, then run `selo\selo.exe` |
+| Your data | Windows user folder | `selo\data`, next to the app |
+| Update | Install the new version over the old one | Extract the new ZIP over the old folder; `data` is kept |
+| Best for | One PC, every day | No installation, or a USB drive |
 
-코드 서명이 없어 Windows SmartScreen이 막을 수 있습니다. 함께 올라온 `SHA256SUMS`로 파일을 확인한 뒤 **추가 정보 → 실행**을 누릅니다. selo가 열리면 원본 폴더를 창에 끌어다 놓습니다.
+The files are not code-signed, so Windows SmartScreen may stop them. Check them against the published `SHA256SUMS`, then choose **More info → Run anyway**. When selo opens, drop your photo folder on the window.
 
-표준 AI 모델이 두 파일에 모두 들어 있어 바로 오프라인으로 쓸 수 있습니다. 자동 업데이트는 없습니다.
+The Standard AI models are included in both, so selo works offline right away. There are no automatic updates.
+
+The installer and the app speak Korean when Windows is displayed in Korean, and English otherwise. You can switch at any time in **Settings › Appearance › Language**.
 
 > [!NOTE]
-> 포터블 버전은 `Program Files`처럼 쓰기가 막힌 폴더에서는 실행되지 않습니다. 또 Microsoft Edge WebView2 런타임이 필요한데, Windows 11에는 들어 있고 Windows 10에 없다면 [Microsoft에서 받아](https://developer.microsoft.com/microsoft-edge/webview2/) 설치하세요. 설치 버전은 자동으로 설치합니다.
+> The portable version does not run from a folder it cannot write to, such as `Program Files`. It also needs the Microsoft Edge WebView2 runtime: Windows 11 includes it; on Windows 10, [get it from Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) if it is missing. The installer sets it up for you.
 
 <details>
-<summary><b>파일이 저장되는 곳</b></summary>
+<summary><b>Where files are stored</b></summary>
 
-| 무엇 | 어디 |
+| What | Where |
 | --- | --- |
-| 작업 목록, 내 선택, 메모 | `%APPDATA%\app.selo.desktop\library.sqlite` |
-| 최고 정밀도 모델 | `%APPDATA%\app.selo.desktop\models\maximum\` |
-| 미리보기 캐시 (비워도 안전) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
-| 로그 (사진·폴더 이름 없음) | `%LOCALAPPDATA%\app.selo.desktop\logs\` |
+| Projects, your choices, notes | `%APPDATA%\app.selo.desktop\library.sqlite` |
+| Maximum precision models | `%APPDATA%\app.selo.desktop\models\maximum\` |
+| Preview cache (safe to clear) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
+| Logs (no photo or folder names) | `%LOCALAPPDATA%\app.selo.desktop\logs\` |
 
-포터블 버전은 모두 `selo\data\` 안에 저장합니다. 두 버전의 작업 목록은 서로 공유되지 않습니다.
+The portable version keeps all of it in `selo\data\`. The two versions do not share their projects.
 
 </details>
 
-## 이렇게 씁니다
+## How it works
 
-1. **폴더를 놓습니다.** RAW와 JPEG 짝은 사진 한 장으로 합쳐집니다.
-2. **목표 매수를 정합니다.** 예를 들어 50장. AI가 행사의 각 구간과 다양한 장면이 고루 남도록 제안을 맞춥니다.
-3. **확인하며 고칩니다.** 모든 사진은 `선택` `후보` `보류` `제외` 중 하나입니다. 내가 정한 사진은 AI가 다시 바꾸지 않습니다.
-4. **작가에게 보냅니다.** 파일명 목록을 복사하거나, 보정 메모가 담긴 요청서를 만듭니다.
+1. **Drop a folder.** A RAW and its JPEG count as one photo.
+2. **Set a target**, 50 photos for example. The AI balances its suggestions across the parts of the event and the variety of scenes.
+3. **Review and correct.** Every photo is Selected, Alternative, To review or Rejected. The AI never changes a choice you made.
+4. **Send your list.** Copy the file names, or create a request sheet with your retouching notes.
 
-| 크게 보기 | 나란히 비교 |
+| Loupe | Compare |
 | --- | --- |
-| ![점수와 보정 메모가 있는 크게 보기](docs/images/loupe.webp) | ![같은 배율로 맞춘 비교 화면](docs/images/compare.webp) |
+| ![A photo enlarged, with its scores and retouching note](docs/images/loupe.webp) | ![Two photos compared at the same zoom](docs/images/compare.webp) |
 
-## 기능
+## Features
 
 | | |
 | --- | --- |
-| **자동 정리** | 초점 나감, 흔들림, 눈 감음, 어두움·밝음, 비슷한 컷, 완전 중복 |
-| **고르기** | 목표 매수, 집중 선별, 나란히 비교, 단체사진 얼굴 점검, 한국어 검색 |
-| **함께 고르기** | 한 PC에서 두 사람이 번갈아 의견을 남기고, 둘 다 고른 사진을 한 번에 반영 |
-| **보내기** | 파일명 복사, 보정 요청서(CSV), 인쇄용 시트(HTML), ZIP, 폴더 복사, Lightroom XMP |
+| **Sort** | Missed focus, motion blur, closed eyes, too dark or too bright, similar shots, exact duplicates |
+| **Choose** | Target number, guided trimming, side-by-side compare, face check for group photos, search in plain words |
+| **Choose together** | Two people vote in turn on one PC, then accept every photo you both picked at once |
+| **Send** | File names, retouching request (CSV), printable sheet (HTML), ZIP, folder copy, Lightroom XMP |
 
 <details>
-<summary><b>자동 정리</b></summary>
+<summary><b>Sort</b></summary>
 
-- **보정으로 살릴 수 있는가**를 기준으로 봅니다. 어둡거나 밝은 사진은 `보정 가능`, 초점이 나가거나 흔들리거나 눈을 감은 사진은 `보정 불가`로 구분해 보여 줍니다.
-- 얼굴이 있으면 **눈의 초점**으로 판단합니다. 배경이 흐린 인물 사진을 흐린 사진으로 오해하지 않습니다.
-- 비슷한 컷은 한 묶음으로 쌓고, 가장 좋은 컷을 앞에 둡니다. 거의 비슷하게 좋은 컷은 `후보`로 남깁니다.
-- 기준(엄격하게 · 균형 있게 · 느슨하게)과 검사 항목은 언제든 바꿀 수 있고, 다시 분석하지 않고 바로 반영됩니다.
-- 판정마다 이유와 점수가 함께 나옵니다. 전체 규칙은 [판정 규칙](crates/cull-analysis/README.md)에 있습니다.
+- selo asks **whether retouching can save the photo**. Dark or bright photos are marked `Retouchable`; missed focus, motion blur and closed eyes are marked `Hard to fix`.
+- When there is a face, **the sharpness of the eyes** decides. A portrait with a soft background is not mistaken for a blurry photo.
+- Similar shots are stacked with the best one on top. Shots that are nearly as good stay as alternatives.
+- You can change the sensitivity (Strict, Balanced, Lenient) and the checks at any time. The result updates at once, without a new analysis.
+- Every decision comes with its reason and score. All the rules are in [How photos are judged](crates/cull-analysis/README.md).
 
 </details>
 
 <details>
-<summary><b>고르기</b></summary>
+<summary><b>Choose</b></summary>
 
-- **목표 매수**: 고른 장수, 부족하거나 넘친 장수를 늘 보여 줍니다.
-- **집중 선별**: 목표를 넘기면 넘친 만큼 덜어 내고, 모자라면 후보에서 올리도록 비교 화면을 이어서 띄웁니다.
-- **나란히 비교**: 최대 4장을 같은 배율로 놓고 봅니다. 얼굴 확대도 함께 움직입니다.
-- **단체사진 얼굴 점검**: 사진 속 얼굴을 모두 잘라 눈 감은 얼굴, 흐린 얼굴부터 보여 줍니다.
-- **한국어 검색**: “신부 부케”, “돌잡이”, “빨간 한복”처럼 찾습니다. 번역은 앱에 든 낱말 사전으로 하므로 사전에 없는 말은 영어로 찾는 편이 정확합니다.
-- **보정 메모**: 사진마다 `팔뚝·얼굴선 정리`, `배경 사람 제거` 같은 요청을 적습니다.
-
-</details>
-
-<details>
-<summary><b>보내기</b></summary>
-
-- **파일명 복사**: 카카오톡이나 메일에 바로 붙여 넣습니다. 확장자와 메모는 넣거나 뺄 수 있습니다.
-- **보정 요청서** `selo-retouch-order.csv`: 엑셀에서 바로 열립니다.
-- **셀렉 시트** `selo-contact-sheet.html`: 썸네일과 메모가 담긴 한 장짜리 문서로, 브라우저에서 PDF로 저장할 수 있습니다.
-- **ZIP** `selo-selected.zip`, **파일명 목록** `selo-selection.txt`, **폴더로 복사**.
-- **전문가용**: Lightroom이 읽는 별점·라벨·깃발을 RAW 옆 `.xmp`에 쓰고, 제외한 사진을 `_selo_rejected` 폴더로 옮깁니다.
+- **Target number**: always shows how many you have picked and how many are missing or extra.
+- **Guided trimming**: compares photos in turn, to drop the extra ones or bring up alternatives.
+- **Compare**: up to 4 photos at the same zoom, with face close-ups that move together.
+- **Face check**: crops every face of a group photo and shows closed eyes and soft faces first.
+- **Search**: try "bride bouquet" or "red dress". Korean works too, through a dictionary built into the app.
+- **Retouching notes**: write a request on each photo, such as "remove the person in the background".
 
 </details>
 
 <details>
-<summary><b>AI 정밀도</b></summary>
+<summary><b>Send</b></summary>
 
-| | 표준 | 최고 정밀도 |
+- **Copy file names**: paste them into a message or an email, with or without extensions and notes.
+- **Retouching request** `selo-retouch-order.csv`: opens directly in Excel.
+- **Contact sheet** `selo-contact-sheet.html`: one page with thumbnails and notes. Save it as a PDF from your browser.
+- **ZIP** `selo-selected.zip`, **file name list** `selo-selection.txt`, or a **copy to a folder**.
+- **For professionals**: writes stars, labels and flags that Lightroom reads to an `.xmp` next to each RAW, and moves rejected photos to a `_selo_rejected` folder.
+
+</details>
+
+<details>
+<summary><b>AI precision</b></summary>
+
+| | Standard | Maximum |
 | --- | --- | --- |
-| 설치 | 앱에 포함 | 설정에서 약 1 GB 추가 다운로드 |
-| 속도 | 빠름 | 더 느림 |
-| 더 잘하는 것 | 일상적인 행사 사진 | 단체사진의 작은 얼굴, 연사 구분, 뒷모습 |
+| Setup | Included | About 1 GB more, downloaded from Settings |
+| Speed | Fast | Slower |
+| Better at | Everyday event photos | Small faces in groups, telling bursts apart, people seen from behind |
 
-최고 정밀도 모델 다섯 개 중 두 개는 이 저장소의 릴리스에서 받으므로, 첫 릴리스 전에는 앱에서 설치가 끝나지 않습니다. 모델 목록과 직접 만드는 방법은 [모델 문서](docs/models.md)에 있습니다.
+Two of the five Maximum models are served from this repository's releases, so the download cannot finish before they are published. The [models page](docs/models.md) lists them all and explains how to build them yourself.
 
 </details>
 
-## 단축키
+## Shortcuts
 
-왼손 네 키로 분류하고, 방향키는 사진을 넘길 때만 씁니다. 앱에서 `?`를 누르면 전체 목록이 나옵니다.
+Four keys under your left hand sort the photos; the arrow keys only move. Press `?` in the app for the full list.
 
-| 키 | 동작 | 키 | 동작 |
+| Key | Action | Key | Action |
 | --- | --- | --- | --- |
-| `Q` | 제외 | `←` `→` | 이전 / 다음 사진 |
-| `W` | 보류 | `Alt`+`←` `→` | 비슷한 컷 묶음 안에서 이동 |
-| `E` | 후보 | `Space` | 크게 보기 |
-| `R` | 선택 | `Z`, `+` `-` | 확대 / 축소 |
-| `U` | 표시 해제 | `F` | 전체 화면 |
-| `S` | 이 연사에서 현재 사진만 선택 | `C` | 나란히 비교 |
-| `0`~`5` | 별점 | `G` | 비슷한 컷 펼치기 |
-| `6`~`9` | 빨강·노랑·초록·파랑 태그 | `Ctrl`+`F` | 검색 |
-| `Ctrl`+`Z` | 되돌리기 | `Ctrl`+`E` | 내보내기 |
+| `Q` | Reject | `←` `→` | Previous / next photo |
+| `W` | To review | `Alt`+`←` `→` | Move within similar shots |
+| `E` | Alternative | `Space` | Loupe |
+| `R` | Select | `Z`, `+` `-` | Zoom |
+| `U` | Clear the choice | `F` | Full screen |
+| `S` | Select only this one of the burst | `C` | Compare |
+| `0`–`5` | Stars | `G` | Expand similar shots |
+| `6`–`9` | Red, yellow, green, blue label | `Ctrl`+`F` | Search |
+| `Ctrl`+`Z` | Undo | `Ctrl`+`E` | Export |
 
-**비교 화면**에서는 `1`~`4`를 짧게 눌러 그 사진의 분류를 차례로 바꾸고, 길게 눌러 십자 메뉴를 엽니다.
-**함께 선별**에서는 `Y` 선택 의견, `N` 제외 의견, `Tab` 참여자 전환입니다.
+**In Compare**, tap `1`–`4` to cycle that photo's choice, or hold the key for the radial menu.
+**When choosing together**, `Y` votes for, `N` votes against and `Tab` switches person.
 
-## 안전과 개인정보
+## Safety and privacy
 
-- **사진은 PC를 떠나지 않습니다.** 분석, 검색, 통계를 모두 PC 안에서 처리합니다. 계정, 사용 통계 전송, 광고가 없습니다.
-- **인터넷은 최고 정밀도 모델을 받을 때만 씁니다.** 받는 곳은 Hugging Face와 GitHub이고, 받은 파일은 SHA-256으로 검증합니다.
-- **원본의 내용을 바꾸지 않습니다.** 원본 폴더에 새로 쓰는 것은 내보내기에서 직접 고른 파일(목록, CSV, 시트, `.xmp`)뿐입니다.
-- **아무것도 삭제하지 않습니다.** 제외한 사진도 그대로 있습니다. ‘따로 빼두기’를 켰을 때만 하위 폴더로 옮기고, 같은 이름의 파일을 덮어쓰지 않습니다.
-- **얼굴을 찾지만 누구인지 알아보지 않습니다.** 얼굴의 위치, 초점, 눈이 떠 있는지만 봅니다.
+- **Your photos never leave your PC.** Analysis, search and statistics all run locally. There is no account, no usage tracking and no advertising.
+- **The internet is used only to download the Maximum models**, from Hugging Face and GitHub. Every file is checked against its SHA-256.
+- **Your originals are never modified.** The only new files in your photo folder are the ones you ask for when exporting (list, CSV, sheet, `.xmp`).
+- **Nothing is deleted.** Rejected photos stay where they are. They move to a sub-folder only if you ask for it, and never overwrite a file.
+- **Faces are found, not identified.** selo looks only at where a face is, how sharp it is and whether the eyes are open.
 
 > [!WARNING]
-> AI 판정은 틀릴 수 있습니다. 보정을 의뢰하기 전에 `보류`와 `제외`를 한 번 훑어보고, 원본은 따로 백업해 두세요.
+> The AI can be wrong. Look through To review and Rejected before you send your list, and keep a separate backup of your originals.
 
-## 자주 묻는 질문
+## FAQ
 
 <details>
-<summary><b>정말 무료인가요?</b></summary>
+<summary><b>Is it really free?</b></summary>
 
-네. 유료 기능이 없고, 최고 정밀도와 검색도 제한 없이 씁니다. MIT 라이선스라 고쳐 쓰거나 재배포할 수도 있습니다.
+Yes. There are no paid features, and Maximum precision and search have no limits. The MIT license also lets you modify and redistribute it.
 
 </details>
 
 <details>
-<summary><b>AI가 좋은 사진을 제외하면 어떻게 하나요?</b></summary>
+<summary><b>What if the AI rejects a good photo?</b></summary>
 
-`제외` 탭에서 `R`을 누르면 선택으로 돌아옵니다. 자주 그렇다면 강도를 ‘느슨하게’로 바꾸거나 해당 검사를 끄세요. 직접 정한 사진은 기준을 바꿔도 그대로입니다.
-
-</details>
-
-<details>
-<summary><b>폴더를 옮기거나 사진을 지우면 선택이 사라지나요?</b></summary>
-
-선택은 selo의 작업 목록에 저장되며, 폴더 안에서의 위치로 사진을 구분합니다. 사진이 잠시 없어져도 선택은 남아 있다가 같은 자리에 돌아오면 다시 나타납니다. 폴더 자체를 옮기면 새 작업으로 열립니다.
+Press `R` on it in the Rejected tab. If it happens often, set the sensitivity to Lenient or turn off that check. Photos you decided yourself stay as they are.
 
 </details>
 
 <details>
-<summary><b>목록에서 작업을 지우면 사진도 지워지나요?</b></summary>
+<summary><b>Do I lose my choices if I move the folder or delete photos?</b></summary>
 
-아니요. selo 안의 분석 결과와 선택만 지워지고 사진 파일은 그대로입니다.
+Your choices are saved in selo's library, by each photo's place in the folder. If a photo disappears for a while, its choice comes back with it. If you move the folder itself, it opens as a new project.
 
 </details>
 
-## 도움과 참여
+<details>
+<summary><b>Does removing a project delete my photos?</b></summary>
 
-- **버그와 제안**: [Issues](https://github.com/geonuz/selo/issues). selo 버전, Windows 버전, 카메라와 파일 형식을 함께 적어 주세요. 다른 사람이 나온 사진은 동의 없이 올리지 마세요.
-- **보안 문제**: 공개 이슈 대신 [보안 정책](SECURITY.md)을 따라 주세요.
-- **개발 참여**: 빌드와 테스트는 [CONTRIBUTING.md](CONTRIBUTING.md), 구조는 [docs/architecture.md](docs/architecture.md)에 있습니다.
+No. Only selo's analysis and your choices are removed.
 
-## 만든 사람들
+</details>
 
-selo는 [Synapsr](https://github.com/Synapsr)의 **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)**에서 출발했습니다. RAW 해독, 사진 측정, 분석 엔진의 바탕이 그 작업입니다. selo는 여기서 계정·결제·원격 전송을 걷어 내고, 전문 작가용 선별 도구를 보정 사진을 고르는 일반인의 흐름에 맞게 다시 만들었습니다. Synapsr가 운영하거나 보증하는 앱은 아닙니다.
+## Help and contributing
 
-AI 모델과 라이브러리의 출처와 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
+- **Bugs and ideas**: open an [issue](https://github.com/geonuz/selo/issues), in English or Korean. Include your selo and Windows versions, camera and file format. Do not post photos of other people without their consent.
+- **Security**: follow the [security policy](SECURITY.md) instead of opening a public issue.
+- **Development**: [CONTRIBUTING.md](CONTRIBUTING.md) covers building and testing, [docs/architecture.md](docs/architecture.md) the structure.
+
+## Credits
+
+selo started from **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)** by [Synapsr](https://github.com/Synapsr), which provides the foundation of the RAW decoding, photo measurements and analysis engine. selo removes the accounts, payments and remote transfers, and reshapes a culling tool for professionals around people choosing photos to retouch. It is not operated or endorsed by Synapsr.
+
+The AI models, libraries and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <p align="center"><sub><a href="LICENSE">MIT License</a> · Copyright © 2026 Synapsr, selo contributors</sub></p>

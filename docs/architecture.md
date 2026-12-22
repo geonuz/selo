@@ -68,10 +68,10 @@ through one contract.
 
 | Proposal | Shown as | Flag | Key |
 | --- | --- | --- | --- |
-| Keep | 선택 · Selected | `pick` | R |
-| Alternate | 후보 · Alternative | `alternative` | E |
-| Maybe | 보류 · To review | `review` | W |
-| Reject | 제외 · Rejected | `reject` | Q |
+| Keep | Selected | `pick` | R |
+| Alternate | Alternative | `alternative` | E |
+| Maybe | To review | `review` | W |
+| Reject | Rejected | `reject` | Q |
 
 ## The interface
 

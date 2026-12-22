@@ -32,8 +32,8 @@ import { assess, buildGroups, buildScenes, groupInfos } from './decide'
 import {
   daysAgo,
   MOCK_APP_INFO,
-  MOCK_PROJECTS,
   MOCK_SETTINGS,
+  mockProjects,
   NEW_FOLDER,
   SCENE_LABELS,
   shootDay,
@@ -283,7 +283,8 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     }
     return state
   }
-  ;(projectLimit > 0 ? MOCK_PROJECTS.slice(0, projectLimit) : projectLimit === 0 && params.has('mockProjects') ? [] : MOCK_PROJECTS).forEach(addProject)
+  const demo = mockProjects(settings.language)
+  ;(projectLimit > 0 ? demo.slice(0, projectLimit) : projectLimit === 0 && params.has('mockProjects') ? [] : demo).forEach(addProject)
 
   function sceneLabel(kind: MockRecord['sceneKind']): string {
     return SCENE_LABELS[settings.language]?.[kind] ?? SCENE_LABELS.en[kind]

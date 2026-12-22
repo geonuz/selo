@@ -1,26 +1,33 @@
-# 변경 내역
+# Changelog
 
-## 0.1.0 — 미출시
+## 0.1.0 (unreleased)
 
-[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)에서 갈라져 나온 첫 버전입니다.
+The first version, forked from
+[Pelli Instant](https://github.com/Synapsr/Pelli-Instant).
 
-### 추가
+### Added
 
-- 목표 매수에 맞춘 AI 제안. 행사 구간과 장면이 고루 남도록 나눕니다.
-- `후보`가 더해진 네 단계 분류(선택 · 후보 · 보류 · 제외)와 왼손 단축키 Q · W · E · R
-- 두 사람이 함께 고르기, 집중 선별, 최대 4장 비교, 단체사진 얼굴 점검
-- 사진별 보정 메모, 보정 요청서 CSV, 셀렉 시트 HTML, ZIP, 파일명 복사
-- 한국어 화면과 한국어 검색
-- 설치 버전과, 데이터를 앱 폴더에 함께 두는 포터블 버전(ZIP)
+- AI suggestions that match a target number, balanced across the parts of the
+  event and its scenes
+- Four choices (Selected, Alternative, To review, Rejected) with left-hand
+  shortcuts Q, W, E and R
+- Choosing with a second person, guided trimming, comparing up to 4 photos and
+  a face check for group photos
+- Retouching notes, a retouching request (CSV), a contact sheet (HTML), ZIP and
+  file name copy
+- Korean interface and Korean search. The installer and the app follow the
+  Windows display language.
+- An installer, and a portable ZIP that keeps its data next to the app
 
-### 변경
+### Changed
 
-- 비슷한 컷을 자세가 아니라 장면의 유사도로 묶습니다.
-- 최고 정밀도와 상세 통계를 누구나 씁니다.
-- Windows x64만 배포합니다.
+- Similar shots are grouped by scene instead of pose.
+- Maximum precision and detailed statistics are open to everyone.
+- Only Windows x64 is released.
 
-### 제거
+### Removed
 
-- 계정, 결제, 사용 통계 전송, 갤러리 업로드, 자동 업데이트
+- Accounts, payments, usage statistics, gallery uploads and automatic updates
 
-이전 버전의 기록은 [Pelli Instant의 변경 내역](https://github.com/Synapsr/Pelli-Instant/blob/main/CHANGELOG.md)에 있습니다.
+For earlier versions, see the
+[Pelli Instant changelog](https://github.com/Synapsr/Pelli-Instant/blob/main/CHANGELOG.md).

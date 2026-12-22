@@ -141,10 +141,10 @@ lower the score a little, nothing more.
 * **Reject**: a clear technical problem (Blurry, Motion blur, Subject out of
   focus, Under/Overexposed, Eyes closed on Strict), a worse shot of a group
   (Duplicate), or a copy (Exact duplicate).
-* **Maybe** ("보류"): a mild problem (slightly soft, a bit dark, closed eyes in
+* **Maybe** ("To review"): a mild problem (slightly soft, a bit dark, closed eyes in
   a group photo) or a shot almost as good as the kept one. When every shot of a
   group has a clear problem, the best of them is Maybe rather than lost.
-* **Alternate** ("후보"): as good as a Keep, but a similar shot or the target
+* **Alternate** ("Alternative"): as good as a Keep, but a similar shot or the target
   number already took its place.
 * **Keep**: everything else. A composition the AI finds weak is never flagged
   on its own.
@@ -177,8 +177,8 @@ motion blur, turn it off. Turning off similar photos keeps every shot of a
 burst, still stacked. Turning off exact duplicates leaves copies to the similar
 photos.
 
-The defaults are in **설정 › AI 분석**. They can be changed for one event
-before its first analysis, or at any time from the **강도** menu of the review:
+The defaults are in **Settings › Analysis**. They can be changed for one event
+before its first analysis, or at any time from the **Sensitivity** menu of the review:
 proposals are recomputed at once, and your own choices never move.
 
 ### Respect artistic blur

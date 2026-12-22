@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { currentTransport } from '@/lib/api'
 
-const MOCK_ROOT = 'D:/사진/2026'
+const MOCK_ROOT = 'D:/Photos/2026'
 
 export function useFolderDrop(onDrop: (path: string) => void, enabled = true): { over: boolean } {
   const [over, setOver] = useState(false)

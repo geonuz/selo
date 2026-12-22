@@ -39,7 +39,7 @@ export const MOCK_APP_INFO: AppInfo = {
 
 export const MOCK_SETTINGS: AppSettings = {
   theme: 'dark',
-  language: 'ko',
+  language: 'en',
   acceleration: 'auto',
   background: false,
   precision: 'standard',
@@ -62,13 +62,18 @@ export interface MockProjectDef {
   analyzed: { daysAgo: number } | null
 }
 
-const ROOT = 'D:/사진/2026'
+const ROOT = 'D:/Photos/2026'
 
-export const MOCK_PROJECTS: MockProjectDef[] = [
+interface MockProjectTemplate extends Omit<MockProjectDef, 'name' | 'rootPath'> {
+  name: Record<Language, string>
+  date: string
+}
+
+const PROJECTS: MockProjectTemplate[] = [
   {
     id: 'prj-lea-thomas',
-    name: '서연 · 민준 결혼식',
-    rootPath: `${ROOT}/2026-10-24 서연 · 민준 결혼식`,
+    name: { ko: '서연 · 민준 결혼식', en: 'Olivia & James wedding' },
+    date: '2026-10-24',
     count: 1284,
     seed: 7,
     scenes: WEDDING_SCENES,
@@ -79,8 +84,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-ines-karim',
-    name: '지우 · 도윤 결혼식',
-    rootPath: `${ROOT}/2026-09-12 지우 · 도윤 결혼식`,
+    name: { ko: '지우 · 도윤 결혼식', en: 'Sofia & Daniel wedding' },
+    date: '2026-09-12',
     count: 2136,
     seed: 21,
     scenes: WEDDING_SCENES,
@@ -91,8 +96,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-manon-hugo',
-    name: '하은 · 시우 커플 스냅',
-    rootPath: `${ROOT}/2026-10-05 하은 · 시우 커플 스냅`,
+    name: { ko: '하은 · 시우 커플 스냅', en: 'Mia & Lucas couple shoot' },
+    date: '2026-10-05',
     count: 214,
     seed: 33,
     scenes: ['couple', 'cocktail'],
@@ -103,8 +108,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-bapteme-jules',
-    name: '이준이 돌잔치',
-    rootPath: `${ROOT}/2026-10-19 이준이 돌잔치`,
+    name: { ko: '이준이 돌잔치', en: 'Leo’s first birthday' },
+    date: '2026-10-19',
     count: 356,
     seed: 48,
     scenes: ['ceremony', 'groups', 'cocktail', 'dinner'],
@@ -115,8 +120,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-emma-grossesse',
-    name: '수빈 만삭 사진',
-    rootPath: `${ROOT}/2026-09-28 수빈 만삭 사진`,
+    name: { ko: '수빈 만삭 사진', en: 'Emma maternity' },
+    date: '2026-09-28',
     count: 168,
     seed: 57,
     scenes: ['couple'],
@@ -127,8 +132,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-sarah-paul',
-    name: '유진 · 현우 결혼식',
-    rootPath: `${ROOT}/2026-09-05 유진 · 현우 결혼식`,
+    name: { ko: '유진 · 현우 결혼식', en: 'Grace & Henry wedding' },
+    date: '2026-09-05',
     count: 1642,
     seed: 55,
     scenes: WEDDING_SCENES,
@@ -139,8 +144,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-le-gall',
-    name: '김씨네 가족사진',
-    rootPath: `${ROOT}/2026-08-30 김씨네 가족사진`,
+    name: { ko: '김씨네 가족사진', en: 'The Millers family portraits' },
+    date: '2026-08-30',
     count: 236,
     seed: 64,
     scenes: ['groups', 'couple'],
@@ -151,8 +156,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-clara-evjf',
-    name: '채원 브라이덜 샤워',
-    rootPath: `${ROOT}/2026-08-16 채원 브라이덜 샤워`,
+    name: { ko: '채원 브라이덜 샤워', en: 'Chloe’s bridal shower' },
+    date: '2026-08-16',
     count: 412,
     seed: 72,
     scenes: ['cocktail', 'party'],
@@ -163,8 +168,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-camille-antoine',
-    name: '예린 · 지호 결혼식',
-    rootPath: `${ROOT}/2026-07-25 예린 · 지호 결혼식`,
+    name: { ko: '예린 · 지호 결혼식', en: 'Amelia & Ethan wedding' },
+    date: '2026-07-25',
     count: 1928,
     seed: 81,
     scenes: WEDDING_SCENES,
@@ -175,8 +180,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-lou-naissance',
-    name: '아윤이 신생아 사진',
-    rootPath: `${ROOT}/2026-07-11 아윤이 신생아 사진`,
+    name: { ko: '아윤이 신생아 사진', en: 'Baby Nora newborn' },
+    date: '2026-07-11',
     count: 142,
     seed: 86,
     scenes: ['prep', 'couple'],
@@ -187,8 +192,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-helix-corporate',
-    name: '회사 창립 행사',
-    rootPath: `${ROOT}/2026-06-24 회사 창립 행사`,
+    name: { ko: '회사 창립 행사', en: 'Company anniversary' },
+    date: '2026-06-24',
     count: 318,
     seed: 93,
     scenes: ['groups'],
@@ -199,8 +204,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-julie-mathis',
-    name: '다은 · 준서 결혼식',
-    rootPath: `${ROOT}/2026-06-13 다은 · 준서 결혼식`,
+    name: { ko: '다은 · 준서 결혼식', en: 'Lily & Samuel wedding' },
+    date: '2026-06-13',
     count: 1374,
     seed: 104,
     scenes: WEDDING_SCENES,
@@ -211,8 +216,8 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
   {
     id: 'prj-alba-bapteme',
-    name: '서아 돌잔치',
-    rootPath: `${ROOT}/2026-05-31 서아 돌잔치`,
+    name: { ko: '서아 돌잔치', en: 'Ava’s first birthday' },
+    date: '2026-05-31',
     count: 274,
     seed: 117,
     scenes: ['ceremony', 'groups', 'dinner'],
@@ -223,9 +228,13 @@ export const MOCK_PROJECTS: MockProjectDef[] = [
   },
 ]
 
+export function mockProjects(language: Language): MockProjectDef[] {
+  return PROJECTS.map(({ name, date, ...project }) => ({ ...project, name: name[language], rootPath: `${ROOT}/${date} ${name[language]}` }))
+}
+
 export const NEW_FOLDER = {
-  name: '2026-11-01 나윤 · 건우 결혼식',
-  rootPath: `${ROOT}/2026-11-01 나윤 · 건우 결혼식`,
+  name: '2026-11-01 Hannah & Adam wedding',
+  rootPath: `${ROOT}/2026-11-01 Hannah & Adam wedding`,
   count: 1186,
   seed: 91,
 }

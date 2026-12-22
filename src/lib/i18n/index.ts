@@ -9,7 +9,7 @@ export type TKey = MessageKey<typeof en>
 export type Translate = (key: TKey, vars?: Vars) => string
 
 export const CATALOGUES: Record<Language, Messages> = { ko, en }
-export const LANGUAGES: Language[] = ['ko', 'en']
+export const LANGUAGES: Language[] = ['en', 'ko']
 
 export const LANGUAGE_NAMES: Record<Language, string> = {
   ko: '한국어',

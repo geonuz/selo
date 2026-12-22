@@ -114,7 +114,7 @@ export const en = {
     chips: { all: 'All' },
     backToProjects: 'Projects',
     tabs: {
-      selected: 'AI Picks',
+      selected: 'Selected',
       alternative: 'Alternatives',
       toReview: 'To review',
       rejected: 'Rejected',
@@ -166,7 +166,7 @@ export const en = {
     maybe: 'Your call',
     reject: 'Set aside by the AI',
     pending: 'Pending',
-    selected: 'AI Pick',
+    selected: 'Selected',
     alternative: 'Alternative',
     toReview: 'To review',
     rejected: 'Rejected',

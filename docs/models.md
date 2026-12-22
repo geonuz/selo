@@ -27,7 +27,7 @@ app, and a file that does not match is never used.
 
 ## Maximum: the optional pack
 
-Chosen in *설정 → AI 분석* or in the welcome tour. About 1 GB; every file is
+Chosen in *Settings → Analysis* or in the welcome tour. About 1 GB; every file is
 needed.
 
 | Model | File | Size | Licence | What it adds |

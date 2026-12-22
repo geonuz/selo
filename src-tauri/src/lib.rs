@@ -182,6 +182,37 @@ impl Storage {
     }
 }
 
+/// The language the installer and the interface pick too: the one Windows is displayed in.
+#[cfg(target_os = "windows")]
+fn speaks_korean() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    // SAFETY: the function takes no argument and only returns a language identifier.
+    is_korean(unsafe { GetUserDefaultUILanguage() })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn speaks_korean() -> bool {
+    false
+}
+
+fn is_korean(language_id: u16) -> bool {
+    const PRIMARY_LANGUAGE: u16 = 0x3FF;
+    const LANG_KOREAN: u16 = 0x12;
+    language_id & PRIMARY_LANGUAGE == LANG_KOREAN
+}
+
+fn read_only_message(dir: &Path, korean: bool) -> String {
+    let text = if korean {
+        "이 폴더에는 저장할 수 없습니다. selo 폴더를 문서나 USB처럼 쓸 수 있는 곳으로 옮긴 뒤 다시 실행하세요."
+    } else {
+        "selo cannot write to this folder. Move the selo folder somewhere writable, such as Documents or a USB drive, and start it again."
+    };
+    format!("{text}\n\n{}", dir.display())
+}
+
 struct AppState {
     engine: Arc<Engine>,
     host: Arc<TauriHost>,
@@ -239,11 +270,7 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
         Storage::Installed => (handle.path().app_data_dir()?, handle.path().app_cache_dir()?.join("previews"), None),
         Storage::Portable(dir) => (dir.clone(), dir.join("previews"), Some(dir.join("webview"))),
         Storage::PortableReadOnly(dir) => {
-            let message = format!(
-                "이 폴더에는 저장할 수 없습니다. selo 폴더를 문서나 USB처럼 쓸 수 있는 곳으로 옮긴 뒤 다시 실행하세요.\n\n\
-                 selo cannot write to this folder. Move the selo folder somewhere writable and start it again.\n\n{}",
-                dir.display()
-            );
+            let message = read_only_message(dir, speaks_korean());
             app.dialog().message(message).title("selo").kind(MessageDialogKind::Error).show(|_| std::process::exit(1));
             return Ok(());
         }
@@ -322,9 +349,12 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_log_allowed, normalize_windows_shell_path, portable_data_dir, PORTABLE_MARKER};
+    use super::{
+        file_log_allowed, is_korean, normalize_windows_shell_path, portable_data_dir, read_only_message,
+        PORTABLE_MARKER,
+    };
     use log::{Level, MetadataBuilder};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn normalizes_windows_verbatim_unc_and_drive_paths() {
@@ -343,6 +373,15 @@ mod tests {
         assert_eq!(portable_data_dir(dir.path()), None);
         std::fs::write(dir.path().join(PORTABLE_MARKER), "").unwrap();
         assert_eq!(portable_data_dir(dir.path()), Some(dir.path().join("data")));
+    }
+
+    #[test]
+    fn korean_windows_gets_korean_and_everyone_else_english() {
+        let (korean, english_us, japanese) = (0x0412, 0x0409, 0x0411);
+        assert!(is_korean(korean) && !is_korean(english_us) && !is_korean(japanese));
+        let dir = Path::new("data");
+        assert!(read_only_message(dir, true).starts_with("이 폴더"));
+        assert!(read_only_message(dir, false).starts_with("selo cannot"));
     }
 
     #[test]

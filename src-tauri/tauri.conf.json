@@ -61,8 +61,8 @@
         "installerIcon": "icons/icon.ico",
         "sidebarImage": "installer/nsis-sidebar.bmp",
         "languages": [
-          "Korean",
-          "English"
+          "English",
+          "Korean"
         ],
         "displayLanguageSelector": false
       }

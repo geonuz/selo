@@ -1,41 +1,41 @@
-name: 버그 신고 · Bug report
-description: 제대로 동작하지 않거나, AI가 사진을 명백히 잘못 판정했을 때
+name: Bug report
+description: Something doesn't work, or the AI clearly misjudged a photo
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        먼저 [기존 이슈](https://github.com/geonuz/selo/issues)를 검색해 주세요. English is fine too.
-        **사진을 올리기 전에** 나온 사람의 동의를 받았는지 확인해 주세요. 이슈는 누구나 볼 수 있습니다.
+        Please search the [existing issues](https://github.com/geonuz/selo/issues) first. 한국어로 적으셔도 됩니다.
+        **Before you post a photo**, make sure the people in it agree. Anyone can read an issue.
 
   - type: dropdown
     id: area
     attributes:
-      label: 어떤 문제인가요?
+      label: What kind of problem is it?
       options:
-        - AI가 사진을 잘못 판정함
-        - 사진이나 카메라 파일을 읽지 못함
-        - 멈춤, 종료, 매우 느린 분석
-        - 내보내기
-        - 최고 정밀도 모델 설치
-        - 그 밖의 문제
+        - The AI misjudged photos
+        - A photo or camera file cannot be read
+        - Freeze, crash or very slow analysis
+        - Export
+        - Installing selo or the Maximum models
+        - Something else
     validations:
       required: true
 
   - type: textarea
     id: what-happened
     attributes:
-      label: 무슨 일이 있었나요?
-      description: 한 일, 기대한 결과, 실제 결과. 판정 문제라면 표시된 사유와 강도 설정도 적어 주세요.
+      label: What happened?
+      description: What you did, what you expected and what you got. For a misjudged photo, add the reason shown and your sensitivity setting.
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: 재현 방법
+      label: Steps to reproduce
       placeholder: |
-        1. …한 폴더를 연다
+        1. Open a folder with…
         2. …
     validations:
       required: true
@@ -43,17 +43,17 @@ body:
   - type: input
     id: version
     attributes:
-      label: selo 버전
-      description: 설정 → 정보. 직접 빌드했다면 커밋.
-      placeholder: "0.1.0"
+      label: selo version
+      description: Settings → About, and whether it is the installer or the portable version. If you built it yourself, the commit.
+      placeholder: "0.1.0, portable"
     validations:
       required: true
 
   - type: input
     id: system
     attributes:
-      label: Windows 버전과 PC
-      description: 속도 문제라면 메모리와 설정 → 정보의 AI 가속기도 적어 주세요.
+      label: Windows version and PC
+      description: For a speed problem, add your memory and the accelerator shown in Settings → About.
       placeholder: "Windows 11 24H2, Ryzen 7, 16 GB, DirectML"
     validations:
       required: true
@@ -61,11 +61,11 @@ body:
   - type: input
     id: camera
     attributes:
-      label: 카메라와 파일 형식, 사진 수
-      placeholder: "Canon EOS R6, CR3 + JPEG, 약 2,400장"
+      label: Camera, file format and number of photos
+      placeholder: "Canon EOS R6, CR3 + JPEG, about 2,400 photos"
 
   - type: textarea
     id: extra
     attributes:
-      label: 더 알려 줄 내용
-      description: 스크린샷, 이미 해 본 방법, `%LOCALAPPDATA%\app.selo.desktop\logs`(포터블은 `data\logs`)의 로그 등. 로그에는 사진과 폴더 이름이 남지 않지만, 올리기 전에 한 번 확인해 주세요.
+      label: Anything else
+      description: Screenshots, what you already tried, or the log from `%LOCALAPPDATA%\app.selo.desktop\logs` (`data\logs` for the portable version). Logs hold no photo or folder names, but please look through them before posting.
