@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Side image of the Windows installer's welcome and finish pages (164 x 314,
-  the size NSIS shows it at). Rendered into nsis-sidebar.bmp.
+  Side image of the Windows installer's welcome and finish pages (164 x 314 logical
+  px, rendered at 2x = 328 x 628 into nsis-sidebar.bmp for sharp HiDPI scaling).
 -->
 <html>
 <head>
@@ -11,27 +11,59 @@
   html, body { margin: 0; width: 164px; height: 314px; overflow: hidden; }
   body {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     background:
-      radial-gradient(95% 52% at 50% 28%, rgba(223, 162, 78, 0.34), rgba(223, 162, 78, 0) 75%),
-      linear-gradient(180deg, #1b1611 0%, #0d0b09 100%);
+      radial-gradient(110% 56% at 50% 38%, rgba(223, 162, 78, 0.26), rgba(223, 162, 78, 0) 76%),
+      linear-gradient(180deg, #1d1813 0%, #120f0c 58%, #0b0907 100%);
     font-family: "Cabinet Grotesk", "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .icon { position: absolute; left: 42px; top: 62px; width: 80px; height: 80px; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.5)); }
-  .logo {
-    position: absolute; top: 158px; left: 0; right: 0;
-    display: flex; justify-content: center; align-items: baseline; gap: 2px;
-    color: #fff; font-size: 24px; font-weight: 600; letter-spacing: -0.03em;
+  body::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 1px;
+    background: rgba(255, 244, 224, 0.08);
   }
-  .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #dfa24e; margin-left: 1px; }
-  .tag { position: absolute; top: 196px; left: 10px; right: 10px; text-align: center; color: rgba(255,244,224,0.62); font-size: 10.5px; line-height: 15px; }
-  .foot { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; color: rgba(240,202,142,0.48); font-size: 9px; letter-spacing: 0.04em; }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    transform: translateY(-10px);
+  }
+  .icon {
+    width: 86px;
+    height: 86px;
+    filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.52));
+  }
+  .logo {
+    display: flex;
+    align-items: baseline;
+    gap: 1px;
+    color: #faf7f2;
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.03em;
+  }
+  .dot {
+    display: inline-block;
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: #dfa24e;
+    margin-left: 1.5px;
+  }
 </style>
 </head>
 <body>
-  <img class="icon" src="../icons/icon.png" alt="selo">
-  <div class="logo"><span>selo</span><span class="dot"></span></div>
-  <div class="tag">Local AI photo curation<br>for your best moments</div>
-  <div class="foot">Free · Offline · Open source</div>
+  <div class="stack">
+    <img class="icon" src="../icons/icon.png" alt="selo">
+    <div class="logo"><span>selo</span><span class="dot"></span></div>
+  </div>
 </body>
 </html>

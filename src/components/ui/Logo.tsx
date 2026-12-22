@@ -6,33 +6,33 @@ export function SeloMark({ className, size = 24 }: { className?: string; size?: 
   return (
     <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden className={cn('shrink-0', className)}>
       <defs>
-        <linearGradient id={`${u}-gold`} x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#f5d7a3" />
+        <linearGradient id={`${u}-gold`} x1="23.5" y1="20.5" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#f6c977" />
           <stop offset="48%" stopColor="#dfa24e" />
-          <stop offset="100%" stopColor="#b57224" />
+          <stop offset="100%" stopColor="#b56e20" />
         </linearGradient>
-        <linearGradient id={`${u}-ring`} x1="18" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fae4bc" />
-          <stop offset="55%" stopColor="#e6ac5c" />
-          <stop offset="100%" stopColor="#c4812e" />
+        <linearGradient id={`${u}-overlap`} x1="23.5" y1="20.5" x2="40.5" y2="43.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#fde4b8" />
         </linearGradient>
-        <radialGradient id={`${u}-core`} cx="32" cy="30" r="14" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fff3dc" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#e8b263" stopOpacity="0.88" />
-          <stop offset="100%" stopColor="#c27d29" stopOpacity="0.7" />
-        </radialGradient>
+        <clipPath id={`${u}-back`}>
+          <rect x="6" y="6" width="34.5" height="37.5" rx="9.5" />
+        </clipPath>
       </defs>
-      <g fill="none" stroke={`url(#${u}-gold)`} strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M9 21V14a5 5 0 0 1 5-5h7" />
-        <path d="M43 9h7a5 5 0 0 1 5 5v7" />
-        <path d="M55 43v7a5 5 0 0 1-5 5h-7" />
-        <path d="M21 55h-7a5 5 0 0 1-5-5v-7" />
-      </g>
-      <circle cx="32" cy="32" r="14.5" fill="none" stroke={`url(#${u}-ring)`} strokeWidth="3.6" />
-      <path
-        d="M32 23.8 C32.7 28.4 35.6 31.3 40.2 32 C35.6 32.7 32.7 35.6 32 40.2 C31.3 35.6 28.4 32.7 23.8 32 C28.4 31.3 31.3 28.4 32 23.8Z"
-        fill={`url(#${u}-core)`}
+      <rect
+        x="6"
+        y="6"
+        width="34.5"
+        height="37.5"
+        rx="9.5"
+        fill="currentColor"
+        fillOpacity="0.28"
+        stroke="currentColor"
+        strokeOpacity="0.14"
+        strokeWidth="1"
       />
+      <rect x="23.5" y="20.5" width="34.5" height="37.5" rx="9.5" fill={`url(#${u}-gold)`} />
+      <rect x="23.5" y="20.5" width="34.5" height="37.5" rx="9.5" fill={`url(#${u}-overlap)`} clipPath={`url(#${u}-back)`} />
     </svg>
   )
 }

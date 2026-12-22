@@ -1,76 +1,71 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>selo</title>
   <defs>
-    <linearGradient id="tile-bg" x1="120" y1="80" x2="900" y2="940" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#241e18" />
-      <stop offset="48%" stop-color="#15120f" />
-      <stop offset="100%" stop-color="#0b0908" />
+    <linearGradient id="tile-bg" x1="160" y1="88" x2="864" y2="936" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fdfaf4" />
+      <stop offset="52%" stop-color="#f6f0e4" />
+      <stop offset="100%" stop-color="#ebe1d0" />
     </linearGradient>
-    <radialGradient id="tile-glow" cx="512" cy="410" r="440" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#dfa24e" stop-opacity="0.28" />
-      <stop offset="55%" stop-color="#dfa24e" stop-opacity="0.06" />
-      <stop offset="100%" stop-color="#dfa24e" stop-opacity="0" />
-    </radialGradient>
-    <linearGradient id="tile-rim" x1="0" y1="88" x2="0" y2="936" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fff4e0" stop-opacity="0.26" />
-      <stop offset="22%" stop-color="#fff4e0" stop-opacity="0.07" />
-      <stop offset="75%" stop-color="#ffffff" stop-opacity="0.02" />
-      <stop offset="100%" stop-color="#dfa24e" stop-opacity="0.12" />
+    <linearGradient id="tile-rim" x1="512" y1="88" x2="512" y2="936" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88" />
+      <stop offset="28%" stop-color="#ffffff" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#bda98c" stop-opacity="0.45" />
     </linearGradient>
-    <linearGradient id="gold-frame" x1="220" y1="200" x2="804" y2="824" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#f7ddb0" />
+    <linearGradient id="ink" x1="257" y1="257" x2="597" y2="625" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2e2720" />
+      <stop offset="100%" stop-color="#1b1612" />
+    </linearGradient>
+    <linearGradient id="gold" x1="427" y1="399" x2="767" y2="767" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f6c977" />
       <stop offset="48%" stop-color="#dfa24e" />
-      <stop offset="100%" stop-color="#b46f21" />
+      <stop offset="100%" stop-color="#b56e20" />
     </linearGradient>
-    <linearGradient id="gold-ring" x1="330" y1="310" x2="694" y2="714" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fce8c4" />
-      <stop offset="52%" stop-color="#e5aa58" />
-      <stop offset="100%" stop-color="#be7b29" />
+    <linearGradient id="overlap" x1="427" y1="399" x2="597" y2="625" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="58%" stop-color="#fff4df" />
+      <stop offset="100%" stop-color="#fce0ad" />
     </linearGradient>
-    <radialGradient id="gold-core" cx="512" cy="492" r="150" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fff7e8" />
-      <stop offset="52%" stop-color="#eab668" />
-      <stop offset="100%" stop-color="#be7a27" />
-    </radialGradient>
-    <filter id="drop" x="-15%" y="-15%" width="130%" height="135%" color-interpolation-filters="sRGB">
+    <clipPath id="back-frame">
+      <rect x="257" y="257" width="340" height="368" rx="92" />
+    </clipPath>
+    <filter id="tile-drop" x="-15%" y="-15%" width="130%" height="135%" color-interpolation-filters="sRGB">
       <feGaussianBlur in="SourceAlpha" stdDeviation="18" />
       <feOffset dy="14" result="blur" />
-      <feFlood flood-color="#050403" flood-opacity="0.45" />
+      <feFlood flood-color="#0b0806" flood-opacity="0.34" />
       <feComposite in2="blur" operator="in" result="shadow" />
       <feMerge>
         <feMergeNode in="shadow" />
         <feMergeNode in="SourceGraphic" />
       </feMerge>
     </filter>
-    <filter id="bloom" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
-      <feGaussianBlur stdDeviation="32" />
+    <filter id="frame-shadow" x="-15%" y="-15%" width="135%" height="135%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12" />
+      <feOffset dy="10" result="blur" />
+      <feFlood flood-color="#1b140d" flood-opacity="0.16" />
+      <feComposite in2="blur" operator="in" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
     </filter>
   </defs>
 
-  <!-- Rounded app icon tile -->
-  <g filter="url(#drop)">
-    <rect x="88" y="88" width="848" height="848" rx="196" ry="196" fill="url(#tile-bg)" />
-    <rect x="88" y="88" width="848" height="848" rx="196" ry="196" fill="url(#tile-glow)" />
-    <rect x="92" y="92" width="840" height="840" rx="192" ry="192" fill="none" stroke="url(#tile-rim)" stroke-width="4" />
+  <g filter="url(#tile-drop)">
+    <path
+      d="M 512 88 C 858 88, 936 166, 936 512 C 936 858, 858 936, 512 936 C 166 936, 88 858, 88 512 C 88 166, 166 88, 512 88 Z"
+      fill="url(#tile-bg)"
+    />
+    <path
+      d="M 512 91 C 855.5 91, 933 168.5, 933 512 C 933 855.5, 855.5 933, 512 933 C 168.5 933, 91 855.5, 91 512 C 91 168.5, 168.5 91, 512 91 Z"
+      fill="none"
+      stroke="url(#tile-rim)"
+      stroke-width="6"
+    />
   </g>
 
-  <!-- Subtle golden ambient bloom behind emblem -->
-  <circle cx="512" cy="512" r="190" fill="#dfa24e" opacity="0.24" filter="url(#bloom)" />
-
-  <!-- Viewfinder crop brackets -->
-  <g fill="none" stroke="url(#gold-frame)" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M236 374 V290 A54 54 0 0 1 290 236 H374" />
-    <path d="M650 236 H734 A54 54 0 0 1 788 290 V374" />
-    <path d="M788 650 V734 A54 54 0 0 1 734 788 H650" />
-    <path d="M374 788 H290 A54 54 0 0 1 236 734 V650" />
+  <g filter="url(#frame-shadow)">
+    <rect x="257" y="257" width="340" height="368" rx="92" fill="url(#ink)" />
+    <rect x="427" y="399" width="340" height="368" rx="92" fill="url(#gold)" />
   </g>
-
-  <!-- Inner aperture seal ring -->
-  <circle cx="512" cy="512" r="168" fill="none" stroke="url(#gold-ring)" stroke-width="40" />
-
-  <!-- Center golden-hour spark -->
-  <path
-    d="M512 414 C520 468 556 504 610 512 C556 520 520 556 512 610 C504 556 468 520 414 512 C468 504 504 468 512 414 Z"
-    fill="url(#gold-core)"
-  />
+  <rect x="427" y="399" width="340" height="368" rx="92" fill="url(#overlap)" clip-path="url(#back-frame)" />
 </svg>
