@@ -99,13 +99,14 @@ and add before and after screenshots for interface changes.
    ([how to build them](docs/models.md#converted-models)). The workflow refuses
    to release while a model is missing.
 3. Push a `v*` tag. `release.yml` builds the NSIS installer and the portable
-   ZIP and publishes both with their SHA-256 and `latest.json`, which installed
+   ZIP and publishes both with their SHA-256 and `latest.json`, which running
    copies read to find the update. To try the build without
    publishing, run the workflow by hand and download its artifact.
 
-Updates are signed with the key in the repository secrets
+Updates, installer and ZIP alike, are signed with the key in the repository secrets
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Installed
-copies accept no other key: if it is lost, everyone has to reinstall by hand.
+and portable copies accept no other key: if it is lost, everyone has to install
+the next version by hand.
 
 Publish only files built by the workflow: a local build embeds the paths of
 your computer, user name included.

@@ -1,21 +1,27 @@
 //! App updates, through Tauri's updater plugin.
 //!
-//! A release publishes `latest.json` next to an installer signed with the
-//! updater key (`plugins.updater` in `tauri.conf.json`). Release builds read it
-//! shortly after launch and every six hours; the window offers what they find.
-//! The installed app updates itself, once no job is under way. The portable
-//! copy has no installer to run: it opens the download of its new ZIP.
+//! A release publishes `latest.json` next to an installer and a portable ZIP,
+//! both signed with the updater key (`plugins.updater` in `tauri.conf.json`).
+//! Release builds read it shortly after launch and every six hours; the window
+//! offers what they find. Once accepted and no job is under way, the installed
+//! app runs the new installer and the portable copy replaces its own files
+//! ([`portable`]).
 //!
 //! `SELO_DISABLE_UPDATER=1` turns all of it off.
 
+pub mod portable;
+
 use crate::AppState;
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_updater::{Error, Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
+
+/// The portable ZIP in `latest.json`; the installer is `windows-x86_64`.
+const PORTABLE_TARGET: &str = "windows-x86_64-portable";
 
 /// Leaves launch to the things that matter first.
 const FIRST_CHECK: Duration = Duration::from_secs(8);
@@ -38,8 +44,6 @@ pub enum UpdateStatus {
         version: String,
         /// The CHANGELOG.md section of that version.
         notes: Option<String>,
-        /// This copy cannot replace itself: installing opens the download.
-        portable: bool,
     },
     Downloading {
         version: String,
@@ -88,7 +92,8 @@ pub struct Updates {
     status: Mutex<UpdateStatus>,
     /// The update found by the last check, ready to install.
     pending: Mutex<Option<Update>>,
-    portable: bool,
+    /// `selo.exe` of a portable copy.
+    portable: Option<PathBuf>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -120,15 +125,18 @@ fn progress(downloaded: u64, total: Option<u64>) -> Option<f64> {
 }
 
 /// Keeps track of updates and, in release builds, checks for them in the
-/// background.
-pub fn start(app: &AppHandle, portable: bool) {
+/// background. `portable`: the program file of a portable copy.
+pub fn start(app: &AppHandle, portable: Option<PathBuf>) {
     let switched_off = disabled_by(std::env::var("SELO_DISABLE_UPDATER").ok().as_deref());
     let disabled = cfg!(debug_assertions) || switched_off;
     app.manage(Updates {
         status: Mutex::new(if disabled { UpdateStatus::Disabled } else { UpdateStatus::Idle }),
         pending: Mutex::new(None),
-        portable,
+        portable: portable.clone(),
     });
+    if let Some(program) = portable {
+        thread::spawn(move || portable::clean_up(&program));
+    }
     if disabled {
         if switched_off {
             log::info!("Updates are turned off (SELO_DISABLE_UPDATER)");
@@ -148,6 +156,11 @@ pub fn start(app: &AppHandle, portable: bool) {
     }
 }
 
+fn updater(app: &AppHandle, portable: bool) -> Result<Updater, Error> {
+    let builder = app.updater_builder();
+    if portable { builder.target(PORTABLE_TARGET) } else { builder }.build()
+}
+
 /// Asks whether a newer version is published. A check asked from the
 /// window shows its outcome, failures included; a background one only
 /// reports news, so an offline computer hears nothing.
@@ -160,7 +173,7 @@ async fn check(app: &AppHandle, manual: bool) -> UpdateStatus {
     if manual {
         updates.set(app, UpdateStatus::Checking);
     }
-    let found = match app.updater() {
+    let found = match updater(app, updates.portable.is_some()) {
         Ok(updater) => updater.check().await,
         Err(e) => Err(e),
     };
@@ -170,7 +183,7 @@ async fn check(app: &AppHandle, manual: bool) -> UpdateStatus {
             let version = update.version.clone();
             let notes = update.body.clone().filter(|notes| !notes.trim().is_empty());
             *lock(&updates.pending) = Some(update);
-            UpdateStatus::Available { version, notes, portable: updates.portable }
+            UpdateStatus::Available { version, notes }
         }
         Ok(None) => {
             *lock(&updates.pending) = None;
@@ -186,6 +199,12 @@ async fn check(app: &AppHandle, manual: bool) -> UpdateStatus {
     };
     updates.set(app, next.clone());
     next
+}
+
+/// A downloaded and verified update.
+enum Ready {
+    Installer(Vec<u8>),
+    Portable(portable::Unpacked),
 }
 
 /// Downloads `update`, installs it once no job is under way, and restarts
@@ -217,6 +236,18 @@ async fn install(app: &AppHandle, update: Update) {
         Err(e) => return fail(app, &updates, update, &e),
     };
 
+    // Unpacking takes a while and replaces nothing yet: it comes before the wait.
+    let ready = match updates.portable.clone() {
+        None => Ready::Installer(bytes),
+        Some(program) => {
+            updates.set(app, UpdateStatus::Restarting { version: version.clone(), waiting: false });
+            match blocking(move || portable::unpack(&bytes, &program)).await {
+                Ok(unpacked) => Ready::Portable(unpacked),
+                Err(e) => return fail(app, &updates, update, &e),
+            }
+        }
+    };
+
     // Never in the middle of an analysis, an export or the Maximum pack download.
     let mut waiting = false;
     while busy(app) {
@@ -228,11 +259,18 @@ async fn install(app: &AppHandle, update: Update) {
         pause(BUSY_POLL).await;
     }
     updates.set(app, UpdateStatus::Restarting { version: version.clone(), waiting: false });
-    if let Err(e) = update.install(&bytes) {
+    let installed = match ready {
+        Ready::Installer(bytes) => update.install(&bytes),
+        Ready::Portable(unpacked) => blocking(move || unpacked.replace()).await,
+    };
+    if let Err(e) = installed {
         return fail(app, &updates, update, &e);
     }
     log::info!("Installed selo {version}; restarting");
-    app.restart();
+    // Not `app.restart()`: it waits for the event loop, which never ends in a
+    // session without a desktop. The installer path ends the app here too.
+    app.cleanup_before_exit();
+    tauri::process::restart(&app.env());
 }
 
 /// Reports a failed install, keeping the update so it can be tried again.
@@ -245,6 +283,12 @@ fn fail(app: &AppHandle, updates: &Updates, update: Update, error: &Error) {
 
 fn busy(app: &AppHandle) -> bool {
     app.state::<AppState>().engine.busy()
+}
+
+/// Runs file work away from the async threads.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> Result<T, Error> {
+    let done = tauri::async_runtime::spawn_blocking(work).await;
+    done.unwrap_or_else(|e| Err(std::io::Error::other(e))).map_err(Error::from)
 }
 
 async fn pause(duration: Duration) {
@@ -264,29 +308,16 @@ pub async fn check_for_update(app: AppHandle) -> UpdateStatus {
 }
 
 /// Starts installing the update found by the last check, in the background
-/// (progress and failures as `update-status` events), or opens the download of
-/// the portable ZIP. Nothing to do without an update, or while it installs.
+/// (progress and failures as `update-status` events). Nothing to do without an
+/// update, or while it installs.
 #[tauri::command]
 pub fn install_update(app: AppHandle) {
     let updates = app.state::<Updates>();
-    let mut pending = lock(&updates.pending);
-    if updates.portable {
-        let Some(update) = pending.as_ref() else { return };
-        if let Err(e) = app.opener().open_url(portable_zip_url(&update.version), None::<&str>) {
-            log::warn!("Could not open the download page: {e}");
-        }
-        return;
-    }
-    let Some(update) = pending.take() else { return };
-    drop(pending);
+    let Some(update) = lock(&updates.pending).take() else { return };
     tauri::async_runtime::spawn({
         let app = app.clone();
         async move { install(&app, update).await }
     });
-}
-
-fn portable_zip_url(version: &str) -> String {
-    format!("https://github.com/geonuz/selo/releases/download/v{version}/selo-windows-x64-portable.zip")
 }
 
 #[cfg(test)]
@@ -327,7 +358,8 @@ mod tests {
         "notes": "- Faster",
         "pub_date": "2027-01-07T10:00:00Z",
         "platforms": {
-            "windows-x86_64": {"signature": "c2ln", "url": "https://github.com/geonuz/selo/releases/download/v0.2.0/selo-windows-x64-setup.exe"}
+            "windows-x86_64": {"signature": "c2ln", "url": "https://github.com/geonuz/selo/releases/download/v0.2.0/selo-windows-x64-setup.exe"},
+            "windows-x86_64-portable": {"signature": "emlw", "url": "https://github.com/geonuz/selo/releases/download/v0.2.0/selo-windows-x64-portable.zip"}
         }
     }"#;
 
@@ -336,6 +368,7 @@ mod tests {
         let release: tauri_plugin_updater::RemoteRelease = serde_json::from_str(LATEST).unwrap();
         assert_eq!(release.version.to_string(), "0.2.0");
         assert_eq!(release.signature("windows-x86_64").unwrap(), "c2ln");
+        assert_eq!(release.signature(PORTABLE_TARGET).unwrap(), "emlw");
         assert!(release.download_url("windows-aarch64").is_err());
     }
 
@@ -344,13 +377,8 @@ mod tests {
         let json =
             serde_json::to_value(UpdateStatus::Downloading { version: "1.1.0".into(), progress: Some(0.5) }).unwrap();
         assert_eq!(json, serde_json::json!({ "status": "downloading", "version": "1.1.0", "progress": 0.5 }));
-        let json =
-            serde_json::to_value(UpdateStatus::Available { version: "1.1.0".into(), notes: None, portable: true })
-                .unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({ "status": "available", "version": "1.1.0", "notes": null, "portable": true })
-        );
+        let json = serde_json::to_value(UpdateStatus::Available { version: "1.1.0".into(), notes: None }).unwrap();
+        assert_eq!(json, serde_json::json!({ "status": "available", "version": "1.1.0", "notes": null }));
         let json = serde_json::to_value(UpdateStatus::UpToDate).unwrap();
         assert_eq!(json, serde_json::json!({ "status": "upToDate" }));
         let error = Error::Network("unreachable".into());

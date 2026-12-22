@@ -571,13 +571,11 @@ export function createMockApi(options: MockOptions = {}): CullApi {
 
   // `?mockUpdate=available`: a newer version is published, found by the launch
   // check; `offline`: published, but its first download fails (a retry works);
-  // `portable`: a copy that only opens the download;
   // `disabled`: a copy that never updates. Default: nothing new.
   const paramUpdate = params.get('mockUpdate')
-  const published = ['available', 'offline', 'portable'].includes(paramUpdate ?? '') ? MOCK_UPDATE_VERSION : null
+  const published = ['available', 'offline'].includes(paramUpdate ?? '') ? MOCK_UPDATE_VERSION : null
   let failDownload = paramUpdate === 'offline'
   let updateStatus: UpdateStatus = paramUpdate === 'disabled' ? { status: 'disabled' } : { status: 'idle' }
-  const portable = paramUpdate === 'portable'
   const setUpdate = (status: UpdateStatus) => {
     updateStatus = status
     emit('update-status', status)
@@ -592,7 +590,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     if (status === 'disabled' || status === 'downloading' || status === 'restarting') return updateStatus
     if (!online()) {
       if (manual) setUpdate({ status: 'failed', code: 'offline', message: 'No network', version: null })
-    } else setUpdate(published ? { status: 'available', version: published, notes: MOCK_UPDATE_NOTES, portable } : { status: 'upToDate' })
+    } else setUpdate(published ? { status: 'available', version: published, notes: MOCK_UPDATE_NOTES } : { status: 'upToDate' })
     return updateStatus
   }
   if (published) setTimeout(() => checkUpdate(false), 2500 / speed)
@@ -846,7 +844,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     installUpdate: () =>
       respond(() => {
         const version = updateStatus.status === 'available' || updateStatus.status === 'failed' ? updateStatus.version : null
-        if (version && !portable) runUpdate(version)
+        if (version) runUpdate(version)
       }, 40),
 
     on(event, handler) {

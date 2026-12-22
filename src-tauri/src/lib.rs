@@ -296,7 +296,8 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
         events: Arc::new(TauriEvents(handle.clone())),
     })?;
     app.manage(AppState { engine, host: Arc::new(TauriHost(handle.clone())) });
-    updates::start(&handle, matches!(storage, Storage::Portable(_)));
+    let portable = matches!(storage, Storage::Portable(_)).then(std::env::current_exe).transpose()?;
+    updates::start(&handle, portable);
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
     let mut window = WebviewWindowBuilder::from_config(&handle, config)?;
     if let Some(dir) = webview_dir {
@@ -313,6 +314,10 @@ fn update_command(invoke: tauri::ipc::Invoke) -> bool {
 }
 
 pub fn run() {
+    // Reaching this point is the whole check: Windows accepted the program and found its libraries.
+    if std::env::args().nth(1).as_deref() == Some(updates::portable::SELF_CHECK) {
+        return;
+    }
     let storage = Storage::detect();
     let mut context = tauri::generate_context!();
     if !matches!(storage, Storage::Installed) {

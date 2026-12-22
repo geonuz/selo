@@ -98,7 +98,7 @@ export function UpdateNotice({ compact = false, className }: { compact?: boolean
           </PopoverTrigger>
           <PopoverContent className="w-[300px] items-stretch p-4">
             <p className="tabular text-[13px] font-semibold text-foreground">{t('update.title', { version: status.version })}</p>
-            <p className="mt-1 text-pretty text-xs leading-snug text-default-500">{status.portable ? t('update.portableBody') : t('update.body')}</p>
+            <p className="mt-1 text-pretty text-xs leading-snug text-default-500">{t('update.body')}</p>
             <button
               type="button"
               onClick={() => void api().openExternal(RELEASES_URL)}
@@ -115,7 +115,7 @@ export function UpdateNotice({ compact = false, className }: { compact?: boolean
                 void install()
               }}
             >
-              {status.portable ? t('update.download') : t('update.install')}
+              {t('update.install')}
             </Button>
           </PopoverContent>
         </Popover>

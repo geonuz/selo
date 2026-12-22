@@ -103,6 +103,12 @@ The portable ZIP carries `portable.txt` next to `selo.exe`. When that file is
 there, the shell puts all of the above, and the WebView2 profile, in `data\`
 beside it.
 
+A portable copy updates itself (`src-tauri/src/updates/portable.rs`): it unpacks
+the signed ZIP in `.update\`, runs the new `selo.exe --self-check`, then renames
+the old files into `.update\` and the new ones into place. If a file cannot be
+replaced, all of them go back. The next start deletes `.update\`. Files the ZIP
+does not have stay, except the models listed in the old `models\manifest.json`.
+
 The log file holds only the records of the models and the start-up. Photo and
 folder names never reach it.
 

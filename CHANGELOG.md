@@ -18,8 +18,8 @@ The first version, forked from
 - Korean interface and Korean search. The installer and the app follow the
   Windows display language.
 - An installer, and a portable ZIP that keeps its data next to the app
-- Updates from this repository's releases: the installed app updates itself, the
-  portable one opens the new ZIP
+- Updates from this repository's releases: the installed app and the portable
+  one both update themselves
 
 ### Changed
 

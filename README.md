@@ -57,7 +57,7 @@ Pick one from [Releases](https://github.com/geonuz/selo/releases). Both have the
 | File | `selo-windows-x64-setup.exe` | `selo-windows-x64-portable.zip` |
 | Start | Run it to install | Extract everything, then run `selo\selo.exe` |
 | Your data | Windows user folder | `selo\data`, next to the app |
-| Update | Installs itself when you accept | Opens the new ZIP; extract it over the old folder, `data` is kept |
+| Update | Installs itself when you accept | Replaces its own files when you accept; `data` is kept |
 | Best for | One PC, every day | No installation, or a USB drive |
 
 The files are not code-signed, so Windows SmartScreen may stop them. Check them against the published `SHA256SUMS`, then choose **More info → Run anyway**. When selo opens, drop your photo folder on the window.

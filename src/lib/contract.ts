@@ -418,8 +418,7 @@ export type UpdateStatus =
   | { status: 'idle' }
   | { status: 'checking' }
   | { status: 'upToDate' }
-  /** `portable`: this copy cannot replace itself, installing opens the download */
-  | { status: 'available'; version: string; notes: string | null; portable: boolean }
+  | { status: 'available'; version: string; notes: string | null }
   | { status: 'downloading'; version: string; progress: number | null }
   /** `waiting`: until the job under way is done */
   | { status: 'restarting'; version: string; waiting: boolean }

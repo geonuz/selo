@@ -265,7 +265,7 @@ describe('mock engine', () => {
     expect(await quiet.checkForUpdate()).toEqual({ status: 'upToDate' })
 
     const api = engine('mockUpdate=available')
-    expect(await api.checkForUpdate()).toEqual({ status: 'available', version: MOCK_UPDATE_VERSION, notes: MOCK_UPDATE_NOTES, portable: false })
+    expect(await api.checkForUpdate()).toEqual({ status: 'available', version: MOCK_UPDATE_VERSION, notes: MOCK_UPDATE_NOTES })
     const seen: string[] = []
     api.on('update-status', (s) => seen.at(-1) !== s.status && seen.push(s.status === 'restarting' ? `restarting:${s.waiting}` : s.status))
     api.on('analysis-done', () => seen.push('analysis-done'))

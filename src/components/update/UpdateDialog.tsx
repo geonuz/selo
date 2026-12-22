@@ -62,7 +62,6 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
   const highlights = releaseHighlights(notes, language)
   const installing = status.status === 'downloading' || status.status === 'restarting'
   const failed = status.status === 'failed' && status.version !== null ? status : null
-  const portable = status.status === 'available' && status.portable
 
   return (
     <div className="flex flex-col items-center px-8 pb-7 pt-9 text-center">
@@ -124,7 +123,7 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
           <>
             {failed && <p className="mb-3 text-pretty text-[13px] leading-snug text-warning">{updateError(t, failed)}</p>}
             <Button radius="full" className="btn-brand h-12 w-full text-[15px] font-semibold" onPress={() => void install()}>
-              {failed ? t('update.retry') : portable ? t('update.download') : t('update.install')}
+              {failed ? t('update.retry') : t('update.install')}
             </Button>
             <Button radius="full" variant="light" className="mt-1.5 h-10 w-full text-[13px] text-default-500" onPress={onClose}>
               {t('update.later')}
@@ -132,7 +131,7 @@ function Announcement({ version, onClose }: { version: string; onClose: () => vo
           </>
         )}
       </div>
-      <p className="relative mt-2 text-pretty text-[12px] leading-snug text-default-500">{portable ? t('update.portableBody') : t('update.body')}</p>
+      <p className="relative mt-2 text-pretty text-[12px] leading-snug text-default-500">{t('update.body')}</p>
     </div>
   )
 }

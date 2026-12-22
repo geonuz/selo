@@ -58,7 +58,7 @@ export function UpdateSettings() {
       case 'available':
         return (
           <Button key="install" radius="lg" className="btn-brand h-10 px-4 text-[13px] font-semibold data-[pressed=true]:scale-[0.96]" onPress={() => void install()}>
-            {status.portable ? t('update.download') : t('update.install')}
+            {t('update.install')}
           </Button>
         )
       case 'failed':
