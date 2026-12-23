@@ -162,8 +162,11 @@ img {
 .ambient-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(92px);
   will-change: transform;
+}
+/* The analysis needs the graphics card: its backdrop keeps still. */
+.ambient-still .ambient-glow {
+  animation: none;
 }
 .ambient-glow-1 {
   width: 64vmax;
@@ -171,7 +174,7 @@ img {
   left: 50%;
   top: -34vmax;
   margin-left: -32vmax;
-  background: radial-gradient(circle, rgba(223, 162, 78, 0.28), transparent 66%);
+  background: radial-gradient(circle closest-side, rgba(223, 162, 78, 0.21), rgba(223, 162, 78, 0.18) 20%, rgba(223, 162, 78, 0.12) 45%, rgba(223, 162, 78, 0.055) 68%, rgba(223, 162, 78, 0.015) 88%, transparent);
   animation: ambient-breathe-1 18s ease-in-out infinite alternate;
 }
 .ambient-glow-2 {
@@ -179,7 +182,7 @@ img {
   height: 48vmax;
   right: -18vmax;
   bottom: -26vmax;
-  background: radial-gradient(circle, rgba(240, 196, 128, 0.14), transparent 66%);
+  background: radial-gradient(circle closest-side, rgba(240, 196, 128, 0.105), rgba(240, 196, 128, 0.092) 20%, rgba(240, 196, 128, 0.062) 45%, rgba(240, 196, 128, 0.031) 68%, rgba(240, 196, 128, 0.009) 88%, transparent);
   animation: ambient-breathe-2 26s ease-in-out infinite alternate;
 }
 .ambient-grain {

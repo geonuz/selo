@@ -54,7 +54,7 @@ const BLOCK: Variants = {
 }
 const RISE: Variants = {
   hidden: { opacity: 0, y: 10, filter: 'blur(6px)' },
-  show: { opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.5, ease: EASE } },
+  show: { opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' }, transition: { duration: 0.5, ease: EASE } },
 }
 const WORDS: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.05 } } }
 
@@ -120,6 +120,9 @@ function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
           </linearGradient>
         </defs>
         <circle cx={side / 2} cy={side / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={stroke} />
+        {[13, 8].map((glow) => (
+          <motion.circle key={glow} cx={side / 2} cy={side / 2} r={r} fill="none" stroke="rgba(223,162,78,0.16)" strokeWidth={glow} strokeLinecap="round" style={{ pathLength: spring }} />
+        ))}
         <motion.circle
           cx={side / 2}
           cy={side / 2}
@@ -128,7 +131,7 @@ function OrbProgress({ done, orb }: { done: boolean; orb: number }) {
           stroke="url(#analysis-ring)"
           strokeWidth={stroke}
           strokeLinecap="round"
-          style={{ pathLength: spring, filter: 'drop-shadow(0 0 6px rgba(223,162,78,0.8))' }}
+          style={{ pathLength: spring }}
         />
       </svg>
       <motion.div aria-hidden className="pointer-events-none absolute inset-0" style={{ rotate }} animate={{ opacity: done ? 0 : 1 }} transition={{ duration: 0.3 }}>
@@ -308,6 +311,9 @@ function useFlights(done: boolean) {
   return { piles, flights, landed, stage, source, targets }
 }
 
+// One transform, not x, y and scale: the browser then animates it off the main thread.
+const at = (p: Point, scale: number) => `translate(${p.x}px, ${p.y}px) scale(${scale})`
+
 function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight) => void }) {
   const { from, to, photo, kind } = flight
   if (kind === 'move') {
@@ -316,13 +322,8 @@ function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight
       <motion.div
         className={cn('absolute left-0 top-0 rounded-[14px] bg-white/5 ring-2 ring-white/40', PHOTO_FRAME)}
         style={{ width: CARD_W, height: CARD_H, marginLeft: -CARD_W / 2, marginTop: -CARD_H / 2 }}
-        initial={{ x: from.x, y: from.y, scale: 0.96, opacity: 0.95 }}
-        animate={{
-          x: [from.x, mid.x, to.x],
-          y: [from.y, mid.y, to.y],
-          scale: [0.96, 1.06, 1],
-          opacity: [0.95, 1, 1],
-        }}
+        initial={{ transform: at(from, 0.96), opacity: 0.95 }}
+        animate={{ transform: [at(from, 0.96), at(mid, 1.06), at(to, 1)], opacity: [0.95, 1, 1] }}
         transition={{ duration: 0.65, times: [0, 0.48, 1], ease: ['easeOut', EASE] }}
         onAnimationComplete={() => onLanded(flight)}
       >
@@ -335,13 +336,8 @@ function Flyer({ flight, onLanded }: { flight: Flight; onLanded: (flight: Flight
     <motion.div
       className={cn('absolute left-0 top-0 rounded-[14px] bg-white/5', PHOTO_FRAME)}
       style={{ width: CARD_W, height: CARD_H, marginLeft: -CARD_W / 2, marginTop: -CARD_H / 2 }}
-      initial={{ x: from.x, y: from.y, scale: 0.25, opacity: 0 }}
-      animate={{
-        x: [from.x, mid.x, to.x],
-        y: [from.y, mid.y, to.y],
-        scale: [0.25, 1.08, 1],
-        opacity: [0, 1, 1],
-      }}
+      initial={{ transform: at(from, 0.25), opacity: 0 }}
+      animate={{ transform: [at(from, 0.25), at(mid, 1.08), at(to, 1)], opacity: [0, 1, 1] }}
       transition={{ duration: 0.85, times: [0, 0.4, 1], ease: ['easeOut', EASE] }}
       onAnimationComplete={() => onLanded(flight)}
     >
@@ -549,7 +545,7 @@ function Session({ phase }: { phase: 'running' | 'result' }) {
       <motion.div
         className="flex items-center justify-center"
         initial={{ opacity: 0, scale: 0.9, filter: 'blur(10px)' }}
-        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', height: done ? ring * shrink : ring }}
+        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', height: done ? ring * shrink : ring, transitionEnd: { filter: 'none' } }}
         transition={{ type: 'spring', duration: 0.8, bounce: 0 }}
       >
         <motion.div ref={source} animate={{ scale: done ? shrink : 1 }} transition={{ type: 'spring', duration: 0.8, bounce: 0, delay: done ? 0.35 : 0 }}>
@@ -703,7 +699,7 @@ export function AnalysisScreen() {
 
   return (
     <div className="dark relative flex h-full flex-col overflow-hidden text-white">
-      <Backdrop />
+      <Backdrop still />
       <WindowBar>
         <InstantLogo size="sm" className="text-white" />
         {project && <span className="ml-3 truncate text-[13px] text-white/45">{project.name}</span>}

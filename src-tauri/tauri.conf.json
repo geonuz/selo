@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "selo",
   "mainBinaryName": "selo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "app.selo.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",

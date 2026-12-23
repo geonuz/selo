@@ -13,6 +13,7 @@ pub mod portable;
 
 use crate::AppState;
 use serde::Serialize;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
@@ -26,6 +27,9 @@ const PORTABLE_TARGET: &str = "windows-x86_64-portable";
 /// Leaves launch to the things that matter first.
 const FIRST_CHECK: Duration = Duration::from_secs(8);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A connection that fails now and then (antivirus and ad blockers that read HTTPS) works a moment later.
+const TRIES: u32 = 3;
+const RETRY_AFTER: Duration = Duration::from_secs(3);
 /// How often a downloaded update looks for the end of the jobs under way.
 const BUSY_POLL: Duration = Duration::from_secs(1);
 /// Progress events, at most this often.
@@ -161,6 +165,21 @@ fn updater(app: &AppHandle, portable: bool) -> Result<Updater, Error> {
     if portable { builder.target(PORTABLE_TARGET) } else { builder }.build()
 }
 
+/// Tries again when the server could not be reached.
+async fn persist<T, F: Future<Output = Result<T, Error>>>(wait: Duration, attempt: impl Fn() -> F) -> Result<T, Error> {
+    let mut tries = 1;
+    loop {
+        match attempt().await {
+            Err(e) if tries < TRIES && error_code(&e) == "offline" => {
+                log::info!("Update check failed ({e}), trying again");
+                tries += 1;
+                pause(wait).await;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Asks whether a newer version is published. A check asked from the
 /// window shows its outcome, failures included; a background one only
 /// reports news, so an offline computer hears nothing.
@@ -174,9 +193,14 @@ async fn check(app: &AppHandle, manual: bool) -> UpdateStatus {
         updates.set(app, UpdateStatus::Checking);
     }
     let found = match updater(app, updates.portable.is_some()) {
-        Ok(updater) => updater.check().await,
+        Ok(updater) => persist(RETRY_AFTER, || updater.check()).await,
         Err(e) => Err(e),
     };
+    // The update of an earlier check may have been accepted in the meantime.
+    let now = updates.status();
+    if matches!(now, UpdateStatus::Downloading { .. } | UpdateStatus::Restarting { .. }) {
+        return now;
+    }
     let next = match found {
         Ok(Some(update)) => {
             log::info!("selo {} is available", update.version);
@@ -350,6 +374,23 @@ mod tests {
         assert_eq!(error_code(&Error::TargetNotFound("windows-aarch64".into())), "unsupported");
         assert_eq!(error_code(&Error::MissingSignedVersion), "signature");
         assert_eq!(error_code(&Error::BinaryNotFoundInArchive), "internal");
+    }
+
+    #[test]
+    fn an_unreachable_server_is_asked_again() {
+        let ask = |fails: u32, error: fn() -> Error| {
+            let asked = std::cell::Cell::new(0);
+            let done = tauri::async_runtime::block_on(persist(Duration::ZERO, || {
+                asked.set(asked.get() + 1);
+                let answer = if asked.get() > fails { Ok(()) } else { Err(error()) };
+                async move { answer }
+            }));
+            (done.is_ok(), asked.get())
+        };
+        assert_eq!(ask(0, || Error::ReleaseNotFound), (true, 1));
+        assert_eq!(ask(2, || Error::Network("bad record".into())), (true, 3));
+        assert_eq!(ask(9, || Error::Network("bad record".into())), (false, 3));
+        assert_eq!(ask(9, || Error::MissingSignedVersion), (false, 1), "asking again changes nothing");
     }
 
     /// The shape `scripts/package-release.sh` writes.

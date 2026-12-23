@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.2 (2026-12-24)
+
+### Changed
+
+- Similar photos are suggested once: when the same scene was photographed again
+  later, its other takes only fill the places that different photos leave empty.
+- Animations are smoother while the graphics card analyses the photos.
+
+### Fixed
+
+- Looking for updates tries again when the connection fails for a moment.
+
+<details><summary>한국어</summary>
+
+- 비슷한 사진은 한 장만 추천합니다. 같은 장면을 나중에 다시 찍었다면, 서로 다른
+  사진만으로 목표 장수를 채울 수 없을 때만 나머지를 추천합니다.
+- 그래픽카드로 사진을 분석하는 동안에도 애니메이션이 더 부드럽습니다.
+- 업데이트 확인 중 연결이 잠깐 실패하면 다시 시도합니다.
+
+</details>
+
 ## 0.1.1 (2026-12-23)
 
 ### Fixed

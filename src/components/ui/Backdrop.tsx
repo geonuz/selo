@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 
-export function Backdrop({ children }: { children?: ReactNode } = {}) {
+export function Backdrop({ children, still = false }: { children?: ReactNode; still?: boolean } = {}) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export function Backdrop({ children }: { children?: ReactNode } = {}) {
   }, [])
 
   return (
-    <div ref={ref} className="ambient" aria-hidden>
+    <div ref={ref} className={still ? 'ambient ambient-still' : 'ambient'} aria-hidden>
       <div className="ambient-layer">
         {children ?? (
           <>

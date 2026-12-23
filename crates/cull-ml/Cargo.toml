@@ -14,7 +14,7 @@ workspace = true
 [features]
 default = []
 # DirectML (any DX12 GPU), used by `Acceleration::Auto`; the CPU takes over when it fails.
-directml = ["ort/directml", "ort/lax-feature-matching"]
+directml = ["ort/directml", "ort/lax-feature-matching", "dep:windows"]
 
 [dependencies]
 cull-types.workspace = true
@@ -34,6 +34,12 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = [
   "copy-dylibs",
 ] }
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", optional = true, features = [
+  "Win32_AI_MachineLearning_DirectML",
+  "Win32_Graphics_Direct3D12",
+] }
 
 [dev-dependencies]
 image = { workspace = true }

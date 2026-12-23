@@ -949,6 +949,43 @@ fn assess_with_target_fits_quota_and_surfaces_alternatives() {
 }
 
 #[test]
+fn a_setup_shot_again_later_is_proposed_once() {
+    // The best photos of all are three takes of the stage, far apart; four others are different.
+    let photo = |id: &str, focus: f32, emb: [f32; 6]| {
+        let hash = id.bytes().fold(7u64, |h, b| h.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(b));
+        let mut p = P::new(id, None, focus, hash);
+        p.space = EmbeddingSpace::DinoV2;
+        p.embedding = Some(emb.to_vec());
+        p
+    };
+    let mut ps = Vec::new();
+    for (i, id) in ["stage_a", "stage_b", "stage_c"].into_iter().enumerate() {
+        // Cosine of 0.76 between two takes: alike, but not one group.
+        let mut emb = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        emb[3 + i] = 0.56;
+        ps.push(photo(id, 0.95, emb));
+    }
+    for (i, id) in ["cake", "crowd", "door", "guests"].into_iter().enumerate() {
+        let mut emb = [0.0; 6];
+        emb[1 + i] = 1.0;
+        ps.push(photo(id, 0.72, emb));
+    }
+    let f = facts(&ps);
+    let stages = |target: u32, st: &CullSettings| {
+        let out = assess_with_target(&f, &[], &[], st, Some(target));
+        let kept = |a: &&Assessment| a.verdict == Verdict::Keep;
+        assert_eq!(out.iter().filter(kept).count(), target as usize, "{out:?}");
+        out[..3].iter().filter(kept).count()
+    };
+    let st = CullSettings::default();
+    assert_eq!(stages(3, &st), 1);
+    assert_eq!(stages(5, &st), 1, "the other takes only follow the different photos");
+    assert_eq!(stages(6, &st), 2, "but they fill the target");
+    assert_eq!(stages(5, &CullSettings { keep_per_group: 2, ..st.clone() }), 2);
+    assert!(stages(3, &CullSettings { group_similar: false, ..st }) > 1);
+}
+
+#[test]
 fn smile_bonus_breaks_ties_inside_setup_without_penalising_calm_portraits() {
     let mut calm = P::new("calm", Some(0.0), 0.9, 0xAAAA);
     calm.space = EmbeddingSpace::DinoV2;

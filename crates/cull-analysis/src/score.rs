@@ -1,5 +1,5 @@
 use crate::exposure;
-use crate::group::{cosine_unit, norm};
+use crate::group::{cosine_unit, norm, setup_cosine_thresholds};
 use crate::hash::{exact_copy_sets, CopyKey};
 use crate::PhotoFacts;
 use cull_types::{
@@ -573,27 +573,20 @@ fn defects(f: &Features, ctx: &ShootContext, p: &Params, settings: &CullSettings
     d
 }
 
-/// Greedy choice of the `k` photos of `pool` to propose: score, a share for each scene, variety.
+/// Greedy choice of the `k` photos of `pool` to propose: score, a share for each scene, variety. A set-up shot again
+/// later comes back as another group: its photos only fill the places that different photos leave empty.
 /// Returns the ones left out.
 fn beyond_target<'a>(
     k: usize,
     pool: &[usize],
     photos: &[PhotoFacts<'a>],
     scored: &[Scored],
-    scenes: &[Scene],
-    index: &HashMap<&str, usize>,
+    scene_of: &[u32],
+    settings: &CullSettings,
     key: impl Fn(usize) -> (f32, Option<i64>, &'a str),
 ) -> Vec<usize> {
     if pool.len() <= k {
         return Vec::new();
-    }
-    let mut scene_of: Vec<u32> = vec![0; photos.len()];
-    for sc in scenes {
-        for id in &sc.photo_ids {
-            if let Some(&idx) = index.get(id.as_str()) {
-                scene_of[idx] = sc.id;
-            }
-        }
     }
     let mut scene_pool_counts: HashMap<u32, usize> = HashMap::new();
     for &i in pool {
@@ -618,10 +611,15 @@ fn beyond_target<'a>(
     let norms: Vec<f32> = pool.iter().map(|&i| photos[i].embedding.map(norm).unwrap_or(0.0)).collect();
     let mut used = vec![false; pool.len()];
     let mut max_sim = vec![0.0f32; pool.len()];
+    let (same, alike) = setup_cosine_thresholds(settings.similarity_threshold);
+    // For each photo, the chosen ones that look alike, and those of the same set-up.
+    let mut repeats = vec![(0u32, 0u32); pool.len()];
+    let allowed = if settings.group_similar { settings.keep_per_group.clamp(1, 5) as u32 } else { u32::MAX };
 
     for _ in 0..k {
         let mut best_pos: Option<usize> = None;
         let mut best_util = f32::NEG_INFINITY;
+        let mut best_repeat = u8::MAX;
         for (pos, &idx) in pool.iter().enumerate() {
             if used[pos] {
                 continue;
@@ -635,10 +633,13 @@ fn beyond_target<'a>(
             let sim_raw = max_sim[pos];
             let redundancy = ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0);
             let util = 0.68 * norm_q + chapter_bonus - 0.24 * redundancy;
+            let repeat = u8::from(repeats[pos].0 >= allowed) + u8::from(repeats[pos].1 >= allowed);
             let better = match best_pos {
                 None => true,
                 Some(bp) => {
-                    if (util - best_util).abs() > 1e-6 {
+                    if repeat != best_repeat {
+                        repeat < best_repeat
+                    } else if (util - best_util).abs() > 1e-6 {
                         util > best_util
                     } else {
                         rank_cmp(key(idx), key(pool[bp])) == std::cmp::Ordering::Less
@@ -647,6 +648,7 @@ fn beyond_target<'a>(
             };
             if better {
                 best_util = util;
+                best_repeat = repeat;
                 best_pos = Some(pos);
             }
         }
@@ -663,9 +665,9 @@ fn beyond_target<'a>(
                 }
                 if let Some(emb) = photos[idx].embedding {
                     let sim = cosine_unit(c_emb, c_norm, emb, norms[pos]);
-                    if sim > max_sim[pos] {
-                        max_sim[pos] = sim;
-                    }
+                    max_sim[pos] = max_sim[pos].max(sim);
+                    repeats[pos].0 += u32::from(sim >= alike);
+                    repeats[pos].1 += u32::from(sim >= same);
                 }
             }
         }
@@ -860,7 +862,15 @@ pub(crate) fn assess_with_target(
     }
 
     if let Some(target) = target_count.filter(|&k| k > 0) {
-        for i in beyond_target(target as usize, &scene_best, photos, &scored, scenes, &index, key) {
+        let mut scene_of: Vec<u32> = vec![0; n];
+        for sc in scenes {
+            for id in &sc.photo_ids {
+                if let Some(&idx) = index.get(id.as_str()) {
+                    scene_of[idx] = sc.id;
+                }
+            }
+        }
+        for i in beyond_target(target as usize, &scene_best, photos, &scored, &scene_of, settings, key) {
             decisions[i].verdict = Verdict::Alternate;
         }
     }

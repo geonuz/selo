@@ -86,14 +86,48 @@ fn builder(spec: &SessionSpec, prepacked: Option<&PrepackedWeights>) -> std::res
     for (name, size) in spec.dims {
         b = rt(b.with_dimension_override(name, *size))?;
     }
-    #[cfg(feature = "directml")]
+    #[cfg(all(windows, feature = "directml"))]
     if spec.provider == Provider::DirectMl {
-        // Laptops with two GPUs give the slow one by default.
-        let gpu = ort::ep::DirectML::default()
-            .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance);
-        b = rt(b.with_execution_providers([gpu.build().error_on_failure()]))?;
+        use_directml(&mut b)?;
     }
     Ok(b)
+}
+
+/// ONNX Runtime alone would work on the GPU's graphics queue, where one batch of photos holds up the screen for up to
+/// 75 ms. A compute queue runs beside it.
+#[cfg(all(windows, feature = "directml"))]
+fn use_directml(b: &mut SessionBuilder) -> std::result::Result<(), String> {
+    use ort::ep::directml::{self, DMLSessionBuilderExt};
+    use ort::AsPointer;
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct3D12::{
+        ID3D12CommandQueue, ID3D12Device, D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_QUEUE_DESC,
+        D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+    };
+    use windows::Win32::AI::MachineLearning::DirectML::IDMLDevice;
+
+    const NO_API: &str = "DirectML is not part of this build";
+    // Laptops with two GPUs give the slow one by default.
+    let gpu =
+        ort::ep::DirectML::default().with_performance_preference(directml::PerformancePreference::HighPerformance);
+    let chosen = rt(Session::builder(environment().map_err(|e| e.to_string())?))?;
+    let chosen = rt(chosen.with_execution_providers([gpu.build().error_on_failure()]))?;
+    let device = rt(chosen.dml_device().ok_or(NO_API)?)?.cast();
+    let api = directml::api().ok_or(NO_API)?;
+    let desc = D3D12_COMMAND_QUEUE_DESC {
+        Type: D3D12_COMMAND_LIST_TYPE_COMPUTE,
+        Flags: D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+        ..Default::default()
+    };
+    // SAFETY: `device` is the IDMLDevice of `chosen`, which outlives it here; the session options take their own
+    // references to the device and the queue.
+    unsafe {
+        let device = IDMLDevice::from_raw_borrowed(&device).ok_or("DirectML gave no device")?;
+        let parent: ID3D12Device = device.GetParentDevice().map_err(|e| e.to_string())?;
+        let queue: ID3D12CommandQueue = parent.CreateCommandQueue(&desc).map_err(|e| e.to_string())?;
+        let added = (api.SessionOptionsAppendExecutionProvider_DML1)(b.ptr_mut(), device.as_raw(), queue.as_raw());
+        rt(ort::Error::result_from_status(added))
+    }
 }
 
 fn build(

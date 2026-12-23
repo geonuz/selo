@@ -32,8 +32,9 @@ const SETUP_UNTIMED_GAP: usize = 20;
 const MAX_SETUP_UNTIMED_SPAN: usize = 150;
 const RECENT_SETUPS: usize = 4;
 
+/// Least similarity to the middle of a set-up, and to its first photo.
 /// Measured on event shoots with DINOv2: 0.91-0.99 within a set-up, 0.10-0.45 between scenes.
-fn setup_cosine_thresholds(user: f32) -> (f32, f32) {
+pub(crate) fn setup_cosine_thresholds(user: f32) -> (f32, f32) {
     let min = (0.80 + 1.5 * (user - 0.90)).clamp(0.65, 0.95);
     (min, (min - 0.08).max(0.55))
 }
