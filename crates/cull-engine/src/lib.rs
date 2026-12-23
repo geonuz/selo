@@ -191,6 +191,32 @@ pub(crate) fn sha256_hex_for_tests(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_first_question_about_the_models_waits_for_their_load() {
+        use std::time::Duration;
+        struct Silent;
+        impl super::EventSink for Silent {
+            fn emit(&self, _event: &str, _payload: serde_json::Value) {}
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        // Still at launch: opened, with the load not started.
+        let engine = super::Engine::open_base(super::EngineConfig {
+            data_dir: tmp.path().join("data"),
+            cache_dir: tmp.path().join("cache"),
+            models_dir: tmp.path().join("no-models"),
+            url_mapper: std::sync::Arc::new(|p: &std::path::Path| p.display().to_string()),
+            events: std::sync::Arc::new(Silent),
+        })
+        .unwrap();
+        let (answer, answered) = std::sync::mpsc::channel();
+        let asking = engine.clone();
+        std::thread::spawn(move || answer.send(asking.models_status().1));
+        assert!(answered.recv_timeout(Duration::from_millis(200)).is_err(), "answered before the load");
+        engine.load_models_at_launch();
+        let error = answered.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(error.is_some(), "the answer comes from the finished load");
+    }
+
+    #[test]
     fn camera_names() {
         use super::camera_name;
         assert_eq!(camera_name(Some("NIKON CORPORATION"), Some("NIKON D750")).as_deref(), Some("NIKON D750"));
@@ -581,7 +607,9 @@ impl Engine {
         models.map_or_else(|| cull_ml::accelerator(self.ml_options().acceleration).into(), |m| m.accelerator())
     }
 
+    /// Waits for the load at launch: the app asks only once, and "not yet" would stay on screen.
     pub fn models_status(&self) -> (cull_ml::Capabilities, Option<String>) {
+        self.ensure_models_loaded();
         let caps = self.models.read().as_ref().map(|m| m.capabilities()).unwrap_or_default();
         (caps, self.models_error.read().clone())
     }

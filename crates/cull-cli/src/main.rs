@@ -58,7 +58,7 @@ fn usage() -> ! {
 fn engine(args: &Args, mapper: cull_engine::UrlMapper, events: Arc<dyn cull_engine::EventSink>) -> Arc<Engine> {
     let data_dir = PathBuf::from(args.value("data-dir").unwrap_or(".pelli-cull"));
     let models_dir = PathBuf::from(args.value("models-dir").unwrap_or("models"));
-    match Engine::open(EngineConfig {
+    match Engine::open_deferred(EngineConfig {
         cache_dir: data_dir.join("cache"),
         data_dir,
         models_dir,
