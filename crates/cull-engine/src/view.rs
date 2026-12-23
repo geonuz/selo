@@ -165,14 +165,6 @@ pub struct SearchHit {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct SearchResults {
-    pub hits: Vec<SearchHit>,
-    /// Korean words the search left out because the app cannot translate them.
-    pub unknown_words: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct MarkPatch {
     pub flag: Option<cull_types::Flag>,
     pub rating: Option<u8>,

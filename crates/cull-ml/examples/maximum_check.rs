@@ -2,7 +2,6 @@
 //! maximum_check -- --file MODEL FILE    would this ONNX file pass here?
 //! maximum_check -- --references DIR     rebuild assets/maximum-check.json from the fp32 exports in DIR:
 //!   dinov2-base-fp32.onnx: onnx-community/dinov2-base-ONNX @ 9a1732c7, onnx/model.onnx
-//!   clip-vit-l14-{vision,text}-fp32.onnx: Xenova/clip-vit-large-patch14 @ c3077901, onnx/*_model.onnx
 //!   rfdetr-seg-small-384-w16.onnx, retinaface-r50-w16.onnx: the pack's own files
 
 use cull_ml::{Acceleration, MaximumModels, RuntimeOptions};
@@ -11,10 +10,8 @@ use std::process::ExitCode;
 
 const JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/maximum-check.json");
 
-const FULL_PRECISION: [(&str, &str); 5] = [
+const FULL_PRECISION: [(&str, &str); 3] = [
     ("dinov2", "dinov2-base-fp32.onnx"),
-    ("clip-l14-vision", "clip-vit-l14-vision-fp32.onnx"),
-    ("clip-l14-text", "clip-vit-l14-text-fp32.onnx"),
     ("rfdetr", "rfdetr-seg-small-384-w16.onnx"),
     ("retinaface", "retinaface-r50-w16.onnx"),
 ];
@@ -77,12 +74,7 @@ fn check_pack(dir: &Path) -> ExitCode {
     for (id, got) in &outputs {
         let reference = refs.iter().find(|(family, _)| id.starts_with(family.as_str())).map(|(_, v)| v);
         match reference {
-            Some(r) => println!(
-                "{}: {id:<22} correlation {:.5} (at least {})",
-                cull_ml::arch(),
-                correlation(got, r),
-                cull_ml::min_correlation(id)
-            ),
+            Some(r) => println!("{}: {id:<22} correlation {:.5}", cull_ml::arch(), correlation(got, r)),
             None => println!("{id}: no reference"),
         }
     }
@@ -112,7 +104,7 @@ fn references(dir: &Path) -> ExitCode {
         }
     }
     let json = serde_json::json!({
-        "comment": "Reference outputs of MaximumModels::check (crates/cull-ml/src/maximum.rs): each model family's full-precision (fp32) export run on the synthetic inputs, ONNX Runtime 1.31 on the CPU; valid on every processor, each model compared within its own tolerance (min_correlation). Recompute with: cargo run --release -p cull-ml --example maximum_check -- --references <folder of the fp32 exports>",
+        "comment": "Reference outputs of MaximumModels::check (crates/cull-ml/src/maximum.rs): each model family's full-precision (fp32) export run on the synthetic inputs, ONNX Runtime 1.31 on the CPU; valid on every processor, each model compared by correlation (at least 0.99). Recompute with: cargo run --release -p cull-ml --example maximum_check -- --references <folder of the fp32 exports>",
         "references": refs,
     });
     match std::fs::write(JSON, serde_json::to_string(&json).expect("json") + "\n") {

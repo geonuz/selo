@@ -15,7 +15,7 @@ The first version, forked from
   a face check for group photos
 - Retouching notes, a retouching request (CSV), a contact sheet (HTML), ZIP and
   file name copy
-- Korean interface and Korean search. The installer and the app follow the
+- Korean interface. The installer and the app follow the
   Windows display language.
 - An installer, and a portable ZIP that keeps its data next to the app
 - Updates from this repository's releases: the installed app and the portable
@@ -23,6 +23,9 @@ The first version, forked from
 
 ### Changed
 
+- Search understands Korean and many other languages, with SigLIP 2 instead of
+  CLIP. The same model scores the aesthetics.
+- The Maximum precision pack is 290 MB instead of 1 GB.
 - Similar shots are grouped by scene instead of pose.
 - Maximum precision and detailed statistics are open to everyone.
 - Only Windows x64 is released, and the code for macOS and Linux is gone.
@@ -30,8 +33,6 @@ The first version, forked from
 ### Removed
 
 - Accounts, payments, usage statistics and gallery uploads
-- Searching in French, Spanish, German or Italian: English and Korean are
-  understood
 
 For earlier versions, see the
 [Pelli Instant changelog](https://github.com/Synapsr/Pelli-Instant/blob/main/CHANGELOG.md).

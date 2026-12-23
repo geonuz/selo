@@ -285,20 +285,6 @@ describe('review store', () => {
     expect(useReviewStore.getState().search.hits).toBeNull()
   })
 
-  it('tells which Korean words a search left out', async () => {
-    await setup()
-    const toasts: ToastInput[] = []
-    setNotifier((toast) => toasts.push(toast))
-    await useReviewStore.getState().runSearch('민수')
-    expect(useReviewStore.getState().search.unknownWords).toEqual(['민수'])
-    expect(toasts).toEqual([]) // the empty grid says it
-    await useReviewStore.getState().runSearch('민수 bouquet')
-    expect(toasts.map((toast) => toast.title)).toEqual([expect.stringContaining('민수')])
-    await useReviewStore.getState().runSearch('bouquet')
-    expect(useReviewStore.getState().search.unknownWords).toEqual([])
-    expect(toasts).toHaveLength(1)
-  })
-
   it('recomputes with a new sensitivity, keeping the photographer marks', async () => {
     await setup()
     const id = useReviewStore.getState().focusId as string

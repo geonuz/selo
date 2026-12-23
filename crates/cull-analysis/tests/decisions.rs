@@ -34,7 +34,7 @@ impl P {
             metrics,
             faces: Vec::new(),
             embedding: None,
-            space: EmbeddingSpace::ClipB32,
+            space: EmbeddingSpace::Siglip2,
             aesthetic: None,
             subject: None,
         }

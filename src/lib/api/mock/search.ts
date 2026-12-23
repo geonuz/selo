@@ -2,31 +2,31 @@ import type { SearchHit } from '@/lib/contract'
 import type { MockRecord } from './shoot'
 
 const SYNONYMS: Record<string, string[]> = {
-  mariee: ['bride', 'novia', 'braut', 'sposa', 'mariees'],
-  marie: ['groom', 'novio', 'brautigam', 'sposo'],
-  maries: ['couple', 'newlyweds', 'novios', 'brautpaar', 'sposi', 'pareja', 'coppia', 'paar'],
-  bouquet: ['ramo', 'brautstrauss', 'strauss', 'mazzo'],
-  fleurs: ['flowers', 'flores', 'blumen', 'fiori', 'fleur', 'flower'],
-  alliances: ['rings', 'ring', 'anillos', 'ringe', 'anelli', 'bagues', 'alliance'],
-  gateau: ['cake', 'tarta', 'pastel', 'torte', 'kuchen', 'torta'],
-  danse: ['dance', 'dancing', 'baile', 'tanz', 'ballo', 'danser'],
-  soiree: ['party', 'fiesta', 'feier', 'festa', 'fete'],
-  ceremonie: ['ceremony', 'ceremonia', 'zeremonie', 'trauung', 'cerimonia'],
-  'coucher de soleil': ['sunset', 'atardecer', 'sonnenuntergang', 'tramonto', 'golden hour'],
-  champagne: ['champan', 'sekt', 'prosecco', 'toast', 'brindis'],
+  mariee: ['bride', 'novia', 'braut', 'sposa', 'mariees', '신부'],
+  marie: ['groom', 'novio', 'brautigam', 'sposo', '신랑'],
+  maries: ['couple', 'newlyweds', 'novios', 'brautpaar', 'sposi', 'pareja', 'coppia', 'paar', '커플', '부부'],
+  bouquet: ['ramo', 'brautstrauss', 'strauss', 'mazzo', '부케', '꽃다발'],
+  fleurs: ['flowers', 'flores', 'blumen', 'fiori', 'fleur', 'flower', '꽃'],
+  alliances: ['rings', 'ring', 'anillos', 'ringe', 'anelli', 'bagues', 'alliance', '반지'],
+  gateau: ['cake', 'tarta', 'pastel', 'torte', 'kuchen', 'torta', '케이크'],
+  danse: ['dance', 'dancing', 'baile', 'tanz', 'ballo', 'danser', '춤'],
+  soiree: ['party', 'fiesta', 'feier', 'festa', 'fete', '파티'],
+  ceremonie: ['ceremony', 'ceremonia', 'zeremonie', 'trauung', 'cerimonia', '예식', '결혼식'],
+  'coucher de soleil': ['sunset', 'atardecer', 'sonnenuntergang', 'tramonto', 'golden hour', '노을', '석양'],
+  champagne: ['champan', 'sekt', 'prosecco', 'toast', 'brindis', '샴페인'],
   enfant: ['child', 'kid', 'kids', 'children', 'nino', 'kind', 'bambino', 'enfants'],
-  groupe: ['group', 'grupo', 'gruppe', 'gruppo', 'famille', 'family', 'familia', 'familie', 'famiglia'],
-  diner: ['dinner', 'cena', 'abendessen', 'repas', 'meal'],
-  robe: ['dress', 'gown', 'vestido', 'kleid', 'abito'],
-  costume: ['suit', 'traje', 'anzug', 'abito'],
-  sourire: ['smile', 'smiling', 'sonrisa', 'lacheln', 'sorriso', 'rires', 'laugh', 'laughing'],
-  portrait: ['retrato', 'portrat', 'ritratto'],
+  groupe: ['group', 'grupo', 'gruppe', 'gruppo', 'famille', 'family', 'familia', 'familie', 'famiglia', '단체사진', '가족'],
+  diner: ['dinner', 'cena', 'abendessen', 'repas', 'meal', '저녁 식사'],
+  robe: ['dress', 'gown', 'vestido', 'kleid', 'abito', '드레스'],
+  costume: ['suit', 'traje', 'anzug', 'abito', '정장'],
+  sourire: ['smile', 'smiling', 'sonrisa', 'lacheln', 'sorriso', 'rires', 'laugh', 'laughing', '웃는', '미소'],
+  portrait: ['retrato', 'portrat', 'ritratto', '인물'],
   preparatifs: ['getting ready', 'preparativos', 'vorbereitung', 'preparativi', 'preparation'],
   cocktail: ['vin d honneur', 'aperitif', 'aperitivo', 'empfang', 'reception'],
-  voile: ['veil', 'velo', 'schleier'],
+  voile: ['veil', 'velo', 'schleier', '면사포', '베일'],
   chateau: ['castle', 'castillo', 'schloss', 'castello', 'domaine'],
   arche: ['arch', 'arco', 'bogen'],
-  table: ['mesa', 'tisch', 'tavola', 'decoration', 'deco'],
+  table: ['mesa', 'tisch', 'tavola', 'decoration', 'deco', '테이블'],
 }
 
 export function normalise(text: string): string {
@@ -34,7 +34,7 @@ export function normalise(text: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }

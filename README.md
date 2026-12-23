@@ -92,7 +92,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 
 | Loupe | Compare |
 | --- | --- |
-| ![A photo enlarged, with its scores and retouching note](docs/images/loupe.webp) | ![Two photos compared at the same zoom](docs/images/compare.webp) |
+| ![A photo enlarged, with its scores and retouching note](docs/images/loupe.webp) | ![Similar shots compared at the same zoom](docs/images/compare.webp) |
 
 ## Features
 
@@ -121,7 +121,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 - **Guided trimming**: compares photos in turn, to drop the extra ones or bring up alternatives.
 - **Compare**: up to 4 photos at the same zoom, with face close-ups that move together.
 - **Face check**: crops every face of a group photo and shows closed eyes and soft faces first.
-- **Search**: try "bride bouquet" or "red dress". Korean works too, through a dictionary built into the app, and selo tells you when it does not know a word.
+- **Search**: try "bride bouquet" or "red dress". Korean works just as well.
 - **Retouching notes**: write a request on each photo, such as "remove the person in the background".
 
 </details>
@@ -142,7 +142,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 
 | | Standard | Maximum |
 | --- | --- | --- |
-| Setup | Included | About 1 GB more, downloaded from Settings |
+| Setup | Included | About 290 MB more, downloaded from Settings |
 | Speed | Fast | Slower |
 | Better at | Everyday event photos | Small faces in groups, telling bursts apart, people seen from behind |
 

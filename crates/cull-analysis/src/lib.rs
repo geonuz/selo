@@ -200,10 +200,11 @@ pub fn subject_measures(img: &RgbImage, subject: &SubjectObservation) -> (Option
     (focus, Some(stats.ev_over))
 }
 
+/// Embeddings of two spaces are never compared; both spread alike, so they share thresholds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EmbeddingSpace {
     #[default]
-    ClipB32,
+    Siglip2,
     DinoV2,
 }
 

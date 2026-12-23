@@ -33,11 +33,8 @@ const MAX_SETUP_UNTIMED_SPAN: usize = 150;
 const RECENT_SETUPS: usize = 4;
 
 /// Measured on event shoots with DINOv2: 0.91-0.99 within a set-up, 0.10-0.45 between scenes.
-fn setup_cosine_thresholds(space: EmbeddingSpace, user: f32) -> (f32, f32) {
-    let min = match space {
-        EmbeddingSpace::DinoV2 => (0.80 + 1.5 * (user - 0.90)).clamp(0.65, 0.95),
-        EmbeddingSpace::ClipB32 => (0.89 + 0.8 * (user - 0.90)).clamp(0.80, 0.97),
-    };
+fn setup_cosine_thresholds(user: f32) -> (f32, f32) {
+    let min = (0.80 + 1.5 * (user - 0.90)).clamp(0.65, 0.95);
     (min, (min - 0.08).max(0.55))
 }
 
@@ -183,7 +180,7 @@ pub(crate) fn group_setups(photos: &[PhotoFacts<'_>], settings: &CullSettings) -
 
             let score = match (&cl.centroid, cl.space, photo.embedding) {
                 (Some(c), Some(sp), Some(emb)) if sp == photo.embedding_space && p_norm > 0.0 => {
-                    let (cos_min, anchor_min) = setup_cosine_thresholds(sp, settings.similarity_threshold);
+                    let (cos_min, anchor_min) = setup_cosine_thresholds(settings.similarity_threshold);
                     let sim_c = cosine_unit(c, cl.centroid_norm, emb, p_norm);
                     if sim_c < cos_min {
                         continue;

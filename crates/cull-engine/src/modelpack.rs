@@ -5,7 +5,7 @@ pub use self::disk::free_space;
 use self::download::{custom_base_url, Stop, Urls};
 use crate::redact::redact;
 use crate::{log_failure, Engine, EngineError, Result};
-use cull_ml::{MaximumModels, MaximumText, PackFile};
+use cull_ml::{MaximumModels, PackFile};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -62,7 +62,6 @@ pub(crate) struct PackManager {
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     last_emit: Mutex<Option<Instant>>,
     models: Mutex<Option<Arc<MaximumModels>>>,
-    text: Mutex<Option<Arc<MaximumText>>>,
     retry_delay: Duration,
 }
 
@@ -101,7 +100,6 @@ impl PackManager {
             worker: Mutex::new(None),
             last_emit: Mutex::new(None),
             models: Mutex::new(None),
-            text: Mutex::new(None),
             retry_delay: Duration::from_secs(2),
         }
     }
@@ -419,7 +417,6 @@ impl Engine {
             let _ = h.join();
         }
         *p.models.lock() = None;
-        *p.text.lock() = None;
         if p.dir.exists() {
             std::fs::remove_dir_all(&p.dir).map_err(|e| EngineError::io(&p.dir, e))?;
         }
@@ -522,27 +519,6 @@ impl Engine {
     pub(crate) fn release_maximum_models(&self) {
         *self.pack.models.lock() = None;
     }
-
-    pub(crate) fn maximum_text(&self) -> Option<Arc<MaximumText>> {
-        if !self.pack.is_ready() {
-            return None;
-        }
-        let mut slot = self.pack.text.lock();
-        if let Some(t) = slot.as_ref() {
-            return Some(t.clone());
-        }
-        match MaximumText::load(&self.pack.dir, &self.ml_options()) {
-            Ok(t) => {
-                let t = Arc::new(t);
-                *slot = Some(t.clone());
-                Some(t)
-            }
-            Err(e) => {
-                log::warn!("Maximum pack text tower: {}", redact(&e.to_string()));
-                None
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -593,8 +569,8 @@ mod tests {
     #[test]
     fn pack_files_come_from_the_manifest() {
         let p = PackManager::new(PathBuf::from("/tmp/x/models/maximum"));
-        assert_eq!(p.files.len(), 5);
-        assert!(p.total() > 700_000_000);
+        assert_eq!(p.files.len(), 3);
+        assert!((200_000_000..400_000_000).contains(&p.total()));
         assert!(p.dir.ends_with("models/maximum"));
     }
 

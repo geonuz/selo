@@ -60,7 +60,7 @@ pub enum EngineError {
     NoPhotos,
     #[error("cancelled")]
     Cancelled,
-    #[error("natural-language search needs the CLIP models")]
+    #[error("natural-language search needs the SigLIP 2 models")]
     SearchUnavailable,
     #[error("not enough disk space: {needed} bytes needed, {free} free")]
     DiskFull { needed: u64, free: u64 },
@@ -317,7 +317,7 @@ impl ProjectState {
                     embedding_space: if cull_ml::is_maximum_models_id(&row.models) {
                         cull_analysis::EmbeddingSpace::DinoV2
                     } else {
-                        cull_analysis::EmbeddingSpace::ClipB32
+                        cull_analysis::EmbeddingSpace::Siglip2
                     },
                     aesthetic: row.aesthetic,
                     subject: row.subject.as_ref(),
@@ -551,10 +551,8 @@ impl Engine {
                 *self.models.write() = Some(m.clone());
                 *self.models_error.write() = None;
                 let workers = self.worker_threads();
-                let precision = self.settings.read().precision;
-                let spawned = std::thread::Builder::new()
-                    .name("models-prepare".into())
-                    .spawn(move || m.prepare_for(workers, precision));
+                let spawned =
+                    std::thread::Builder::new().name("models-prepare".into()).spawn(move || m.prepare(workers));
                 if let Err(e) = spawned {
                     log::warn!("cannot prepare the models in the background: {e}");
                 }
@@ -1056,46 +1054,34 @@ impl Engine {
         Ok(self.url_for(&self.large_preview_path(project_id, photo_id)?))
     }
 
-    pub fn search(&self, project_id: &str, query: &str) -> Result<SearchResults> {
-        let query::Prompt { text, unknown: unknown_words } = query::to_clip_prompt(query);
-        let Some(prompt) = text else {
-            return Ok(SearchResults { hits: Vec::new(), unknown_words });
-        };
-        let maximum = self.project_row(project_id)?.precision == Some(cull_types::Precision::Maximum);
-        let q = if maximum {
-            self.maximum_text().ok_or(EngineError::SearchUnavailable)?.embed_text(&prompt)?
-        } else {
-            let models = self.models().ok_or(EngineError::SearchUnavailable)?;
-            if !models.capabilities().text_search {
-                return Err(EngineError::SearchUnavailable);
-            }
-            models.embed_text(&prompt)?
-        };
+    pub fn search(&self, project_id: &str, query: &str) -> Result<Vec<SearchHit>> {
+        let query = query::rephrase(query);
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let models = self.models().ok_or(EngineError::SearchUnavailable)?;
+        if !models.capabilities().text_search {
+            return Err(EngineError::SearchUnavailable);
+        }
+        let q = models.embed_text(&query)?;
         let state = self.state(project_id)?;
         let st = state.lock();
         let mut hits: Vec<SearchHit> = st
             .assets
             .iter()
             .filter_map(|a| {
-                let row = st.analyses.get(&a.id)?;
-                if cull_ml::is_maximum_models_id(&row.models) != maximum {
-                    return None;
-                }
-                let e = if maximum { row.search_embedding.as_ref()? } else { row.embedding.as_ref()? };
-                if e.len() != q.len() {
-                    return None;
-                }
-                let score = e.iter().zip(&q).map(|(x, y)| x * y).sum::<f32>();
+                let row = st.analyses.get(&a.id).filter(|row| models.searches(&row.models))?;
+                let score = row.search_embedding.as_ref()?.iter().zip(&q).map(|(x, y)| x * y).sum::<f32>();
                 Some(SearchHit { photo_id: a.id.clone(), score })
             })
             .collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        // Matching photos sit ~0.05 above the rest: a band below the best hit, not an absolute threshold.
+        // The best hit sits ~0.08 above the usual photo: a band below it, not an absolute threshold.
         if let Some(best) = hits.first().map(|h| h.score) {
-            hits.retain(|h| h.score >= best - 0.06);
+            hits.retain(|h| h.score >= best - 0.05);
         }
         hits.truncate(500);
-        Ok(SearchResults { hits, unknown_words })
+        Ok(hits)
     }
 
     pub fn cache_size(&self) -> u64 {

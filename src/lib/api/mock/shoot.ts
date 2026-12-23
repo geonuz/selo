@@ -1,5 +1,5 @@
 import type { ExifSummary, FaceView, FileKind } from '@/lib/contract'
-import { composeMoment, faceBox, frameFromMoment, type SceneKind, type Shot } from './compose'
+import { pickPhoto, takeFrame, type DemoPhoto, type SceneKind, type Shot } from './compose'
 import { clamp, createRng, type Rng } from './random'
 
 export interface Measures {
@@ -109,41 +109,6 @@ const SHUTTER: Record<SceneKind, string[]> = {
   party: ['1/40', '1/60', '1/80', '1/100'],
 }
 
-const TAGS: Record<SceneKind, string[]> = {
-  prep: ['préparatifs', 'fenêtre', 'lumière naturelle'],
-  ceremony: ['cérémonie', 'arche', 'fleurs', 'vœux', 'extérieur'],
-  groups: ['photo de groupe', 'famille', 'invités', 'château'],
-  couple: ['séance couple', 'portrait', 'coucher de soleil', 'golden hour', 'champ'],
-  cocktail: ['cocktail', "vin d'honneur", 'jardin', 'invités'],
-  dinner: ['dîner', 'réception', 'guirlandes', 'table'],
-  party: ['soirée', 'danse', 'piste de danse', 'fête', 'lumières'],
-}
-
-const DETAIL_TAGS: Record<string, string[]> = {
-  rings: ['alliances', 'bagues', 'détail', 'bijoux'],
-  bouquet: ['bouquet', 'fleurs', 'détail'],
-  glasses: ['champagne', 'verres', 'toast', 'détail'],
-  cake: ['gâteau', 'pièce montée', 'dessert', 'détail'],
-  table: ['table', 'décoration', 'détail', 'bougies'],
-}
-
-function frameTags(sceneKind: SceneKind, shot: Shot): string[] {
-  const tags = new Set(TAGS[sceneKind])
-  if (shot.detail) DETAIL_TAGS[shot.detail].forEach((t) => tags.add(t))
-  const roles = new Set(shot.people.map((p) => p.role))
-  if (roles.has('bride')) ['mariée', 'robe de mariée'].forEach((t) => tags.add(t))
-  if (roles.has('groom')) ['marié', 'costume'].forEach((t) => tags.add(t))
-  if (roles.has('bride') && roles.has('groom')) ['couple', 'mariés'].forEach((t) => tags.add(t))
-  if (roles.has('bride') && (sceneKind === 'ceremony' || sceneKind === 'couple' || sceneKind === 'groups')) tags.add('bouquet')
-  if (roles.has('child')) tags.add('enfant')
-  if (roles.has('officiant')) tags.add('officiant')
-  if (shot.people.length >= 5) tags.add('groupe')
-  if (shot.people.length === 1) tags.add('portrait')
-  if (shot.people.some((p) => p.smile > 0.75)) ['sourire', 'rires', 'émotion'].forEach((t) => tags.add(t))
-  if (shot.people.some((p) => p.veil)) tags.add('voile')
-  return [...tags]
-}
-
 function framesInMoment(rng: Rng, kind: SceneKind): number {
   const r = rng.next()
   const bursty = kind === 'party' || kind === 'ceremony' || kind === 'couple'
@@ -152,12 +117,12 @@ function framesInMoment(rng: Rng, kind: SceneKind): number {
   return rng.int(4, bursty ? 9 : 6)
 }
 
-function measureFrame(rng: Rng, kind: SceneKind, plan: Shot, momentBias: number, momentAesthetic: number): Measures {
+function measureFrame(rng: Rng, kind: SceneKind, photo: DemoPhoto, momentBias: number, momentAesthetic: number): Measures {
   const party = kind === 'party'
   let focus = clamp(rng.range(0.74, 0.96) - (party ? 0.12 : kind === 'dinner' ? 0.06 : 0))
   if (rng.chance(party ? 0.1 : 0.05)) focus = rng.range(0.06, 0.32)
   const motion = rng.chance(party ? 0.14 : kind === 'dinner' ? 0.05 : 0.018) ? rng.range(0.55, 0.95) : rng.range(0, 0.18)
-  const hasFaces = plan.people.length > 0
+  const hasFaces = photo.faces.length > 0
   let subjectFocus: number | null = hasFaces ? clamp(focus + rng.range(-0.06, 0.04)) : null
   if (hasFaces && focus > 0.5 && rng.chance(0.045)) subjectFocus = rng.range(0.1, 0.32)
   let exposureBias = momentBias + rng.range(-0.04, 0.04)
@@ -165,7 +130,7 @@ function measureFrame(rng: Rng, kind: SceneKind, plan: Shot, momentBias: number,
     const under = party || kind === 'dinner' ? rng.chance(0.75) : kind === 'couple' ? rng.chance(0.2) : rng.chance(0.5)
     exposureBias = (under ? -1 : 1) * rng.range(0.6, 0.92)
   }
-  const aesthetic = clamp(momentAesthetic + rng.range(-0.07, 0.07) + (plan.detail ? 0.06 : 0))
+  const aesthetic = clamp(momentAesthetic + rng.range(-0.07, 0.07) + (photo.tags.includes('détail') ? 0.06 : 0))
   return { focus, motion, subjectFocus, exposureBias, eyes: null, aesthetic }
 }
 
@@ -182,17 +147,17 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
     const { start, end } = SCHEDULE[kind]
     const span = (end - start) * 3600_000
     let produced = 0
-    let setupPlan: Shot | null = null
+    let setupPhoto: DemoPhoto | null = null
     const sceneStart = records.length
     while (produced < target) {
       momentId += 1
-      if (!setupPlan || rng.chance(0.45)) {
+      if (!setupPhoto || rng.chance(0.45)) {
         setupId += 1
-        setupPlan = composeMoment(kind, rng)
+        setupPhoto = pickPhoto(kind, rng)
       }
-      const plan = rng.chance(0.6) ? setupPlan : composeMoment(kind, rng)
+      const photo: DemoPhoto = rng.chance(0.6) ? setupPhoto : pickPhoto(kind, rng)
       const frames = Math.min(framesInMoment(rng, kind), target - produced)
-      const bodyIndex = kind === 'groups' || plan.people.length > 3 ? 0 : rng.chance(0.55) ? 0 : 1
+      const bodyIndex = kind === 'groups' || photo.faces.length > 3 ? 0 : rng.chance(0.55) ? 0 : 1
       const body = BODIES[bodyIndex]
       const lens = rng.pick(body.lenses)
       const focal = rng.pick(lens.focal)
@@ -205,32 +170,26 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
       const burstGap = rng.chance(0.6) ? rng.range(150, 600) : rng.range(1500, 9000)
 
       for (let f = 0; f < frames; f++) {
-        const m = measureFrame(rng, kind, plan, momentBias, momentAesthetic)
-        const shot = frameFromMoment(plan, rng, kind === 'groups' ? 0.028 : 0.05)
-        const faces: FaceView[] = shot.people
-          .filter((p) => p.size * 1000 > 18)
-          .map((p) => {
-            const [right, left] = p.eyes
-            const box = faceBox(p, shot.aspect)
-            const sizeFactor = clamp(p.size / 0.12, 0.55, 1)
-            const sharp = clamp((m.subjectFocus ?? m.focus) * sizeFactor * (1 - m.motion * 0.6) + rng.range(-0.05, 0.05))
-            return {
-              bbox: { x: clamp(box.x), y: clamp(box.y), w: box.w, h: box.h },
-              confidence: clamp(0.82 + p.size + rng.range(0, 0.08), 0, 0.995),
-              rightEyeOpen: p.size > 0.04 ? right : null,
-              leftEyeOpen: p.size > 0.04 ? left : null,
-              eyesClosed: p.size > 0.04 ? right < 0.35 && left < 0.35 : null,
-              sharpness: sharp,
-            }
-          })
-          .sort((a, b) => b.bbox.h - a.bbox.h)
+        const m = measureFrame(rng, kind, photo, momentBias, momentAesthetic)
+        const shot = takeFrame(photo, rng, kind === 'groups' ? 0.028 : 0.05)
+        const faces: FaceView[] = shot.faces.map(({ x, y, w, h, confidence, right, left }) => {
+          const sizeFactor = clamp(h / 0.12, 0.55, 1)
+          return {
+            bbox: { x, y, w, h },
+            confidence,
+            rightEyeOpen: right,
+            leftEyeOpen: left,
+            eyesClosed: right !== null && left !== null ? right < 0.35 && left < 0.35 : null,
+            sharpness: clamp((m.subjectFocus ?? m.focus) * sizeFactor * (1 - m.motion * 0.6) + rng.range(-0.05, 0.05)),
+          }
+        })
         const known = faces.filter((fc) => fc.eyesClosed !== null)
         if (known.length) {
           const opennessOf = (fc: FaceView) => ((fc.rightEyeOpen ?? 1) + (fc.leftEyeOpen ?? 1)) / 2
           m.eyes = kind === 'groups' ? Math.min(...known.map(opennessOf)) : opennessOf(known[0])
         }
 
-        const portrait = shot.aspect < 1
+        const portrait = photo.height > photo.width
         const index = records.length
         counters[bodyIndex] += 1
         const stem = `${body.prefix}${String(counters[bodyIndex] % 10000).padStart(4, '0')}`
@@ -263,7 +222,7 @@ export function generateShoot(spec: ShootSpec): MockRecord[] {
           shot,
           faces,
           m,
-          tags: frameTags(kind, shot),
+          tags: photo.tags,
         })
         produced += 1
       }

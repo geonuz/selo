@@ -1,4 +1,3 @@
-mod clip;
 mod expression;
 mod eyes;
 mod faces;
@@ -7,12 +6,12 @@ mod manifest;
 mod maximum;
 mod onnx_patch;
 mod runtime;
+mod siglip;
 
 pub use cull_types::Precision;
 pub use manifest::{arch, sha256_file};
 pub use maximum::{
-    check_file_outputs, check_model_file, check_references, maximum_pack_files, min_correlation, MaximumModels,
-    MaximumText, PackFile, References,
+    check_file_outputs, check_model_file, check_references, maximum_pack_files, MaximumModels, PackFile, References,
 };
 
 pub use cull_types::HeadPose;
@@ -95,11 +94,17 @@ pub struct ModelSet {
     faces: faces::FaceDetector,
     eyes: Option<eyes::EyeModel>,
     expression: Option<expression::ExpressionModel>,
-    vision: Option<clip::ClipVision>,
-    text_spec: Option<(PathBuf, usize)>,
-    text: Mutex<Option<Arc<clip::ClipText>>>,
+    /// With the tag its results are kept under.
+    vision: Option<(siglip::Vision, String)>,
+    text_spec: Option<TextSpec>,
+    text: Mutex<Option<Arc<siglip::Text>>>,
     face_tags: Vec<String>,
-    standard_tags: Vec<String>,
+}
+
+struct TextSpec {
+    model: PathBuf,
+    tokenizer: PathBuf,
+    threads: usize,
 }
 
 const _: () = {
@@ -126,7 +131,6 @@ impl ModelSet {
         let intra = opts.intra_threads.clamp(1, 64);
         let cpu_pool = default_pool_size();
         let mut tags: Vec<String> = Vec::new();
-        let mut standard_tags: Vec<String> = Vec::new();
 
         for e in manifest::entries()?.iter().filter(|e| e.required) {
             if !dir.join(&e.file).is_file() {
@@ -174,66 +178,41 @@ impl ModelSet {
         };
 
         let mut vision = None;
-        if cfg!(feature = "directml") && opts.acceleration == Acceleration::Auto {
-            if let Some((entry, path)) = manifest::verify_file(dir, "clip-vision-fp16")? {
-                let src = ModelSource::File(path);
+        if let Some((entry, path)) = manifest::verify_file(dir, "siglip2-vision")? {
+            let src = ModelSource::File(path);
+            let mut built = None;
+            if cfg!(feature = "directml") && opts.acceleration == Acceleration::Auto {
                 let o = ModelOpts { provider: Provider::DirectMl, ..ModelOpts::cpu(intra) };
-                match build_first("clip-vision-fp16", src, None, &o) {
-                    Ok((first, spec)) => {
-                        standard_tags.push(format!("{}-{}", entry.tag, clip::PREPROCESS_TAG));
-                        vision = Some(clip::ClipVision {
-                            pool: SessionPool::new(first, spec, None, ACCEL_POOL_SIZE),
-                            dim: clip::EMBED_DIM,
-                        });
-                    }
-                    Err(e) => log::warn!("cull-ml: no accelerator for CLIP ({e}), using the CPU"),
+                match build_first("siglip2-vision", src.clone(), None, &o) {
+                    Ok((first, spec)) => built = Some(SessionPool::new(first, spec, None, ACCEL_POOL_SIZE)),
+                    Err(e) => log::warn!("cull-ml: no accelerator for SigLIP 2 ({e}), using the CPU"),
                 }
             }
-        }
-        if vision.is_none() {
-            let m = match manifest::verify_file(dir, "clip-vision")? {
-                Some(m) => Some(m),
-                None => manifest::verify_file(dir, "clip-vision-fp16")?,
-            };
-            match m {
-                Some((entry, path)) => {
+            let pool = match built {
+                Some(pool) => pool,
+                None => {
                     let prepacked = ort::session::builder::PrepackedWeights::new();
-                    let src = ModelSource::File(path);
                     let o = ModelOpts { prepacked: Some(&prepacked), ..ModelOpts::cpu(intra) };
-                    let (first, spec) = build_first("clip-vision", src, None, &o)?;
-                    standard_tags.push(format!("{}-{}", entry.tag, clip::PREPROCESS_TAG));
-                    vision = Some(clip::ClipVision {
-                        pool: SessionPool::new(first, spec, Some(prepacked), cpu_pool),
-                        dim: clip::EMBED_DIM,
-                    });
+                    let (first, spec) = build_first("siglip2-vision", src, None, &o)?;
+                    SessionPool::new(first, spec, Some(prepacked), cpu_pool)
                 }
-                None => log::warn!("cull-ml: CLIP image model missing: no embeddings, no aesthetic score"),
-            }
-        }
-        if vision.is_some() {
-            standard_tags.push("laion-linear-b32".to_string());
+            };
+            vision = Some((siglip::Vision { pool }, format!("{}-{}", entry.tag, siglip::ALGO_TAG)));
+        } else {
+            log::warn!("cull-ml: SigLIP 2 image model missing: no embeddings, no aesthetic score");
         }
 
         let mut text_spec = None;
         if opts.text_search {
-            if let Some((_, path)) = manifest::verify_file(dir, "clip-text")? {
-                let threads = intra.max(default_pool_size().min(4));
-                text_spec = Some((path, threads));
-            } else {
-                log::warn!("cull-ml: CLIP text model missing: no text search");
+            match (manifest::verify_file(dir, "siglip2-text")?, manifest::verify_file(dir, "siglip2-tokenizer")?) {
+                (Some((_, model)), Some((_, tokenizer))) => {
+                    text_spec = Some(TextSpec { model, tokenizer, threads: intra.max(default_pool_size().min(4)) });
+                }
+                _ => log::warn!("cull-ml: SigLIP 2 text model missing: no text search"),
             }
         }
 
-        Ok(ModelSet {
-            faces,
-            eyes,
-            expression,
-            vision,
-            text_spec,
-            text: Mutex::new(None),
-            face_tags: tags,
-            standard_tags,
-        })
+        Ok(ModelSet { faces, eyes, expression, vision, text_spec, text: Mutex::new(None), face_tags: tags })
     }
 
     pub fn capabilities(&self) -> Capabilities {
@@ -247,10 +226,6 @@ impl ModelSet {
     }
 
     pub fn prepare(&self, workers: usize) {
-        self.prepare_for(workers, Precision::Standard)
-    }
-
-    pub fn prepare_for(&self, workers: usize, precision: Precision) {
         let workers = workers.max(1);
         std::thread::scope(|s| {
             s.spawn(|| self.faces.pool.warm(workers));
@@ -260,14 +235,14 @@ impl ModelSet {
             if let Some(x) = &self.expression {
                 s.spawn(|| x.pool.warm(workers));
             }
-            if let (Some(v), Precision::Standard) = (&self.vision, precision) {
+            if let Some((v, _)) = &self.vision {
                 s.spawn(|| v.pool.warm(workers));
             }
         });
     }
 
     pub fn accelerator(&self) -> String {
-        self.vision.as_ref().map(|v| v.pool.provider()).unwrap_or(Provider::Cpu).name().to_string()
+        self.vision.as_ref().map(|(v, _)| v.pool.provider()).unwrap_or(Provider::Cpu).name().to_string()
     }
 
     pub fn analyze(&self, img: &RgbImage) -> Result<MlObservations> {
@@ -368,29 +343,18 @@ impl ModelSet {
             })
             .collect();
 
-        match max {
-            Some(m) => {
-                let t = std::time::Instant::now();
-                obs.embedding = Some(m.dino_embed(work)?);
-                let t_dino = t.elapsed();
-                let (e, a) = m.clip_embed(work)?;
-                let t_clip = t.elapsed() - t_dino;
-                obs.search_embedding = Some(e);
-                obs.aesthetic = a;
-                if !obs.faces.iter().any(usable_face) {
-                    obs.subject = m.subject(work)?;
-                }
-                log::trace!(
-                    "cull-ml: dinov2 {t_dino:?} clip-l14 {t_clip:?} rfdetr {:?}",
-                    t.elapsed() - t_dino - t_clip
-                );
+        if let Some((v, _)) = &self.vision {
+            let e = v.embed(work)?;
+            obs.aesthetic = siglip::aesthetic(&e);
+            if max.is_none() {
+                obs.embedding = siglip::grouping(&e);
             }
-            None => {
-                if let Some(v) = &self.vision {
-                    let e = v.embed(work)?;
-                    obs.aesthetic = clip::aesthetic(&e);
-                    obs.embedding = Some(e);
-                }
+            obs.search_embedding = Some(e);
+        }
+        if let Some(m) = max {
+            obs.embedding = Some(m.dino_embed(work)?);
+            if !obs.faces.iter().any(usable_face) {
+                obs.subject = m.subject(work)?;
             }
         }
         Ok(obs)
@@ -420,41 +384,47 @@ impl ModelSet {
     }
 
     pub fn embed_text(&self, text: &str) -> Result<Vec<f32>> {
-        let Some((path, threads)) = &self.text_spec else {
-            return Err(MlError::MissingModel(
-                manifest::entry("clip-text").map(|e| e.file.clone()).unwrap_or_else(|_| "clip text model".into()),
-            ));
+        let Some(spec) = &self.text_spec else {
+            return Err(MlError::MissingModel(manifest::entry("siglip2-text")?.file.clone()));
         };
-        let clip_text = {
+        let model = {
             let mut slot = self.text.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(existing) = slot.as_ref() {
                 existing.clone()
             } else {
-                let src = ModelSource::File(path.clone());
-                let (session, _) = build_first("clip-text", src, None, &ModelOpts::cpu(*threads))?;
-                let built = Arc::new(clip::ClipText {
-                    session: Mutex::new(session),
-                    tokenizer: instant_clip_tokenizer::Tokenizer::new(),
-                    dim: clip::EMBED_DIM,
-                });
+                let bytes = std::fs::read(&spec.tokenizer)
+                    .map_err(|e| MlError::Runtime(format!("cannot read {}: {e}", spec.tokenizer.display())))?;
+                let tokenizer = siglip::Tokenizer::from_sentencepiece(&bytes)?;
+                let src = ModelSource::File(spec.model.clone());
+                let (session, _) = build_first("siglip2-text", src, None, &ModelOpts::cpu(spec.threads))?;
+                let built = Arc::new(siglip::Text { session: Mutex::new(session), tokenizer });
                 *slot = Some(built.clone());
                 built
             }
         };
-        guard("embed_text", || clip_text.embed(text))
+        guard("embed_text", || model.embed(text))
+    }
+
+    /// Whether photos analysed under `models_id` can be compared with `embed_text`.
+    pub fn searches(&self, models_id: &str) -> bool {
+        self.vision.as_ref().is_some_and(|(_, tag)| models_id.split('+').any(|t| t == tag))
+    }
+
+    fn tags(&self) -> impl Iterator<Item = &str> {
+        self.face_tags.iter().map(String::as_str).chain(self.vision.as_ref().map(|(_, tag)| tag.as_str()))
     }
 
     pub fn models_id(&self) -> String {
-        self.face_tags.iter().chain(&self.standard_tags).cloned().collect::<Vec<_>>().join("+")
+        self.tags().collect::<Vec<_>>().join("+")
     }
 
     pub fn models_id_maximum(&self, max: &MaximumModels) -> String {
-        self.face_tags.iter().chain(max.tags()).cloned().collect::<Vec<_>>().join("+")
+        self.tags().chain(max.tags().iter().map(String::as_str)).collect::<Vec<_>>().join("+")
     }
 }
 
 pub fn is_maximum_models_id(models_id: &str) -> bool {
-    models_id.split('+').any(|t| t.starts_with("clip-l14"))
+    models_id.split('+').any(|t| t.starts_with("dinov2"))
 }
 
 fn usable_face(f: &FaceObservation) -> bool {

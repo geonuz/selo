@@ -359,7 +359,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     const wanted = kinds.filter((k) => ps.def.scenes.includes(k))
     const kind = wanted[ps.def.seed % Math.max(1, wanted.length)] ?? ps.def.scenes[0]
     const clean = (r: MockRecord) =>
-      r.sceneKind === kind && r.shot.people.length > 0 && r.m.focus > 0.75 && r.m.motion < 0.3 && Math.abs(r.m.exposureBias) < 0.15 && (r.m.eyes ?? 1) > 0.6
+      r.sceneKind === kind && r.shot.faces.length > 0 && r.m.focus > 0.75 && r.m.motion < 0.3 && Math.abs(r.m.exposureBias) < 0.15 && (r.m.eyes ?? 1) > 0.6
     const candidates = records.filter(clean)
     const pick = candidates.length ? candidates[Math.floor(candidates.length * 0.4)] : records[Math.floor(records.length / 3)]
     return pick ? pictureOf(pick) : null
@@ -721,7 +721,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       respond(() => {
         const ps = project(projectId)
         const records = ensureRecords(ps).filter((r) => ps.analyzed.has(r.id))
-        return { hits: searchRecords(records, query), unknownWords: query.match(/[가-힣]+/g) ?? [] }
+        return searchRecords(records, query)
       }, 320),
     statsOverview: () =>
       respond(() => {

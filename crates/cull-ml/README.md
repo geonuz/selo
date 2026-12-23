@@ -1,6 +1,6 @@
 # cull-ml
 
-Neural networks of selo: faces, eye state, CLIP embeddings (similar
+Neural networks of selo: faces, eye state, SigLIP 2 embeddings (similar
 shots, text search) and aesthetic score, run locally with ONNX Runtime
 through the [`ort`](https://crates.io/crates/ort) crate, on the CPU or a
 GPU (DirectML).
@@ -10,14 +10,13 @@ let models = ModelSet::load(&models_dir, &RuntimeOptions::default())?; // verifi
 models.prepare(workers);                 // sessions created now, kept
 let obs = models.analyze(&rgb_image)?;   // faces + mesh + blendshapes, embedding, aesthetic
 let obs = models.analyze_with_detail(&preview, &|long_edge| full_size(long_edge))?; // small faces
-let q = models.embed_text("a bride holding flowers")?;  // cosine with obs.embedding
+let q = models.embed_text("꽃을 든 신부")?;  // dot product with obs.search_embedding
 models.accelerator();                    // "CPU" | "DirectML"
 
 // Optional Maximum pack (see "Maximum precision" below)
 let max = MaximumModels::load(&pack_dir, &opts)?;       // verifies, one session per model
 max.check(&|progress| ())?;                             // reference outputs, before first use
 let obs = models.analyze_maximum(&max, &preview, &detail)?;
-let q = MaximumText::load(&pack_dir, &opts)?.embed_text("a bride")?; // vs obs.search_embedding
 ```
 
 `ModelSet` is `Send + Sync`; `analyze` may be called from many threads at
@@ -33,31 +32,28 @@ All weights and code are licensed for commercial closed-source
 distribution. Licenses were checked on the primary source (links below); the
 compiled-in `models/manifest.json` records URL, size, SHA-256, license and
 purpose of every file. Model files are **not** in git: run
-`node scripts/fetch-models.mjs` (Node ≥ 20, no dependencies; `--gpu` adds
-the fp16 CLIP, `--check` verifies only).
+`node scripts/fetch-models.mjs` (Node ≥ 20, no dependencies; `--check`
+verifies only).
 
 | Model | File (size) | License | Used for |
 |---|---|---|---|
 | **YuNet 2023mar** (OpenCV Zoo, Shiqi Yu et al.) | `face_detection_yunet_2023mar.onnx` (0.23 MB) | MIT — [LICENSE](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE) | faces: box, score, 5 landmarks. **Required.** |
-| **MediaPipe Face Mesh V2** (Google), ONNX by [PINTO_model_zoo #410](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2) | `face_landmarks_detector_Nx3x256x256.onnx` (5.0 MB, from an 18.6 MB `.tar.gz`) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) ("Licensed under Apache License, Version 2.0"); PINTO folder LICENSE: Apache-2.0 | eye open/closed, head pose |
+| **MediaPipe Face Mesh V2** (Google), ONNX by [PINTO_model_zoo #410](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2) | `face_landmarks_detector_Nx3x256x256.onnx` (5.0 MB) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) ("Licensed under Apache License, Version 2.0"); PINTO folder LICENSE: Apache-2.0 | eye open/closed, head pose |
 | **MediaPipe Face Blendshapes V2** (Google), ONNX mirrored by [fernandotonon](https://huggingface.co/fernandotonon/QtMeshEditor-models), checked against MediaPipe's TFLite reference vectors | `face_blendshapes_v2.onnx` (1.1 MB) | Apache-2.0 — [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf) | blink / squint / smile → eye state (optional: the EAR alone without it) |
-| **CLIP ViT-B/32 image tower**, int8 (OpenAI; ONNX + quantization by [Xenova](https://huggingface.co/Xenova/clip-vit-base-patch32)) | `clip-vit-b32-vision-int8.onnx` (88.6 MB) | MIT — [openai/CLIP LICENSE](https://github.com/openai/CLIP/blob/main/LICENSE); HF card `license: mit` | embeddings, aesthetic (CPU) |
-| CLIP ViT-B/32 image tower, fp16 (optional, `--gpu`) | `clip-vit-b32-vision-fp16.onnx` (176 MB) | MIT | same, on DirectML |
-| **CLIP ViT-B/32 text tower**, fp16 | `clip-vit-b32-text-fp16.onnx` (127 MB) | MIT | text search |
-| **LAION-Aesthetics Predictor V1**, linear head ViT-B/32 | `assets/laion_aesthetic_linear_vit_b_32.f32` (2 KB, compiled in) | MIT — [LICENSE](https://github.com/LAION-AI/aesthetic-predictor/blob/main/LICENSE), copy in `assets/` | aesthetic score |
-| CLIP BPE tokenizer: [`instant-clip-tokenizer`](https://crates.io/crates/instant-clip-tokenizer) + OpenAI vocabulary | compiled in | MIT | text search |
+| **SigLIP 2 ViT-B/16-224 image tower**, fp16 (Google; ONNX by [onnx-community](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX)) | `siglip2-b16-vision-fp16.onnx` (186 MB) | Apache-2.0 — [model card](https://huggingface.co/google/siglip2-base-patch16-224) | search, aesthetic score, Standard grouping |
+| **SigLIP 2 ViT-B/16-224 text tower**, fp16 with its word table in int8 (`scripts/export-models.py`) | `siglip2-b16-text-fp16-i8.onnx` (369 MB) | Apache-2.0 | text search |
+| **SigLIP 2 tokenizer** (SentencePiece, 256,000 Gemma pieces) | `siglip2-tokenizer.model` (4.2 MB) | Apache-2.0 | text search |
+| **Constants**: mean image and prompt embeddings, aesthetic head (`scripts/siglip-constants.py`) | `assets/siglip2_b16.f32` (9 KB, compiled in) | taught by LAION-Aesthetics V2, Apache-2.0, copy in `assets/` | grouping, search, aesthetic score |
 | ONNX Runtime 1.31 (Microsoft) via `ort` 2.0.0-rc.15 | statically linked | MIT / `ort`: MIT OR Apache-2.0 | runtime |
 
-The installer and the portable ZIP carry the default set (222 MB) and the fp16 CLIP run by
-DirectML (`--gpu`): 398 MB. The optional Maximum pack (~1 GB) is downloaded by
-the app (see below).
+The installer and the portable ZIP carry the default set: 565 MB. The optional
+Maximum pack (290 MB) is downloaded by the app (see below).
 
 **Provenance caveat for legal review** (licenses of the *weights* are
 permissive; the training data have their own terms, as for virtually every
 public model): YuNet was trained on WIDER FACE (research-use dataset terms),
-CLIP on OpenAI's private image-text set (its model card lists "deployed use
-cases" as out of scope, a recommendation, not a license term), the LAION
-head on SAC/LAION-Logos/AVA ratings, Face Mesh on Google's own data. No
+SigLIP 2 on Google's private WebLI set, the LAION predictor behind the
+aesthetic head on SAC/LAION-Logos/AVA ratings, Face Mesh on Google's own data. No
 model here is distributed under a non-commercial license.
 
 Rejected after evaluation:
@@ -65,12 +61,33 @@ Rejected after evaluation:
   classifier; ONNX at `storage.openvinotoolkit.org/.../open_closed_eye.onnx`):
   trained on MRL Eye (near-infrared driver-monitoring crops); on our colour
   photos it caught only 17/26 closed eyes vs 24/24 for the mesh EAR.
-- Xenova `vision_model_quantized.onnx` (uint8 dynamic): cosine to fp32
-  0.94 mean / 0.83 min, aesthetic error up to 1.1; `vision_model_int8.onnx`
-  is 2x faster and closer (0.975 / 0.93, error 0.22 mean). q4/bnb4: no better
-  and slower on CPU. fp16 on CPU: 4x slower (casts).
-- Text tower int8: cosine to fp32 0.90–0.97 (bad for search); fp16 is 1.000.
+- **CLIP ViT-B/32 and ViT-L/14** (MIT), used by Pelli Instant: English only, and
+  behind SigLIP 2 in every role (next section).
+- **SigLIP 2 int8 exports**: far from fp32 (search loses most of its quality).
+  The word table alone in int8, one scale per row: cosine ≥ 0.999, 565 → 369 MB;
+  in 4 bits, Korean search drops from 61.8 to 53.7 %.
+- **SigLIP 2 B/32-256**: as large, a little worse everywhere.
+- **DINOv3**: its own licence, with conditions. **aesthetic-predictor-v2.5**: AGPL.
 - InsightFace (buffalo, non-commercial) and any NC/GPL weights: excluded.
+
+## Why these models
+
+Measured in December 2026 on public photos, none of them in the repository.
+
+| Role | Before | Now | Measured on |
+|---|---|---|---|
+| Korean search, right photo first among 1,000 | 11 % (B/32 and L/14, through a dictionary) | **69 %** | Crossmodal-3600 captions |
+| English search, same test | 55 % (B/32), 56 % (L/14) | **72 %** | Crossmodal-3600 captions |
+| Korean event words, right photo first | 17 of 20 | **19 of 20** | 39 Flickr CC event photos |
+| Aesthetic score, rank correlation with people | 0.13 (V1 on B/32), 0.38 (V2 on L/14) | **0.43** | 1,000 AADB photos |
+| Same moment or not, Standard (AUC) | 0.934 (B/32) | **0.965** | 464 Commons event photos with their times |
+| Same moment or not, Maximum (AUC) | 0.980 (DINOv2) | 0.980, kept | the same |
+| Eyes closed | mesh + blendshapes | kept; OCEC-L calls 483 of 1,290 faces closed, on most of the 40 checked by eye wrongly | faces of the 503 event photos |
+| Faces found, large / small | 0.91 / 0.86 (YuNet), 0.94 / 0.87 with RetinaFace | kept | WIDER FACE event photos |
+
+One SigLIP 2 embedding thus replaces two CLIP models; DINOv2 stays for Maximum
+grouping only. RetinaFace alone finds fewer small faces than YuNet: the two stay
+together.
 
 ## Pipeline and preprocessing
 
@@ -131,65 +148,56 @@ Rejected after evaluation:
    (all ≥ 0.99): open smiles and downcast looks ≥ 0.75, blinks and closed
    poses ≤ 0.33 except two squeezed laughs (read open, which the culling
    treats as intended). `models_id` tag `blendshapes-v2-eye1`.
-6. **CLIP image**: the **whole** image letterboxed: long side Catmull-Rom
-   (PIL bicubic) to 224, centred on a 224x224 canvas whose bars are the
-   CLIP mean colour, `/255`, mean (0.4815, 0.4578, 0.4082), std
-   (0.2686, 0.2613, 0.2758), NCHW → `image_embeds` (512), L2-normalised.
-   (`CLIPImageProcessor` crops the central square: the outer thirds of a
-   3:2 frame were ignored, framings differing on the sides looked alike.)
-7. **Aesthetic**: `w · e + b` on the L2-normalised embedding (LAION scale).
-8. **Text**: lower-case, whitespace collapsed, CLIP BPE,
-   `[49406] + tokens[..75] + [49407]`, zero-padded to 77, int64 →
-   `text_embeds`, L2-normalised.
+6. **SigLIP 2 image**: the whole image squashed to 224x224 (Catmull-Rom, PIL
+   bicubic), `/127.5 − 1`, NCHW → `pooler_output` (768), L2-normalised:
+   `search_embedding`. In Standard, `embedding` is the same minus the mean
+   embedding of 3,600 photos, normalised again: cosines then spread like DINOv2's
+   (medians 0.91 within a moment and 0.65 otherwise), so both share thresholds.
+7. **Aesthetic**: `w · e + b` on the search embedding, on the scale of LAION V1.
+8. **Text**: lower-case, whitespace collapsed to `▁`, BPE with byte fallback,
+   `tokens[..63] + [1]`, zero-padded to 64, int64 → `pooler_output`,
+   L2-normalised, minus the mean of ten generic prompts. Without that step, some
+   photos come up for every search (Korean: 63 instead of 69 %).
 
 `models_id` (stored with each analysis):
-`yunet-2023mar+facemesh-v2-ear3+blendshapes-v2-eye1+clip-b32-int8-lb+laion-linear-b32`
-(`clip-b32-fp16-lb` when the accelerated model ran: int8 and fp16
-embeddings agree to ~0.975 cosine, don't mix them in one project's
-grouping; `ear3`, `eye1` and `lb` are the mesh, blendshapes and CLIP preprocessing
-revisions: a change re-analyses the photos).
+`yunet-2023mar+facemesh-v2-ear3+blendshapes-v2-eye1+siglip2-b16-fp16-sq1`
+(`ear3`, `eye1` and `sq1` are the mesh, blendshapes and SigLIP preprocessing
+revisions: a change re-analyses the photos). `ModelSet::searches` tells whether
+photos were measured by the search model in use.
 
 ## Maximum precision (optional pack)
 
-`MaximumModels` (module `maximum`) loads the five files of the `maximum`
-bundle for this processor (~1 GB; an entry with an `arch` in the manifest
+`MaximumModels` (module `maximum`) loads the three files of the `maximum`
+bundle for this processor (290 MB; an entry with an `arch` in the manifest
 is for that architecture only, none today), downloaded by the app into its
-data folder (see `cull-engine/src/modelpack.rs`); `analyze_maximum` then replaces, for the
-same faces, mesh and blendshapes:
+data folder (see `cull-engine/src/modelpack.rs`); `analyze_maximum` then adds, to the
+same faces, mesh, blendshapes, search and aesthetic score:
 
 | Step | Standard | Maximum |
 |---|---|---|
 | faces | YuNet | YuNet, plus **RetinaFace R50** at 1280 px on group photos (YuNet found 3+ faces or a face under 1/16 of the long side; score ≥ 0.9, a new face only where YuNet has none): its faces get the mesh and blendshapes too |
-| grouping embedding (`embedding`) | CLIP B/32, letterboxed | **DINOv2 B/14** fp32 (its int8 export is right or garbage depending on the processor's integer kernels), CLS of the photo squashed to 224x224, ImageNet normalisation (duplicates vs different scenes: +0.25 of cosine against +0.11 for CLIP B/32) |
-| search embedding | `embedding` | `search_embedding`: **CLIP L/14** int8, letterboxed; queries with its fp16 text tower (`MaximumText`, loaded on first search) |
-| aesthetic | LAION V1 head on B/32 | **LAION V2** head on L/14 (an MLP without activations, collapsed exactly into one linear map), mapped onto V1's scale (`1.552 × v2 − 2.878`, median and MAD matched on the 570 photos of the calibration shoots) |
+| grouping embedding (`embedding`) | SigLIP 2 minus its mean | **DINOv2 B/14**, CLS of the photo squashed to 224x224, ImageNet normalisation (its int8 export is right or garbage depending on the processor's integer kernels) |
 | subject without a usable face | — | **RF-DETR-Seg Small** (384x384 squashed, ImageNet normalisation): largest person (COCO 1) or animal (16-25) mask scoring ≥ 0.5 and covering ≥ 1% of the frame → `subject` |
 
-`models_id` = the face tags + `retinaface-r50`, `dinov2-b14-fp32-sq`,
-`clip-l14-int8-lb`, `laion-v2-l14`, `rfdetr-seg-s-384`
+`models_id` = the Standard one + `dinov2-b14-w16-sq`, `rfdetr-seg-s-384`,
+`retinaface-r50`
 (`is_maximum_models_id`): switching precision re-analyses the photos.
 
-Everything runs on the CPU (fp32, CLIP L/14 in int8, or fp16-stored weights
-computed in fp32). CLIP L/14 keeps 2 sessions (3 with ≥ 8 cores and ≥ 12 GB of memory) of a few intra-op threads each,
-RF-DETR, RetinaFace and DINOv2 2 (DINOv2 with 2 threads each, an fp32
-session taking ~400 MB), whatever the number of workers;
+The three run on the CPU, with fp16-stored weights computed in fp32. Each keeps
+2 sessions (DINOv2 with 2 threads each, ~400 MB a session), whatever the number
+of workers;
 the engine runs at most `MaximumModels::max_workers()` analysis workers
 with the pack (8, or 4 below 12 GB or 8 cores): more only wait, holding
-decoded photos in memory. Peak memory of the CLI on a 211-photo shoot
-(10-core M4, 32 GB, pack preparation included): Standard 2.8-3.5 GB,
-Maximum 4.4 GB with 8 workers, 3.7 GB with 4 (measured with the int8
-DINOv2: the fp32 sessions add ~0.3 GB). `MaximumModels::check` runs each model on a synthetic input
+decoded photos in memory. `MaximumModels::check` runs each model on a synthetic input
 and compares its outputs with references computed from each model's fp32
-export (`assets/maximum-check.json`, the same for every processor), within
-a tolerance per model (`min_correlation`: Pearson ≥ 0.99, ≥ 0.85 for CLIP
-L/14 int8, whose integer kernels differ between processors): the app does
+export (`assets/maximum-check.json`, the same for every processor) (Pearson ≥ 0.99): the app does
 it once after the download ("preparing"); a failure is `MlError::Pack`
 naming the model. `examples/maximum_check.rs` runs it by hand, recomputes
 the references (`--references`), and tries another variant of a model
 (`--file dinov2 dinov2-base-int8.onnx`: rejected on x86, correlation 0.49).
 
 Cost per photo on one worker (M4, machine loaded, load average ~20):
-DINOv2 ~240 ms (int8), CLIP L/14 ~360 ms (3 threads), RF-DETR ~500 ms (photos
+DINOv2 ~240 ms (int8), RF-DETR ~500 ms (photos
 without a usable face only), RetinaFace ~620 ms (group photos only).
 
 ## Accuracy observed
@@ -220,19 +228,12 @@ real 24 MP files for small faces.
   open stay ≥ 0.99 (220 faces). Unknown (`None`) for a face lying at 90°
   and faces < 20 px IOD. Known failures: eyes behind sunglasses (guessed
   by the mesh), very small or low-quality faces.
-- **Similarity** (cosine of embeddings): simulated burst frames (2–4 %
-  reframing, 0.7° rotation, +8 % exposure) 0.967–0.989; same singer, two
-  moments of a concert 0.86; same concert, other framing 0.75; two different
-  mountain landscapes 0.73; unrelated photos 0.29–0.62. int8 noise alone is
-  ~0.99, so thresholds above 0.97 are not meaningful.
-- **Text search**: "a bride holding flowers" → a bride with her bouquet
-  first; "a large group photo of many people", "a mountain landscape", "a
-  sunset over the sea", "a man playing guitar on stage", "a wedding couple
-  kissing" → matching photo first. Scores are low in absolute terms (0.26–
-  0.32): rank, don't threshold.
-- **Aesthetic**: 3.5–7.8 on our photos (crowd snapshots 3.5–4.6, portraits
-  5–7, landscapes/sunsets 6.2–7.8); int8 vs fp32 error 0.22 mean (max 0.95):
-  use it within a shoot, not as an absolute grade.
+- **On 503 public event photos** (464 from Wikimedia Commons with their capture
+  times, 39 from Flickr), through the engine: 76 % of the shots taken within 3 s
+  share a group in Standard, 80 % in Maximum. "모자 던지기", "들러리" and
+  "흑백사진" bring up hats in the air, bridesmaids and black and white photos.
+- **Search scores** are low and only relative: keep what is within 0.05 of the
+  best one.
 
 ## Performance
 
@@ -246,35 +247,24 @@ is the more stable number. Release build, `intra_threads = 1`.
 | resize to 1280 (box) | ~16 |
 | YuNet 640 pass / 1280 pass / 320 pass | ~6 / ~25 / ~2 |
 | Face Mesh, per face (crop + inference) | ~15 |
-| CLIP ViT-B/32 int8 | ~37–47 |
 
-- Whole `analyze` (CPU time per photo): 24 MP portrait with one face
-  ~79 ms; 24 MP landscape (no face) ~67 ms; mixed 24 MP set (1–3 faces)
-  ~115 ms; mixed 1–2 MP set ~85 ms. CLIP is ~55 % of a no-face photo.
-- Throughput on this shared box (load average ~5 from other jobs):
-  1–2 MP photos: 1 thread 11.6 photos/s, 2 threads 20.5, 4 threads 28.9;
-  24 MP photos: 1 thread 8.7 photos/s, 4 threads 14.9. On an idle 4-core
-  machine expect close to linear scaling (sessions are independent).
+- SigLIP 2 image tower: 19 ms on an integrated Radeon 780M (DirectML), ~130 ms on
+  8 threads of its Ryzen CPU. Whole `analyze` on that PC, 8 workers, 1 MP photos:
+  43 photos/s with DirectML, 8 without.
   `examples/validate bench THREADS ROUNDS IMG…` prints wall and CPU time.
-- A modern laptop core (Apple M-series, Zen 4) is roughly 1.5–2x this vCPU:
-  ~50–60 ms per single-face photo on one core.
-- Memory: ~260 MB with one worker, +~140 MB per extra concurrent worker
-  (one CLIP int8 session each; prepacked weights shared).
-- Load: ~0.3–0.5 s (SHA-256 of ~220 MB ≈ 0.15 s with SHA-NI / ARMv8; cached in
-  `<models_dir>/.verified.json` by size + mtime, best effort).
+- The first search loads the text model; the next ones take ~0.2 s.
 
 ## Execution providers
 
 The Cargo feature `directml` (release builds) adds the DirectML provider for
-CLIP fp16. `Acceleration::Auto` tries it with the fp16 model (if present) and
-falls back to int8 on the CPU, with a log line; `accelerator()` tells what is
-in use. YuNet, Face Mesh, the blendshapes, the text towers and the Maximum
+the SigLIP 2 image tower. `Acceleration::Auto` tries it and falls back to the CPU
+with the same file and a log line; `accelerator()` tells what is in use. YuNet,
+Face Mesh, the blendshapes, the text tower and the Maximum
 models always run on the CPU. Graph optimisation level 3, telemetry disabled,
 intra-op spinning off when `intra_threads > 1`.
 
 Models with symbolic input sizes get them fixed at session creation
-(`with_dimension_override`: DINOv2 and CLIP L/14 `1x3x224x224`, the L/14 text
-tower `1x77`), so ONNX Runtime folds the shape arithmetic.
+(`with_dimension_override`: DINOv2 `1x3x224x224`), so ONNX Runtime folds the shape arithmetic.
 
 ## Packaging ONNX Runtime
 
@@ -291,7 +281,7 @@ checksums are computed again at each launch (0.15 to 0.6 s).
 ## Tests and tools
 
 - `cargo test -p cull-ml`: unit tests (protobuf patch, NMS, sampling,
-  tokenizer against OpenAI reference ids, aesthetic weights, manifest,
+  tokenizer against reference ids, constants, manifest,
   checksum errors) and integration tests (`tests/models.rs`): degenerate
   images (0x0, 1x1, 3x2000, noise), concurrency = sequential results,
   missing/corrupt models, faces-only degradation, and on real photos
@@ -316,7 +306,5 @@ checksums are computed again at each launch (0.15 to 0.6 s).
   (and never get an eye state); small low-contrast faces (vintage scans,
   veils) can be missed.
 - Animal faces are sometimes detected as faces (no eye state for them).
-- English-only text search (CLIP); `cull-engine/src/query.rs` translates known
-  words.
-- Embeddings from the int8 (CPU) and fp16 (GPU) towers are close but not
-  identical; `models_id` tells them apart.
+- The search model misses some Korean event words ("하객", "들러리");
+  `cull-engine/src/query.rs` replaces them by their English.

@@ -48,8 +48,8 @@ CREATE TABLE IF NOT EXISTS analysis (
     metrics_json    TEXT,
     faces_json      TEXT,
     aesthetic       REAL,
-    -- Grouping embedding (CLIP B/32 in Standard, DINOv2 in Maximum), and the
-    -- CLIP L/14 embedding for text search in Maximum (f32 little-endian).
+    -- Grouping embedding (SigLIP 2 without its mean in Standard, DINOv2 in
+    -- Maximum), and the SigLIP 2 embedding for text search (f32 little-endian).
     embedding       BLOB,
     search_embedding BLOB,
     subject_json    TEXT,

@@ -1,29 +1,24 @@
-//! DINOv2 stays in fp32: its int8 export returns garbage on x86 (cosine 0.13 to fp32).
+//! DINOv2 computes in fp32: its int8 export returns garbage on x86 (cosine 0.13 to fp32).
 
-use crate::clip::{self, ClipText, ClipVision};
 use crate::faces::{nms, Face};
 use crate::imgproc::{resize, RgbView};
 use crate::manifest;
 use crate::runtime::{build_first, default_pool_size, output_f32, ModelOpts, ModelSource, SessionPool};
+use crate::siglip::l2_normalize;
 use crate::{guard, MlError, Result, RuntimeOptions};
 use cull_types::{NormRect, SubjectKind, SubjectMask, SubjectObservation};
 use fast_image_resize::{FilterType, ResizeAlg};
 use ort::session::Session;
 use ort::value::TensorRef;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
-pub(crate) const DINO: &str = "dinov2-b14-fp32";
-pub(crate) const CLIP_VISION: &str = "clip-l14-vision-int8";
-pub(crate) const CLIP_TEXT: &str = "clip-l14-text";
+pub(crate) const DINO: &str = "dinov2-b14";
 pub(crate) const RFDETR: &str = "rfdetr-seg-s";
 pub(crate) const RETINA: &str = "retinaface-r50";
 
 const DINO_SIZE: usize = 224;
 const DINO_DIM: usize = 768;
 const DINO_DIMS: &[(&str, i64)] = &[("batch_size", 1), ("num_channels", 3), ("height", 224), ("width", 224)];
-const CLIP_DIMS: &[(&str, i64)] = &[("batch_size", 1), ("num_channels", 3), ("height", 224), ("width", 224)];
-const TEXT_DIMS: &[(&str, i64)] = &[("batch_size", 1), ("sequence_length", 77)];
 const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
 
@@ -51,44 +46,11 @@ const PARTIAL_SESSIONS: usize = 2;
 
 const DINO_TAG: &str = "sq";
 
-pub struct MaximumText {
-    model: ClipText,
-}
-
-impl MaximumText {
-    pub fn load(dir: &Path, opts: &RuntimeOptions) -> Result<MaximumText> {
-        guard("MaximumText::load", || {
-            manifest::set_cache_dir(opts.checksum_cache_dir.clone());
-            let (_, path) = verified(dir, CLIP_TEXT)?;
-            Self::from_file(path, heavy_pool(opts.memory_bytes).1.max(2))
-        })
-    }
-
-    fn from_file(path: PathBuf, threads: usize) -> Result<MaximumText> {
-        let o = ModelOpts { dims: TEXT_DIMS, ..ModelOpts::cpu(threads) };
-        let (session, _) = build_first("clip-l14-text", ModelSource::File(path), None, &o)?;
-        Ok(MaximumText {
-            model: ClipText {
-                session: Mutex::new(session),
-                tokenizer: instant_clip_tokenizer::Tokenizer::new(),
-                dim: clip::L14_DIM,
-            },
-        })
-    }
-
-    pub fn embed_text(&self, text: &str) -> Result<Vec<f32>> {
-        guard("embed_text", || self.model.embed(text))
-    }
-}
-
 pub struct MaximumModels {
     dino: SessionPool,
-    clip: ClipVision,
     rfdetr: SessionPool,
     retina: SessionPool,
-    text_path: PathBuf,
-    text_threads: usize,
-    heavy_sessions: usize,
+    roomy: bool,
     tags: Vec<String>,
 }
 
@@ -122,11 +84,9 @@ pub fn maximum_pack_files() -> Vec<PackFile> {
         .unwrap_or_default()
 }
 
-fn heavy_pool(memory_bytes: Option<u64>) -> (usize, usize) {
-    let cores = default_pool_size();
-    let big = cores >= 8 && memory_bytes.is_none_or(|m| m >= 12 << 30);
-    let sessions = if big { 3 } else { 2 };
-    (sessions, (cores / sessions).clamp(1, 4))
+/// Enough processor and memory for more photos at once.
+fn roomy(memory_bytes: Option<u64>) -> bool {
+    default_pool_size() >= 8 && memory_bytes.is_none_or(|m| m >= 12 << 30)
 }
 
 /// As fast as 4 sessions of one thread for half the memory (~400 MB a session).
@@ -149,7 +109,8 @@ impl MaximumModels {
     fn load_inner(dir: &Path, opts: &RuntimeOptions) -> Result<MaximumModels> {
         manifest::set_cache_dir(opts.checksum_cache_dir.clone());
         let mut tags = Vec::new();
-        let (heavy, heavy_threads) = heavy_pool(opts.memory_bytes);
+        let roomy = roomy(opts.memory_bytes);
+        let heavy_threads = (default_pool_size() / if roomy { 3 } else { 2 }).clamp(1, 4);
 
         let (tag, path) = verified(dir, DINO)?;
         let (dino_sessions, dino_threads) = dino_pool();
@@ -157,17 +118,6 @@ impl MaximumModels {
         let (first, spec) = build_first("dinov2", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(DINO))?;
         let dino = SessionPool::new(first, spec, None, dino_sessions);
         tags.push(format!("{tag}-{DINO_TAG}"));
-
-        let (tag, path) = verified(dir, CLIP_VISION)?;
-        let prepacked = ort::session::builder::PrepackedWeights::new();
-        let o = ModelOpts { dims: CLIP_DIMS, prepacked: Some(&prepacked), ..ModelOpts::cpu(heavy_threads) };
-        let (first, spec) =
-            build_first("clip-l14", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(CLIP_VISION))?;
-        let clip = ClipVision { pool: SessionPool::new(first, spec, Some(prepacked), heavy), dim: clip::L14_DIM };
-        tags.push(format!("{tag}-{}", clip::PREPROCESS_TAG));
-        tags.push("laion-v2-l14".to_string());
-
-        let (_, text_path) = verified(dir, CLIP_TEXT)?;
 
         let (tag, path) = verified(dir, RFDETR)?;
         let o = ModelOpts::cpu(heavy_threads.min(2));
@@ -181,25 +131,16 @@ impl MaximumModels {
         let retina = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
         tags.push(tag.to_string());
 
-        Ok(MaximumModels {
-            dino,
-            clip,
-            rfdetr,
-            retina,
-            text_path,
-            text_threads: heavy_threads.max(2),
-            heavy_sessions: heavy,
-            tags,
-        })
+        Ok(MaximumModels { dino, rfdetr, retina, roomy, tags })
     }
 
     pub(crate) fn tags(&self) -> &[String] {
         &self.tags
     }
 
-    /// More workers only wait for CLIP L/14, each holding a decoded photo in memory.
+    /// More workers only wait for DINOv2, each holding a decoded photo in memory.
     pub fn max_workers(&self) -> usize {
-        if self.heavy_sessions >= 3 {
+        if self.roomy {
             8
         } else {
             4
@@ -210,7 +151,6 @@ impl MaximumModels {
         let workers = workers.max(1);
         std::thread::scope(|s| {
             s.spawn(|| self.dino.warm(workers));
-            s.spawn(|| self.clip.pool.warm(workers));
             s.spawn(|| self.rfdetr.warm(2));
             s.spawn(|| self.retina.warm(2));
         });
@@ -237,13 +177,8 @@ impl MaximumModels {
     fn check_output(&self, role: Role) -> Result<Vec<f32>> {
         match role {
             Role::Dino => self.dino.with(|s| role.output(s)),
-            Role::ClipVision => self.clip.pool.with(|s| role.output(s)),
             Role::Rfdetr => self.rfdetr.with(|s| role.output(s)),
             Role::Retina => self.retina.with(|s| role.output(s)),
-            Role::ClipText => {
-                let text = MaximumText::from_file(self.text_path.clone(), self.text_threads)?;
-                text_output(&text)
-            }
         }
     }
 
@@ -251,16 +186,10 @@ impl MaximumModels {
         let small = resize(img, DINO_SIZE as u32, DINO_SIZE as u32, ResizeAlg::Convolution(FilterType::CatmullRom))?;
         let input = normalized_chw(small.view(), IMAGENET_MEAN, IMAGENET_STD);
         let mut cls = self.dino.with(|s| dino_raw(s, &input))?;
-        if !clip::l2_normalize(&mut cls) {
+        if !l2_normalize(&mut cls) {
             return Err(MlError::Runtime("dinov2: degenerate embedding".into()));
         }
         Ok(cls)
-    }
-
-    pub(crate) fn clip_embed(&self, img: RgbView<'_>) -> Result<(Vec<f32>, Option<f32>)> {
-        let e = self.clip.embed(img)?;
-        let a = clip::aesthetic_l14(&e);
-        Ok((e, a))
     }
 
     pub(crate) fn subject(&self, img: RgbView<'_>) -> Result<Option<SubjectObservation>> {
@@ -357,15 +286,7 @@ pub(crate) fn correlation(a: &[f32], b: &[f32]) -> f32 {
     }
 }
 
-/// The int8 CLIP L/14 reads 0.92-0.97 depending on the processor's kernels; a broken model reads under 0.5.
-pub fn min_correlation(id: &str) -> f32 {
-    match id {
-        CLIP_VISION => CLIP_INT8_MIN,
-        _ => 0.99,
-    }
-}
-
-const CLIP_INT8_MIN: f32 = 0.85;
+const MIN_CORRELATION: f32 = 0.99;
 
 fn expect_close(role: Role, got: &[f32], refs: &References) -> Result<()> {
     let id = role.id();
@@ -373,7 +294,7 @@ fn expect_close(role: Role, got: &[f32], refs: &References) -> Result<()> {
         .get(role.family())
         .ok_or_else(|| MlError::Runtime(format!("maximum-check.json: no reference for {}", role.family())))?;
     let c = correlation(got, reference);
-    let min = min_correlation(id);
+    let min = MIN_CORRELATION;
     log::info!("cull-ml: maximum pack check {id}: correlation {c:.5} (at least {min})");
     if c >= min {
         Ok(())
@@ -400,22 +321,18 @@ pub fn check_references() -> Result<References> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     Dino,
-    ClipVision,
     Rfdetr,
     Retina,
-    ClipText,
 }
 
 impl Role {
-    const ALL: [Role; 5] = [Role::Dino, Role::ClipVision, Role::Rfdetr, Role::Retina, Role::ClipText];
+    const ALL: [Role; 3] = [Role::Dino, Role::Rfdetr, Role::Retina];
 
     fn id(self) -> &'static str {
         match self {
             Role::Dino => DINO,
-            Role::ClipVision => CLIP_VISION,
             Role::Rfdetr => RFDETR,
             Role::Retina => RETINA,
-            Role::ClipText => CLIP_TEXT,
         }
     }
 
@@ -426,10 +343,8 @@ impl Role {
     fn family(self) -> &'static str {
         match self {
             Role::Dino => "dinov2",
-            Role::ClipVision => "clip-l14-vision",
             Role::Rfdetr => "rfdetr",
             Role::Retina => "retinaface",
-            Role::ClipText => "clip-l14-text",
         }
     }
 
@@ -438,17 +353,6 @@ impl Role {
             Role::Dino => {
                 let image = pattern(3, DINO_SIZE, DINO_SIZE, 1.5);
                 Ok(dino_raw(s, &image)?.iter().step_by(12).copied().collect())
-            }
-            Role::ClipVision => {
-                let image = pattern(3, 224, 224, 1.5);
-                let t = TensorRef::from_array_view(([1usize, 3, 224, 224], &image[..]))
-                    .map_err(|e| MlError::Runtime(format!("clip-l14 input: {e}")))?;
-                let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("clip-l14: {e}")))?;
-                Ok(output_f32(&out, "image_embeds", clip::L14_DIM)?[..clip::L14_DIM]
-                    .iter()
-                    .step_by(12)
-                    .copied()
-                    .collect())
             }
             Role::Rfdetr => {
                 let input = pattern(3, RFDETR_SIZE, RFDETR_SIZE, 1.5);
@@ -465,44 +369,27 @@ impl Role {
                 let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("retinaface: {e}")))?;
                 Ok(output_f32(&out, "loc", 64)?[..64].to_vec())
             }
-            Role::ClipText => Err(MlError::Runtime("the text tower is checked through MaximumText".into())),
         }
     }
-}
-
-fn text_output(text: &MaximumText) -> Result<Vec<f32>> {
-    let mut ids = vec![0i64; 77];
-    ids[..7].copy_from_slice(&[49406, 320, 1125, 539, 320, 1929, 49407]);
-    Ok(text.model.embed_ids(&ids)?.iter().step_by(12).copied().collect())
 }
 
 pub fn check_file_outputs(name: &str, path: &Path) -> Result<(&'static str, Vec<f32>)> {
     guard("check_file_outputs", || {
         let role = Role::of(name).ok_or_else(|| MlError::Runtime(format!("{name}: not a model of the pack")))?;
         let threads = default_pool_size().clamp(1, 4);
-        let got = match role {
-            Role::ClipText => text_output(&MaximumText::from_file(path.to_path_buf(), threads)?)?,
-            _ => {
-                let dims = match role {
-                    Role::Dino => DINO_DIMS,
-                    Role::ClipVision => CLIP_DIMS,
-                    _ => &[],
-                };
-                let o = ModelOpts { dims, ..ModelOpts::cpu(threads) };
-                let (mut s, _) = build_first("check", ModelSource::File(path.to_path_buf()), None, &o)?;
-                role.output(&mut s)?
-            }
-        };
-        Ok((role.family(), got))
+        let dims = if role == Role::Dino { DINO_DIMS } else { &[] };
+        let o = ModelOpts { dims, ..ModelOpts::cpu(threads) };
+        let (mut s, _) = build_first("check", ModelSource::File(path.to_path_buf()), None, &o)?;
+        Ok((role.family(), role.output(&mut s)?))
     })
 }
 
+/// The correlation with the reference, and the least one accepted.
 pub fn check_model_file(name: &str, path: &Path) -> Result<(f32, f32)> {
     let (family, got) = check_file_outputs(name, path)?;
     let refs = check_references()?;
     let reference = refs.get(family).ok_or_else(|| MlError::Runtime(format!("no reference for {family}")))?;
-    let role = Role::of(family).ok_or_else(|| MlError::Runtime(format!("{family}: unknown")))?;
-    Ok((correlation(&got, reference), min_correlation(role.id())))
+    Ok((correlation(&got, reference), MIN_CORRELATION))
 }
 
 fn dino_raw(s: &mut Session, input: &[f32]) -> Result<Vec<f32>> {
@@ -727,11 +614,7 @@ mod tests {
     fn roles_by_id_or_family() {
         assert_eq!(Role::of("dinov2"), Some(Role::Dino));
         assert_eq!(Role::of(DINO), Some(Role::Dino));
-        assert_eq!(Role::of("clip-l14-vision-int8"), Some(Role::ClipVision));
         assert_eq!(Role::of("yunet"), None);
-        assert_eq!(min_correlation(DINO), 0.99);
-        assert_eq!(min_correlation(RFDETR), 0.99);
-        assert_eq!(min_correlation(CLIP_VISION), 0.85);
     }
 
     #[test]

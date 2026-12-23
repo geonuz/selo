@@ -111,7 +111,9 @@ fn main() {
             let q = models.embed_text(query).expect("embed_text");
             let mut scored: Vec<(f32, String)> = args[2..]
                 .iter()
-                .map(|p| (dot(&q, &models.analyze(&load(p)).expect("analyze").embedding.expect("embedding")), name(p)))
+                .map(|p| {
+                    (dot(&q, &models.analyze(&load(p)).expect("analyze").search_embedding.expect("embedding")), name(p))
+                })
                 .collect();
             scored.sort_by(|a, b| b.0.total_cmp(&a.0));
             println!("query {query:?}");

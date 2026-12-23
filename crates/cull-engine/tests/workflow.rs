@@ -130,7 +130,7 @@ fn full_workflow_without_models() {
     assert_eq!(engine.set_settings(patch).unwrap().precision, Precision::Maximum);
     let pack = engine.model_pack();
     assert_eq!(pack.state, cull_engine::modelpack::ModelPackState::Absent);
-    assert!(pack.size_bytes > 700_000_000 && pack.disk_bytes == pack.size_bytes);
+    assert!(pack.size_bytes > 200_000_000 && pack.disk_bytes == pack.size_bytes);
     let fallback = engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
     assert_eq!(fallback.precision, Precision::Standard);
     assert!(!engine.maximum_ready());

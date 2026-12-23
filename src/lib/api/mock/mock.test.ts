@@ -117,7 +117,8 @@ describe('mock engine', () => {
     const g = after.groups[0]
     const members = g.photoIds.map((id) => after.photos.find((p) => p.id === id))
     expect(members.every((m) => m?.assessment?.groupId === g.id)).toBe(true)
-    expect(members[0]!.assessment!.score).toBeGreaterThanOrEqual(members[1]!.assessment!.score)
+    // An exact copy ranks after its original even with a slightly better score.
+    expect(members[0]!.assessment!.score).toBeGreaterThanOrEqual(members[1]!.assessment!.score - 0.5)
   })
 
   it('lets user flags win and recompute keeps them', async () => {
@@ -229,12 +230,13 @@ describe('mock engine', () => {
     expect(concepts('Mariée et bouquet')).toEqual(['mariee', 'bouquet'])
     expect(concepts('bride')).toEqual(['mariee'])
     expect(concepts('coucher de soleil')).toEqual(['coucher de soleil'])
-    const { hits: fr } = await api.search('prj-lea-thomas', 'mariée bouquet')
-    const { hits: en } = await api.search('prj-lea-thomas', 'bride bouquet')
+    const fr = await api.search('prj-lea-thomas', 'mariée bouquet')
+    const en = await api.search('prj-lea-thomas', 'bride bouquet')
     expect(fr.length).toBeGreaterThan(10)
     expect(en.map((h) => h.photoId)).toEqual(fr.map((h) => h.photoId))
     expect(fr[0].score).toBeGreaterThanOrEqual(fr[fr.length - 1].score)
-    expect(await api.search('prj-lea-thomas', 'zzz')).toEqual({ hits: [], unknownWords: [] })
+    expect(await api.search('prj-lea-thomas', '신부 부케')).toEqual(fr)
+    expect(await api.search('prj-lea-thomas', 'zzz')).toEqual([])
   })
 
   it('reports folder errors with typed codes', async () => {

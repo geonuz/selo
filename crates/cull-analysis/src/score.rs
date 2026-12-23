@@ -1,7 +1,7 @@
 use crate::exposure;
 use crate::group::{cosine_unit, norm};
 use crate::hash::{exact_copy_sets, CopyKey};
-use crate::{EmbeddingSpace, PhotoFacts};
+use crate::PhotoFacts;
 use cull_types::{
     Assessment, CullSettings, FaceObservation, GroupKind, Reason, Scene, ScoreBreakdown, Sensitivity, SimilarGroup,
     Verdict,
@@ -633,10 +633,7 @@ fn beyond_target<'a>(
             let chapter_bonus =
                 if quota > 0.0 && have < quota { 0.18 * ((quota - have) / quota).clamp(0.0, 1.0) } else { 0.0 };
             let sim_raw = max_sim[pos];
-            let redundancy = match photos[idx].embedding_space {
-                EmbeddingSpace::DinoV2 => ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0),
-                EmbeddingSpace::ClipB32 => ((sim_raw - 0.70) / 0.30).clamp(0.0, 1.0),
-            };
+            let redundancy = ((sim_raw - 0.45) / 0.55).clamp(0.0, 1.0);
             let util = 0.68 * norm_q + chapter_bonus - 0.24 * redundancy;
             let better = match best_pos {
                 None => true,

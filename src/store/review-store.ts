@@ -42,7 +42,6 @@ export interface SearchState {
   query: string
   status: 'idle' | 'loading' | 'done' | 'error'
   hits: Record<string, number> | null
-  unknownWords: string[]
   previousSort: SortKey
 }
 
@@ -135,7 +134,7 @@ export interface ReviewState extends Derived {
   counts: () => DecisionCounts
 }
 
-const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, unknownWords: [], previousSort: 'date' }
+const EMPTY_SEARCH: SearchState = { query: '', status: 'idle', hits: null, previousSort: 'date' }
 
 type Base = Pick<ReviewState, 'photos' | 'dateOrder' | 'groups' | 'filters' | 'search' | 'visibleIds' | 'groupRows'>
 
@@ -639,20 +638,16 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       }
       set({ search: { ...s.search, query: q, status: 'loading' } })
       try {
-        const { hits: results, unknownWords } = await api().search(projectId, q)
+        const results = await api().search(projectId, q)
         if (get().projectId !== projectId || get().search.query !== q) return
         const hits: Record<string, number> = {}
         results.forEach((h) => (hits[h.photoId] = h.score))
         const cur = get()
         const previousSort = cur.search.hits ? cur.search.previousSort : cur.filters.sort
         update({
-          search: { query: q, status: 'done', hits, unknownWords, previousSort },
+          search: { query: q, status: 'done', hits, previousSort },
           filters: { ...cur.filters, sort: 'relevance' },
         })
-        // Without a hit, the empty grid says it.
-        if (unknownWords.length && results.length) {
-          notify({ title: t('review.search.leftOut', { words: unknownWords.join(', ') }), description: t('review.search.tryEnglish'), tone: 'warning' })
-        }
         const counts = get().tabCounts
         if (counts[get().filters.tab] === 0 && counts.all > 0) update({ filters: { ...get().filters, tab: 'all' } })
       } catch {

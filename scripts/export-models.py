@@ -4,11 +4,13 @@ Reproducible ONNX export script for selo's open-source converted models.
 
 Every upstream model is MIT or Apache-2.0 licensed. Rather than depending on
 third-party private buckets, selo maintainers and contributors can reproduce
-all three converted ONNX models directly from official upstream weights:
+every converted ONNX model directly from upstream weights:
 
   1. face_blendshapes_v2.onnx        (Google MediaPipe, Apache-2.0)
   2. retinaface-r50-w16.onnx         (biubug6/Pytorch_Retinaface via facexlib, MIT)
   3. rfdetr-seg-small-384-w16.onnx   (Roboflow RF-DETR-Seg Small, Apache-2.0)
+  4. siglip2-b16-text-fp16-i8.onnx   (Google SigLIP 2 B/16-224 text, Apache-2.0)
+  5. dinov2-base-w16.onnx            (Meta DINOv2 ViT-B/14, Apache-2.0)
 
 Usage:
   pip install -r scripts/export-models.requirements.txt
@@ -16,6 +18,8 @@ Usage:
   python scripts/export-models.py --target blendshapes --out-dir models
   python scripts/export-models.py --target retinaface --out-dir models/maximum
   python scripts/export-models.py --target rfdetr --out-dir models/maximum
+  python scripts/export-models.py --target siglip2 --out-dir models
+  python scripts/export-models.py --target dinov2 --out-dir models/maximum
 
 After exporting, verify correlation against reference outputs with:
   cargo test -p cull-ml --test models
@@ -49,6 +53,14 @@ RETINAFACE_WEIGHTS_URL = (
 )
 RETINAFACE_REPO_URL = "https://github.com/biubug6/Pytorch_Retinaface.git"
 RETINAFACE_COMMIT = "b984b4b775b2c4dced95c1eadd195a5c7d32a60b"
+SIGLIP2_TEXT_URL = (
+    "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/"
+    "dedd1e35000301332db9d8d769b3c0f9d5af72ad/onnx/text_model_fp16.onnx"
+)
+DINOV2_URL = (
+    "https://huggingface.co/onnx-community/dinov2-base-ONNX/resolve/"
+    "9a1732c724ef0847dcedf00d3d5a93f61dea0370/onnx/model.onnx"
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -125,7 +137,7 @@ def export_blendshapes(out_dir: Path, work_dir: Path) -> Path:
     """Convert MediaPipe face_blendshapes.tflite -> face_blendshapes_v2.onnx (Apache-2.0)."""
     import onnx
 
-    print("\n=== [1/3] MediaPipe Face Blendshapes V2 (Apache-2.0) ===")
+    print("\n=== MediaPipe Face Blendshapes V2 (Apache-2.0) ===")
     task_path = download(MEDIAPIPE_TASK_URL, work_dir / "face_landmarker.task")
     tflite_path = work_dir / "face_blendshapes.tflite"
     with zipfile.ZipFile(task_path) as zf:
@@ -189,7 +201,7 @@ def export_retinaface(out_dir: Path, work_dir: Path) -> Path:
     import torch
     import torch.nn as nn
 
-    print("\n=== [2/3] RetinaFace ResNet-50 (MIT) ===")
+    print("\n=== RetinaFace ResNet-50 (MIT) ===")
     weights_path = download(RETINAFACE_WEIGHTS_URL, work_dir / "detection_Resnet50_Final.pth")
     repo_dir = work_dir / "Pytorch_Retinaface"
     if not repo_dir.exists():
@@ -246,7 +258,7 @@ def export_rfdetr(out_dir: Path, work_dir: Path) -> Path:
     """Export Roboflow RF-DETR-Seg Small (384x384) -> rfdetr-seg-small-384-w16.onnx (Apache-2.0)."""
     import torch
 
-    print("\n=== [3/3] Roboflow RF-DETR-Seg Small (Apache-2.0) ===")
+    print("\n=== Roboflow RF-DETR-Seg Small (Apache-2.0) ===")
     from rfdetr import RFDETRSegSmall
 
     model = RFDETRSegSmall()
@@ -273,6 +285,52 @@ def export_rfdetr(out_dir: Path, work_dir: Path) -> Path:
     return dest
 
 
+def export_siglip2_text(out_dir: Path, work_dir: Path) -> Path:
+    """
+    Store the 256,000-row word table in int8 with one fp16 scale per row (565 -> 369 MB).
+    The rest stays in fp16: a full int8 export loses much of the search quality.
+    """
+    import numpy as np
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    print("\n=== SigLIP 2 B/16-224 text (Apache-2.0) ===")
+    model = onnx.load(str(download(SIGLIP2_TEXT_URL, work_dir / "siglip2-b16-text-fp16.onnx")))
+    graph = model.graph
+    table = max(graph.initializer, key=lambda t: np.prod(t.dims))
+    at, gather = next((i, n) for i, n in enumerate(graph.node) if table.name in n.input)
+    rows = numpy_helper.to_array(table).astype(np.float32)
+    scale = np.abs(rows).max(axis=1, keepdims=True) / 127
+    scale[scale == 0] = 1
+    quantized = np.clip(np.round(rows / scale), -127, 127).astype(np.int8)
+    ids, out = gather.input[1], gather.output[0]
+    graph.initializer.remove(table)
+    graph.node.remove(gather)
+    graph.initializer.extend(
+        [numpy_helper.from_array(quantized, "table_i8"), numpy_helper.from_array(scale.astype(np.float16), "table_scale")]
+    )
+    nodes = [
+        helper.make_node("Gather", ["table_i8", ids], ["row_i8"]),
+        helper.make_node("Gather", ["table_scale", ids], ["row_scale"]),
+        helper.make_node("Cast", ["row_i8"], ["row_fp16"], to=TensorProto.FLOAT16),
+        helper.make_node("Mul", ["row_fp16", "row_scale"], [out]),
+    ]
+    for i, node in enumerate(nodes):
+        graph.node.insert(at + i, node)
+    dest = out_dir / "siglip2-b16-text-fp16-i8.onnx"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    onnx.save(model, str(dest))
+    print(f"  [done] {dest} ({dest.stat().st_size / 1e6:.2f} MB, sha256={sha256_file(dest)[:12]}...)")
+    return dest
+
+
+def export_dinov2(out_dir: Path, work_dir: Path) -> Path:
+    print("\n=== Meta DINOv2 ViT-B/14 (Apache-2.0) ===")
+    dest = out_dir / "dinov2-base-w16.onnx"
+    pack_weights_fp16(download(DINOV2_URL, work_dir / "dinov2-base-fp32.onnx"), dest)
+    return dest
+
+
 def update_manifest(exported: dict[str, Path]) -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     for entry in manifest["models"]:
@@ -288,7 +346,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export selo's open-source ONNX models from upstream weights.")
     parser.add_argument(
         "--target",
-        choices=["blendshapes", "retinaface", "rfdetr", "all"],
+        choices=["blendshapes", "retinaface", "rfdetr", "siglip2", "dinov2", "all"],
         default="all",
         help="Which model(s) to export (default: all)",
     )
@@ -329,6 +387,10 @@ def main() -> None:
             exported["retinaface-r50"] = export_retinaface(max_dir, work_dir)
         if args.target in ("rfdetr", "all"):
             exported["rfdetr-seg-s"] = export_rfdetr(max_dir, work_dir)
+        if args.target in ("siglip2", "all"):
+            exported["siglip2-text"] = export_siglip2_text(out_dir, work_dir)
+        if args.target in ("dinov2", "all"):
+            exported["dinov2-b14"] = export_dinov2(max_dir, work_dir)
 
         if args.update_manifest and exported:
             update_manifest(exported)

@@ -15,9 +15,6 @@ export function EmptyGrid() {
   const filtered = filters.reason !== null || filters.consensus !== 'all'
 
   const content = (() => {
-    if (search.hits && search.unknownWords.length) {
-      return { icon: SearchX, title: t('review.search.unknown', { words: search.unknownWords.join(', ') }), body: t('review.search.tryEnglish') }
-    }
     if (search.hits) return { icon: SearchX, title: t('review.search.none', { query: search.query }), body: undefined }
     if (filtered) return { icon: FilterX, title: t('review.empty.filtered'), body: undefined }
     if (running && tab !== 'all') return { icon: Loader, title: t('review.empty.pending'), body: undefined }

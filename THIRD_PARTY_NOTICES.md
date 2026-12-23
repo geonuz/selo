@@ -16,16 +16,18 @@ Sources, sizes and checksums are in `models/manifest.json`.
 | [YuNet](https://github.com/opencv/opencv_zoo) | Shiqi Yu and OpenCV Zoo | MIT |
 | [MediaPipe Face Mesh V2](https://github.com/google-ai-edge/mediapipe) | Google; ONNX conversion by PINTO0309 | Apache-2.0 |
 | [MediaPipe Face Blendshapes V2](https://github.com/google-ai-edge/mediapipe) | Google; ONNX mirrored by fernandotonon | Apache-2.0 |
-| [CLIP ViT-B/32, ViT-L/14](https://github.com/openai/CLIP) | OpenAI; ONNX conversion by Xenova | MIT |
-| [LAION-Aesthetics Predictor V1](https://github.com/LAION-AI/aesthetic-predictor) | LAION AI | MIT |
+| [SigLIP 2 ViT-B/16-224](https://huggingface.co/google/siglip2-base-patch16-224) | Google; ONNX conversion by onnx-community | Apache-2.0 |
 | [LAION-Aesthetics Predictor V2](https://github.com/christophschuhmann/improved-aesthetic-predictor) | Christoph Schuhmann | Apache-2.0 |
 | [DINOv2 ViT-B/14](https://github.com/facebookresearch/dinov2) | Meta AI; ONNX conversion by onnx-community | Apache-2.0 |
 | [RF-DETR-Seg Small](https://github.com/roboflow/rf-detr) | Roboflow | Apache-2.0 |
 | [RetinaFace ResNet-50](https://github.com/biubug6/Pytorch_Retinaface) | biubug6 | MIT |
 
-Changes made to these files: RF-DETR-Seg and RetinaFace are exported to ONNX
-with their weights stored in fp16 (`scripts/export-models.py`); the LAION V2
-head is collapsed into one linear map.
+Changes made to these files (`scripts/export-models.py`): RF-DETR-Seg and
+RetinaFace are exported to ONNX, they and DINOv2 have their weights stored in
+fp16, and the word table of the SigLIP 2 text model is stored in int8. The LAION
+V2 predictor itself is not shipped: it taught the aesthetic score of selo
+(`scripts/siglip-constants.py`), on the photos of
+[Crossmodal-3600](https://google.github.io/crossmodal-3600/) (CC BY).
 
 ## Core Libraries & Tooling
 
@@ -37,3 +39,4 @@ head is collapsed into one linear map.
 - **Lucide Icons** — ISC License
 - **Cabinet Grotesk Font** — Indian Type Foundry (ITF Free Font License)
 - **Onboarding Sample Photos** — See `src/assets/onboarding/CREDITS.md`
+- **Demo Photos** (browser version, not in the app) — CC0, see `src/lib/api/mock/photos/CREDITS.md`

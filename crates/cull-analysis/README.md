@@ -272,15 +272,14 @@ Public API: `src/lib.rs` (contract with `cull-engine`). Each module documents it
 * **Groups** (`group_setups`): one pass in time order. A photo joins the best of
   the last 4 groups of its camera body when its embedding's cosine to the
   group's running mean and to its first photo pass a threshold derived from the
-  user's `t` (default 0.90): `0.80 + 1.5 × (t − 0.90)` within 0.65-0.95 for
-  DINOv2, `0.89 + 0.8 × (t − 0.90)` within 0.80-0.97 for CLIP B/32; 0.08 lower
-  to the first photo. Without comparable embeddings: pHash ≤ 10 to the first
+  user's `t` (default 0.90): `0.80 + 1.5 × (t − 0.90)` within 0.65-0.95; 0.08
+  lower to the first photo. Without comparable embeddings: pHash ≤ 10 to the first
   photo. Photos with and without a capture time never share a group. Copies
   follow their original. `Burst`: every gap ≤ 2 s; `Similar` otherwise; both
   are judged by the same rule.
 * **Target** (`assess_with_target`): greedy choice among the Keep photos by
   `0.68 × score + 0.18 × scene shortfall − 0.24 × redundancy`, where redundancy
-  is the highest cosine to a chosen photo (from 0.45 for DINOv2, 0.70 for CLIP).
+  is the highest cosine to a chosen photo (from 0.45).
 * **Closed eyes**: openness = min of both eyes, max when `|yaw| ≥ 25°` or
   `pitch ≥ 15°`; each eye's probability comes from cull-ml (eye aspect
   ratio combined with the blendshapes' blink, squint and smile).
@@ -298,8 +297,8 @@ Public API: `src/lib.rs` (contract with `cull-engine`). Each module documents it
   focus sub-score; it never raises `SubjectOutOfFocus`); the frame's
   overexposure counts at most +0.5 stop beyond the subject's own
   (`exposure::with_subject`), its underexposure is unchanged.
-* **Embedding spaces**: CLIP ViT-B/32 (Standard) and DINOv2 (Maximum) cosines
-  are not comparable; photos of different spaces never link on their embeddings
+* **Embedding spaces**: SigLIP 2 without its mean (Standard) and DINOv2 (Maximum)
+  spread alike but are not comparable; photos of different spaces never link on their embeddings
   (pHash instead).
 * **Exposure**: `ev_under` from the 98th percentile (or, when the top 0.1%
   is unclipped, from it), plus 0.1-0.3 × the extra darkness of the median;
@@ -312,7 +311,7 @@ Public API: `src/lib.rs` (contract with `cull-engine`). Each module documents it
 ### Calibration (`examples/calibrate.rs`)
 
 ```sh
-scripts/fetch-calibration-photos.sh     # 39 CC0 / CC BY / CC BY-SA photos into samples/photos (gitignored)
+scripts/fetch-calibration-photos.sh     # 40 CC0 / CC BY / CC BY-SA photos into samples/photos (gitignored)
 cargo run --release -p cull-analysis --example calibrate [dir] [--verbose]
 ```
 

@@ -1,13 +1,14 @@
 {
   "schema": 1,
-  "comment": "Models of selo (based on Pelli Instant). 'bundle': 'default' = shipped with the desktop app (scripts/fetch-models.mjs puts them in this folder, gitignored); 'gpu' = DirectML/CUDA acceleration (fetch with --gpu); 'maximum' = optional high-precision pack downloaded directly from open-source model origins (or SELO_MODELS_BASE_URL). Every file is SHA-256 verified by cull-ml at load. Every model is MIT or Apache-2.0 licensed. Converted models (face_blendshapes_v2, rfdetr-seg-small-384-w16, retinaface-r50-w16) can be reproduced directly from upstream open-source weights via scripts/export-models.py.",
+  "comment": "Models of selo (based on Pelli Instant), all downloaded from the GitHub release models-v1; 'mirrors' = where an unchanged file comes from. 'bundle': 'default' = shipped with the desktop app (scripts/fetch-models.mjs puts them in this folder, gitignored); 'maximum' = optional high-precision pack downloaded by the app (SELO_MODELS_BASE_URL replaces the address). Every file is SHA-256 verified by cull-ml at load. Every model is MIT or Apache-2.0 licensed. The converted ones can be made again from upstream weights with scripts/export-models.py.",
   "models": [
     {
       "id": "yunet",
       "tag": "yunet-2023mar",
       "file": "face_detection_yunet_2023mar.onnx",
-      "url": "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/face_detection_yunet_2023mar.onnx",
       "mirrors": [
+        "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
         "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
       ],
       "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
@@ -23,18 +24,12 @@
       "id": "face-mesh",
       "tag": "facemesh-v2",
       "file": "face_landmarks_detector_Nx3x256x256.onnx",
-      "url": "https://s3.ap-northeast-2.wasabisys.com/pinto-model-zoo/410_FaceMeshV2/resources.tar.gz",
-      "archive": {
-        "format": "tar.gz",
-        "member": "face_landmarks_detector_Nx3x256x256.onnx",
-        "sha256": "bcbc0e7fc711b3d5504defcbfc1d47b39ba67591fb238018d65a3c4b1642e79d",
-        "size": 18578115
-      },
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/face_landmarks_detector_Nx3x256x256.onnx",
       "sha256": "6d7932bdefc38871f57dd915b8c723d855e599f29cf4cdf19616fb35d0ed572e",
       "size": 4955447,
       "license": "Apache-2.0",
       "licenseUrl": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf",
-      "source": "Google MediaPipe Face Mesh V2 (face_landmarker.task, 2023-05), ONNX conversion by PINTO_model_zoo #410 (conversion repo folder licensed Apache-2.0: https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2)",
+      "source": "Google MediaPipe Face Mesh V2 (face_landmarker.task, 2023-05), ONNX conversion by PINTO_model_zoo #410 (conversion repo folder licensed Apache-2.0: https://github.com/PINTO0309/PINTO_model_zoo/tree/main/410_FaceMeshV2); member face_landmarks_detector_Nx3x256x256.onnx of https://s3.ap-northeast-2.wasabisys.com/pinto-model-zoo/410_FaceMeshV2/resources.tar.gz",
       "purpose": "478 face landmarks on a 256x256 face crop; eye aspect ratio -> eye open/closed",
       "required": false,
       "bundle": "default"
@@ -43,9 +38,9 @@
       "id": "face-blendshapes",
       "tag": "blendshapes-v2",
       "file": "face_blendshapes_v2.onnx",
-      "url": "https://huggingface.co/fernandotonon/QtMeshEditor-models/resolve/7cd04bae7aa3121f44f98b0fc710f483e3457aa9/mocap/face/face_blendshapes.onnx",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/face_blendshapes_v2.onnx",
       "mirrors": [
-        "https://github.com/geonuz/selo/releases/download/models-v1/face_blendshapes_v2.onnx"
+        "https://huggingface.co/fernandotonon/QtMeshEditor-models/resolve/7cd04bae7aa3121f44f98b0fc710f483e3457aa9/mocap/face/face_blendshapes.onnx"
       ],
       "sha256": "37cf54d3ccf671f8936427437a1a0b627799e16f20439de3cc35aa189ad40c66",
       "size": 1094706,
@@ -57,86 +52,64 @@
       "bundle": "default"
     },
     {
-      "id": "clip-vision",
-      "tag": "clip-b32-int8",
-      "file": "clip-vit-b32-vision-int8.onnx",
-      "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_int8.onnx",
-      "sha256": "0ab0c1b3ace708e539633af1744d5a95247fe4e14d3e08ff197ef82a6cb9bd93",
-      "size": 88648877,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
-      "source": "OpenAI CLIP ViT-B/32 (openai/clip-vit-base-patch32), ONNX export + int8 dynamic quantization by Xenova (transformers.js, model card license: mit)",
-      "purpose": "Image embedding (512-d) for similar-shot grouping, text search and the aesthetic head. Used on CPU.",
+      "id": "siglip2-vision",
+      "tag": "siglip2-b16-fp16",
+      "file": "siglip2-b16-vision-fp16.onnx",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/siglip2-b16-vision-fp16.onnx",
+      "mirrors": [
+        "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad/onnx/vision_model_fp16.onnx"
+      ],
+      "sha256": "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95",
+      "size": 186039516,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "source": "Google SigLIP 2 ViT-B/16-224 image tower, fp16 ONNX export by onnx-community (siglip2-base-patch16-224-ONNX @ dedd1e35)",
+      "purpose": "Image embedding (768-d): text search and the aesthetic score in both precisions, similar-shot grouping in Standard. DirectML when it works, else the CPU",
       "required": false,
       "bundle": "default"
     },
     {
-      "id": "clip-vision-fp16",
-      "tag": "clip-b32-fp16",
-      "file": "clip-vit-b32-vision-fp16.onnx",
-      "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/vision_model_fp16.onnx",
-      "sha256": "35c4e0fb0aeee527dcde1693520b214a34424a786babd530f35366bad5844efd",
-      "size": 176080659,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
-      "source": "OpenAI CLIP ViT-B/32, fp16 ONNX export by Xenova (transformers.js)",
-      "purpose": "Same image embedding in fp16, preferred when DirectML is compiled in and works; slow on CPU.",
-      "required": false,
-      "bundle": "gpu"
-    },
-    {
-      "id": "clip-text",
-      "tag": "clip-b32-text-fp16",
-      "file": "clip-vit-b32-text-fp16.onnx",
-      "url": "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx/text_model_fp16.onnx",
-      "sha256": "df587ffbf248bf20d44fa6e16adc5ebc27ead691860e5333dbdaab5fd6bf3f6e",
-      "size": 127339794,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
-      "source": "OpenAI CLIP ViT-B/32 text tower, fp16 ONNX export by Xenova (transformers.js). fp16 chosen over int8: cosine to fp32 1.000 vs 0.90-0.97.",
-      "purpose": "Text embedding for natural-language search (input_ids from the CLIP BPE tokenizer, 77 tokens)",
+      "id": "siglip2-text",
+      "tag": "siglip2-b16-text-i8",
+      "file": "siglip2-b16-text-fp16-i8.onnx",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/siglip2-b16-text-fp16-i8.onnx",
+      "sha256": "4a7cee7225591c1e6a474742c2247b4d02128661f30c3c38a50f86de812aa777",
+      "size": 368766255,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "source": "Google SigLIP 2 ViT-B/16-224 text tower, fp16 ONNX export by onnx-community (siglip2-base-patch16-224-ONNX @ dedd1e35), word table stored in int8 with scripts/export-models.py (cosine to fp16 >= 0.999)",
+      "purpose": "Text embedding for search in Korean, English and many other languages (64 tokens)",
       "required": false,
       "bundle": "default"
     },
     {
-      "id": "clip-l14-vision-int8",
-      "tag": "clip-l14-int8",
-      "file": "clip-vit-l14-vision-int8.onnx",
-      "url": "https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/c307790166907339eed5a9a53a249af534102536/onnx/vision_model_int8.onnx",
-      "sha256": "d6eac98fc74a89ef2e50ba635c6b4c7f005dd324dcc6aeb6be89872f58d7b3fd",
-      "size": 306348752,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
-      "source": "OpenAI CLIP ViT-L/14 image tower, ONNX export + int8 dynamic quantization by Xenova (transformers.js)",
-      "purpose": "Image embedding (768-d, int8, CPU; cosine to fp32 >= 0.97, mean 0.992) for the LAION V2 aesthetic head and text search in Maximum precision",
+      "id": "siglip2-tokenizer",
+      "tag": "siglip2-tokenizer",
+      "file": "siglip2-tokenizer.model",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/siglip2-tokenizer.model",
+      "mirrors": [
+        "https://huggingface.co/google/siglip2-base-patch32-256/resolve/94dffa8c/tokenizer.model"
+      ],
+      "sha256": "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2",
+      "size": 4241003,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "source": "Tokenizer of Google SigLIP 2 (SentencePiece file, google/siglip2-base-patch32-256 @ 94dffa8c; the same for every SigLIP 2 model)",
+      "purpose": "Splits the search text into the tokens of siglip2-text",
       "required": false,
-      "bundle": "maximum"
+      "bundle": "default"
     },
     {
-      "id": "clip-l14-text",
-      "tag": "clip-l14-text-fp16",
-      "file": "clip-vit-l14-text-fp16.onnx",
-      "url": "https://huggingface.co/Xenova/clip-vit-large-patch14/resolve/c307790166907339eed5a9a53a249af534102536/onnx/text_model_fp16.onnx",
-      "sha256": "643d385d6adbc4b9067f3f94384cc63a8409accb1bfd414496d17df84b161032",
-      "size": 247784246,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/openai/CLIP/blob/main/LICENSE",
-      "source": "OpenAI CLIP ViT-L/14 text tower, fp16 ONNX export by Xenova (transformers.js); same BPE vocabulary and token ids as B/32",
-      "purpose": "Text embedding (768-d) for natural-language search with the L/14 image embeddings",
-      "required": false,
-      "bundle": "maximum"
-    },
-    {
-      "id": "dinov2-b14-fp32",
-      "tag": "dinov2-b14-fp32",
-      "file": "dinov2-base-fp32.onnx",
-      "url": "https://huggingface.co/onnx-community/dinov2-base-ONNX/resolve/9a1732c724ef0847dcedf00d3d5a93f61dea0370/onnx/model.onnx",
-      "sha256": "f16115e628d65b7cc7b1e16c504e2af682169aabf3fff4edfe906118f522e204",
-      "size": 346608174,
+      "id": "dinov2-b14",
+      "tag": "dinov2-b14-w16",
+      "file": "dinov2-base-w16.onnx",
+      "url": "https://github.com/geonuz/selo/releases/download/models-v1/dinov2-base-w16.onnx",
+      "sha256": "38c3a350ed88821d6c145c358ded259c85e467d3e1cf1a63b1b3b9ddc7155db8",
+      "size": 173667600,
       "license": "Apache-2.0",
       "licenseUrl": "https://github.com/facebookresearch/dinov2/blob/main/LICENSE",
-      "source": "Meta DINOv2 ViT-B/14, fp32 ONNX export by onnx-community (onnx-community/dinov2-base-ONNX @ 9a1732c7, onnx/model.onnx)",
-      "purpose": "Burst / near-duplicate embedding in Maximum precision: CLS token (768-d, L2-normalised) of the whole photo squashed to 224x224, fp32 on CPU; fixed input shape via session dimension overrides. fp32 rather than the int8 export of 1.1.0 (91 MB), whose results depend on the processor's integer kernels (garbage on x86: cosine 0.13 to fp32 on photos), and rather than the fp16 export (175.6 MB): on x86 as exact but 20-30 % slower and heavier in memory (weights cast at run time), on arm64 computed in half precision (cosine to fp32 0.988-0.991 on photos)",
+      "source": "Meta DINOv2 ViT-B/14, fp32 ONNX export by onnx-community (onnx-community/dinov2-base-ONNX @ 9a1732c7, onnx/model.onnx), weights stored in fp16 and cast to fp32 in the graph with scripts/export-models.py",
+      "purpose": "Burst / near-duplicate embedding in Maximum precision: CLS token (768-d, L2-normalised) of the whole photo squashed to 224x224, computed in fp32 on the CPU. The int8 export depends on the processor (garbage on x86: cosine 0.13 to fp32)",
       "required": false,
       "bundle": "maximum"
     },
@@ -171,34 +144,18 @@
   ],
   "embedded": [
     {
-      "id": "aesthetic",
-      "tag": "laion-linear-b32",
-      "file": "crates/cull-ml/assets/laion_aesthetic_linear_vit_b_32.f32",
-      "url": "https://raw.githubusercontent.com/LAION-AI/aesthetic-predictor/main/sa_0_4_vit_b_32_linear.pth",
-      "sha256": "dba6421aa35c4489c02b02d8d2a3ad9a495d50f85d35eef521fd551619bbb2ac",
-      "sourceSha256": "c7b14cead230694acc7b9447974d3cad78003c72da032e402a303b6c2429e85f",
-      "size": 2052,
-      "license": "MIT",
-      "licenseUrl": "https://github.com/LAION-AI/aesthetic-predictor/blob/main/LICENSE",
-      "source": "LAION-Aesthetics Predictor V1, linear head for CLIP ViT-B/32 (nn.Linear(512, 1)); converted to 512 weights + 1 bias, little-endian f32, compiled into cull-ml",
-      "purpose": "Aesthetic score (LAION scale ~1..10) from the L2-normalised CLIP image embedding"
-    },
-    {
-      "id": "aesthetic-l14",
-      "tag": "laion-v2-linear-l14",
-      "file": "crates/cull-ml/assets/laion_aesthetic_v2_linear_vit_l_14.f32",
-      "url": "https://raw.githubusercontent.com/christophschuhmann/improved-aesthetic-predictor/6934dd81792f086e613a121dbce43082cb8be85e/sac+logos+ava1-l14-linearMSE.pth",
-      "sha256": "bf20d6d251b6b3c64925c070a0502ade624409a57eb5e21b135b2d8ca75c8998",
-      "sourceSha256": "21dd590f3ccdc646f0d53120778b296013b096a035a2718c9cb0d511bff0f1e0",
-      "size": 3076,
+      "id": "siglip2-constants",
+      "tag": "sq1",
+      "file": "crates/cull-ml/assets/siglip2_b16.f32",
+      "sha256": "94b582671f3bd03f0978a27d104a32a41754a9e2ce405cf6bca8800b3179160b",
+      "size": 9220,
       "license": "Apache-2.0",
       "licenseUrl": "https://github.com/christophschuhmann/improved-aesthetic-predictor/blob/main/LICENSE",
-      "source": "LAION-Aesthetics Predictor V2 (sac+logos+ava1-l14-linearMSE, C. Schuhmann): MLP 768-1024-128-64-16-1 without activations, collapsed exactly into one linear map (max |diff| 5e-7); 768 weights + 1 bias, little-endian f32, compiled into cull-ml",
-      "purpose": "Aesthetic score (LAION/AVA scale ~1..10) from the L2-normalised CLIP ViT-L/14 image embedding"
+      "source": "Made with scripts/siglip-constants.py from the 3,600 photos of Crossmodal-3600 (CC BY 2.0 / CC BY 4.0): the mean SigLIP 2 image embedding, the mean embedding of ten generic prompts, and a linear aesthetic head (ridge regression) taught by the LAION-Aesthetics Predictor V2 (Apache-2.0) on CLIP ViT-L/14 (MIT)",
+      "purpose": "Centres the embeddings for grouping and search; aesthetic score on the LAION V1 scale (~1..10). Rank correlation with people on 1,000 AADB photos: 0.43 (LAION V1 on CLIP B/32: 0.13, V2 on CLIP L/14: 0.38)"
     }
   ],
   "runtime": {
-    "tokenizer": "instant-clip-tokenizer 0.1 (MIT) with the OpenAI CLIP BPE vocabulary bpe_simple_vocab_16e6 (MIT), compiled in",
     "onnxruntime": "ONNX Runtime 1.31 (MIT, Microsoft) through the ort crate 2.0.0-rc.15 (MIT OR Apache-2.0), statically linked"
   }
 }

@@ -221,7 +221,7 @@ mod tests {
             assert_eq!(e.sha256.len(), 64, "{}", e.id);
             assert!(e.size > 0);
             assert!(!e.tag.is_empty());
-            assert!(["default", "gpu", "maximum"].contains(&e.bundle.as_str()), "{}", e.id);
+            assert!(["default", "maximum"].contains(&e.bundle.as_str()), "{}", e.id);
             assert!(!e.required || e.bundle == "default", "{}", e.id);
             assert!(e.arch.as_deref().is_none_or(|a| ["arm64", "x64"].contains(&a)), "{}", e.id);
             assert!(e.arch.is_none() || e.bundle == "maximum", "{}", e.id);
@@ -229,14 +229,11 @@ mod tests {
         let raw: serde_json::Value = serde_json::from_str(MANIFEST_JSON).unwrap();
         for m in raw["models"].as_array().unwrap() {
             let url = m["url"].as_str().expect("every model has a public URL");
-            assert!(url.starts_with("https://"), "{}", m["id"]);
-            assert!(!url.contains("pelli.s3"), "must not depend on Pelli S3: {}", m["id"]);
+            let file = m["file"].as_str().unwrap();
+            assert_eq!(url, format!("https://github.com/geonuz/selo/releases/download/models-v1/{file}"));
         }
         let pack = |arch| -> Vec<&str> { bundle_for("maximum", arch).unwrap().iter().map(|e| e.id.as_str()).collect() };
-        assert_eq!(
-            pack("arm64"),
-            ["clip-l14-vision-int8", "clip-l14-text", "dinov2-b14-fp32", "rfdetr-seg-s", "retinaface-r50"]
-        );
+        assert_eq!(pack("arm64"), ["dinov2-b14", "rfdetr-seg-s", "retinaface-r50"]);
         assert_eq!(pack("x64"), pack("arm64"));
         let files: std::collections::BTreeSet<&str> = m.iter().map(|e| e.file.as_str()).collect();
         assert_eq!(files.len(), m.len());
@@ -250,12 +247,10 @@ mod tests {
             ("yunet-2023mar", "8f2383e4dd3c"),
             ("facemesh-v2", "6d7932bdefc3"),
             ("blendshapes-v2", "37cf54d3ccf6"),
-            ("clip-b32-int8", "0ab0c1b3ace7"),
-            ("clip-b32-fp16", "35c4e0fb0aee"),
-            ("clip-b32-text-fp16", "df587ffbf248"),
-            ("clip-l14-int8", "d6eac98fc74a"),
-            ("clip-l14-text-fp16", "643d385d6adb"),
-            ("dinov2-b14-fp32", "f16115e628d6"),
+            ("siglip2-b16-fp16", "a1959f7bd399"),
+            ("siglip2-b16-text-i8", "4a7cee722559"),
+            ("siglip2-tokenizer", "61a7b147390c"),
+            ("dinov2-b14-w16", "38c3a350ed88"),
             ("rfdetr-seg-s-384", "42e1056d4553"),
             ("retinaface-r50", "763f378caa87"),
         ];

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node scripts/fetch-models.mjs [--gpu | --maximum | --all | --only id,id] [--check] [--strict]
+// node scripts/fetch-models.mjs [--maximum | --all | --only id,id] [--check] [--strict]
 //                              [--dir DIR] [--arch arm64|x64]
 // SELO_MODELS_BASE_URL=<copy> downloads <copy>/<file name> instead of the public URLs.
 
@@ -13,7 +13,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
@@ -21,7 +20,6 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import tls from 'node:tls'
 import { fileURLToPath } from 'node:url'
-import zlib from 'node:zlib'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -30,7 +28,6 @@ const manifestPath = path.join(root, 'models', 'manifest.json')
 function parseArgs(argv) {
   const opts = {
     dir: path.join(root, 'models'),
-    gpu: false,
     maximum: false,
     all: false,
     only: null,
@@ -40,8 +37,7 @@ function parseArgs(argv) {
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--gpu') opts.gpu = true
-    else if (a === '--maximum') opts.maximum = true
+    if (a === '--maximum') opts.maximum = true
     else if (a === '--strict') opts.strict = true
     else if (a === '--all') opts.all = true
     else if (a === '--check') opts.check = true
@@ -49,7 +45,7 @@ function parseArgs(argv) {
     else if (a === '--arch') opts.arch = argv[++i] ?? opts.arch
     else if (a === '--only') opts.only = (argv[++i] ?? '').split(',').filter(Boolean)
     else if (a === '-h' || a === '--help') {
-      console.log('usage: fetch-models.mjs [--gpu] [--maximum] [--arch arm64|x64] [--all] [--only id,id] [--check] [--strict] [--dir DIR]')
+      console.log('usage: fetch-models.mjs [--maximum] [--arch arm64|x64] [--all] [--only id,id] [--check] [--strict] [--dir DIR]')
       process.exit(0)
     } else {
       console.error(`unknown argument ${a}`)
@@ -192,46 +188,6 @@ async function download(urls, dest, size, sha256) {
   throw lastErr ?? new Error('no URL')
 }
 
-function extractTarMember(archive, member, dest) {
-  const tar = zlib.gunzipSync(readFileSync(archive))
-  let pos = 0
-  let longName = null
-  while (pos + 512 <= tar.length) {
-    const header = tar.subarray(pos, pos + 512)
-    pos += 512
-    if (header.every((b) => b === 0)) continue
-    const str = (a, b) => header.subarray(a, b).toString('utf8').replace(/\0.*$/s, '')
-    const size = parseInt(str(124, 136).trim() || '0', 8)
-    if (!Number.isFinite(size) || size < 0) throw new Error('corrupt tar header')
-    const type = String.fromCharCode(header[156] || 48)
-    const data = tar.subarray(pos, pos + size)
-    pos += Math.ceil(size / 512) * 512
-    if (type === 'L') {
-      longName = data.toString('utf8').replace(/\0.*$/s, '')
-      continue
-    }
-    if (type === 'x') {
-      const m = data.toString('utf8').match(/\d+ path=([^\n]*)\n/)
-      if (m) longName = m[1]
-      continue
-    }
-    let name = str(0, 100)
-    const prefix = str(345, 500)
-    if (prefix) name = `${prefix}/${name}`
-    if (longName) {
-      name = longName
-      longName = null
-    }
-    name = name.replace(/^\.\//, '')
-    if ((type === '0' || type === '\0') && (name === member || name.endsWith(`/${member}`))) {
-      if (data.length !== size) throw new Error('truncated tar')
-      writeFileSync(dest, data)
-      return
-    }
-  }
-  throw new Error(`${member} not found in ${path.basename(archive)}`)
-}
-
 async function fetchModel(m, dir, arch) {
   const dest = path.join(dir, m.file)
   const state = await verify(dest, m.size, m.sha256)
@@ -241,25 +197,8 @@ async function fetchModel(m, dir, arch) {
   }
   if (state !== 'missing') console.log(`  ${state}: re-downloading ${m.file}`)
   const urls = await urlsOf(m, arch)
-  console.log(`  download  ${m.file} (${fmtMB(m.archive?.size ?? m.size)}, ${m.license})`)
-  if (m.archive) {
-    const archive = path.join(dir, `.${m.id}.${m.archive.format.replace(/\W/g, '')}`)
-    if ((await verify(archive, m.archive.size, m.archive.sha256)) !== 'ok') {
-      await download(urls, archive, m.archive.size, m.archive.sha256)
-    }
-    const part = `${dest}.part`
-    try {
-      extractTarMember(archive, m.archive.member, part)
-      const got = await verify(part, m.size, m.sha256)
-      if (got !== 'ok') throw new Error(`${m.archive.member} in archive: ${got}`)
-      renameSync(part, dest)
-    } finally {
-      rmSync(part, { force: true })
-    }
-    rmSync(archive, { force: true })
-  } else {
-    await download(urls, dest, m.size, m.sha256)
-  }
+  console.log(`  download  ${m.file} (${fmtMB(m.size)}, ${m.license})`)
+  await download(urls, dest, m.size, m.sha256)
 }
 
 async function main() {
@@ -270,7 +209,7 @@ async function main() {
     if (opts.only) return opts.only.includes(m.id)
     if (opts.all) return true
     if (m.arch && m.arch !== opts.arch && !opts.all) return false
-    return m.bundle === 'default' || (opts.gpu && m.bundle === 'gpu') || (opts.maximum && m.bundle === 'maximum')
+    return m.bundle === 'default' || (opts.maximum && m.bundle === 'maximum')
   })
   if (opts.only) {
     const unknown = opts.only.filter((id) => !manifest.models.some((m) => m.id === id))

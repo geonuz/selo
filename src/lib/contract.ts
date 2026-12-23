@@ -208,12 +208,6 @@ export interface SearchHit {
   score: number
 }
 
-export interface SearchResults {
-  hits: SearchHit[]
-  /** Korean words left out of the search: the app cannot translate them. */
-  unknownWords: string[]
-}
-
 export type RejectionKey = Reason | 'byYou' | 'other'
 
 export interface AiChanges {
@@ -390,7 +384,7 @@ export interface CullApi {
 
   setMarks(projectId: string, photoIds: string[], patch: Partial<UserMark>): Promise<PhotoView[]>
   largePreview(projectId: string, photoId: string): Promise<string>
-  search(projectId: string, query: string): Promise<SearchResults>
+  search(projectId: string, query: string): Promise<SearchHit[]>
   statsOverview(): Promise<StatsOverview>
 
   exportProject(projectId: string, options: ExportOptions): Promise<ExportReport>

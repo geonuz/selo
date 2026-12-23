@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Downloads the freely licensed photos used to calibrate cull-analysis
-# (crates/cull-analysis/examples/calibrate.rs) into samples/photos/.
+# (crates/cull-analysis/examples/calibrate.rs) and to test the models
+# (crates/cull-ml/tests/models.rs) into samples/photos/.
 #
 # The photos are NOT part of the repository (samples/ is gitignored): they
-# stay on the developer's machine for calibration only. All are published on
-# Flickr under licenses allowing commercial use and adaptation (CC0, Public
-# Domain Mark, CC BY 2.0, CC BY-SA 2.0), found through Openverse
-# (https://openverse.org). Authors and sources are written to
+# stay on the developer's machine. All are published on Flickr or Wikimedia
+# Commons under licenses allowing commercial use and adaptation (CC0, Public
+# Domain Mark, CC BY 2.0, CC BY-SA 2.0). Authors and sources are written to
 # samples/photos/MANIFEST.tsv; credit them if a picture is ever shown.
 #
 # Usage: scripts/fetch-calibration-photos.sh [destination_dir]
@@ -15,7 +15,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dest="${1:-$here/../samples/photos}"
 mkdir -p "$dest"
-ua="selo-calibration/0.1"
+ua="sample-photos/1.0"
 
 # name <TAB> url <TAB> license <TAB> version <TAB> author <TAB> source page
 photos=$(cat <<'TABLE'
@@ -58,6 +58,7 @@ event-speech	https://live.staticflickr.com/5231/7225286324_0cd18446b5_b.jpg	by	2
 event-spotlight-lowkey	https://live.staticflickr.com/3090/2816735522_5239f8923a_b.jpg	by	2.0	jurvetson	https://www.flickr.com/photos/44124348109@N01/2816735522
 event-stage-talk	https://live.staticflickr.com/3844/15105407149_474562e80b_b.jpg	by	2.0	jurvetson	https://www.flickr.com/photos/44124348109@N01/15105407149
 event-hall	https://live.staticflickr.com/3569/3296056687_ddd7b2a188_b.jpg	by	2.0	Tony Fischer Photography	https://www.flickr.com/photos/22714323@N06/3296056687
+portrait-eyes-closed	https://commons.wikimedia.org/wiki/Special:FilePath/DSC_0370_(529701695).jpg?width=1280	by	2.0	Tom Reynolds	https://commons.wikimedia.org/wiki/File:DSC_0370_(529701695).jpg
 TABLE
 )
 

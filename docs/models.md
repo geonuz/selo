@@ -17,34 +17,31 @@ app, and a file that does not match is never used.
 | **YuNet 2023mar** (OpenCV Zoo) | `face_detection_yunet_2023mar.onnx` | 0.2 MB | MIT | Finds faces. The only required model. |
 | **MediaPipe Face Mesh V2** (Google; ONNX by PINTO0309) | `face_landmarks_detector_Nx3x256x256.onnx` | 5.0 MB | Apache-2.0 | 478 points a face: eye opening, head pose |
 | **MediaPipe Face Blendshapes V2** (Google; ONNX mirrored by fernandotonon) | `face_blendshapes_v2.onnx` | 1.1 MB | Apache-2.0 | Tells a blink from a smile that narrows the eyes |
-| **CLIP ViT-B/32** image, int8 (OpenAI; ONNX by Xenova) | `clip-vit-b32-vision-int8.onnx` | 88.6 MB | MIT | Fingerprint of a photo, on the CPU |
-| CLIP ViT-B/32 image, fp16 | `clip-vit-b32-vision-fp16.onnx` | 176 MB | MIT | The same on a DirectX 12 GPU |
-| **CLIP ViT-B/32** text, fp16 | `clip-vit-b32-text-fp16.onnx` | 127 MB | MIT | Fingerprint of a search |
-| **LAION-Aesthetics V1**, linear head | compiled into the app | 2 KB | MIT | Aesthetic score, relative to the event |
+| **SigLIP 2 ViT-B/16-224** image, fp16 (Google; ONNX by onnx-community) | `siglip2-b16-vision-fp16.onnx` | 186 MB | Apache-2.0 | Fingerprint of a photo: search, aesthetic score, similar shots |
+| **SigLIP 2 ViT-B/16-224** text, fp16 with an int8 word table | `siglip2-b16-text-fp16-i8.onnx` | 369 MB | Apache-2.0 | Fingerprint of a search, in Korean, English and other languages |
+| SigLIP 2 tokenizer | `siglip2-tokenizer.model` | 4.2 MB | Apache-2.0 | Splits the search into tokens |
+| **Aesthetic score**, taught by LAION-Aesthetics V2 | compiled into the app | 9 KB | Apache-2.0 | Aesthetic score, relative to the event |
 
-`pnpm models` downloads this set without the fp16 image model (222 MB).
-`pnpm models --gpu` adds it, as the installer and the portable ZIP do (398 MB).
+`pnpm models` downloads this set (565 MB), the one in the installer and the
+portable ZIP.
 
 ## Maximum: the optional pack
 
-Chosen in *Settings → Analysis* or in the welcome tour. About 1 GB; every file is
+Chosen in *Settings → Analysis* or in the welcome tour. 290 MB; every file is
 needed.
 
 | Model | File | Size | Licence | What it adds |
 | --- | --- | --- | --- | --- |
-| **CLIP ViT-L/14** image, int8 (OpenAI; ONNX by Xenova) | `clip-vit-l14-vision-int8.onnx` | 306 MB | MIT | Better search and aesthetic score |
-| **CLIP ViT-L/14** text, fp16 | `clip-vit-l14-text-fp16.onnx` | 248 MB | MIT | Search in a project analysed in Maximum |
-| **DINOv2 ViT-B/14**, fp32 (Meta; ONNX by onnx-community) | `dinov2-base-fp32.onnx` | 347 MB | Apache-2.0 | Separates near-duplicates from different scenes |
+| **DINOv2 ViT-B/14** (Meta; ONNX by onnx-community) | `dinov2-base-w16.onnx` | 174 MB | Apache-2.0 | Separates near-duplicates from different scenes |
 | **RF-DETR-Seg Small** (Roboflow) | `rfdetr-seg-small-384-w16.onnx` | 62 MB | Apache-2.0 | Finds the subject when no face is usable |
 | **RetinaFace ResNet-50** (biubug6) | `retinaface-r50-w16.onnx` | 55 MB | MIT | Finds small faces in group photos |
-| **LAION-Aesthetics V2**, linear head | compiled into the app | 3 KB | Apache-2.0 | Aesthetic score for ViT-L/14 |
 
 The models used are stored with every analysis (`models_id`): switching
 precision measures the photos again, and fingerprints of the two sets are never
 compared.
 
-`rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` are served from
-this repository's `models-v1` release. Each app version accepts only the
+Every file, Standard ones included, is served from this repository's `models-v1`
+release. Each app version accepts only the
 checksums it was built with: publish changed files under a new `models-v*` tag
 and never replace the files of an existing one.
 
@@ -68,19 +65,22 @@ and never replace the files of an existing one.
 | `notFound` | The server has no such file |
 | `unsupported` | No file for this processor |
 
-DINOv2 ships in fp32 because its int8 export depends on the processor's integer
-kernels: measured on x86, its fingerprints had a cosine of 0.13 to the fp32
-ones. fp16 saves download but runs 20 to 30 % slower on an x86 CPU.
+DINOv2 stores its weights in fp16 but computes in fp32, with the same results as
+the original. Its int8 export depends on the processor's integer kernels: measured
+on x86, its fingerprints had a cosine of 0.13 to the original ones.
 
 ### Converted models
 
-RF-DETR-Seg and RetinaFace have no usable upstream ONNX export. Both can be
-built from the official weights with Python 3.11 or 3.12:
+RF-DETR-Seg and RetinaFace have no usable upstream ONNX export; the SigLIP 2 text
+model and DINOv2 are made smaller. All can be built again with Python 3.11 or
+3.12:
 
 ```powershell
 pip install -r scripts/export-models.requirements.txt
 python scripts/export-models.py --target retinaface --out-dir models/maximum --update-manifest
 python scripts/export-models.py --target rfdetr --out-dir models/maximum --update-manifest
+python scripts/export-models.py --target dinov2 --out-dir models/maximum --update-manifest
+python scripts/export-models.py --target siglip2 --out-dir models --update-manifest
 pnpm models:maximum
 cargo run --release -p cull-ml --example maximum_check -- models/maximum
 ```
@@ -112,8 +112,9 @@ Standard.
 
 New weights of the same network need nothing else. Another network also needs its
 input size, preprocessing and output reading changed in
-[`maximum.rs`](../crates/cull-ml/src/maximum.rs); another CLIP model has to
-replace the image and text models together, since search compares the two. The
+[`maximum.rs`](../crates/cull-ml/src/maximum.rs); another search model
+replaces the image model, the text model, the tokenizer and the constants of
+[`siglip-constants.py`](../scripts/siglip-constants.py) together. The
 Standard models follow the same steps, but ship inside the app.
 
 ## `scripts/fetch-models.mjs`
@@ -123,7 +124,6 @@ are skipped.
 
 | Option | Effect |
 | --- | --- |
-| `--gpu` | Adds the fp16 image model |
 | `--maximum` | Downloads the Maximum pack into `models/maximum/` |
 | `--all` | Everything in the manifest |
 | `--only <id,id>` | Only these models |
@@ -138,15 +138,15 @@ are skipped.
 - Faces smaller than about 1 % of the long side are not reliably found in
   Standard.
 - Animal faces are sometimes taken for faces.
-- The text models understand English. [`query.rs`](../crates/cull-engine/src/query.rs)
-  translates known Korean words; everything else passes through.
+- The search model reads Korean but not every event word: [`query.rs`](../crates/cull-engine/src/query.rs)
+  replaces those by their English.
 
 ## Licences and training data
 
 Every weight is MIT or Apache-2.0
 ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). The training data have
 their own terms: YuNet and RetinaFace were trained on WIDER FACE (research
-use), CLIP on OpenAI's image-text set, the LAION heads on public ratings, Face
+use), SigLIP 2 on Google's WebLI, the LAION predictor on public ratings, Face
 Mesh and Blendshapes on Google's data, DINOv2 on LVD-142M, RF-DETR-Seg on COCO.
 No dataset is distributed with selo. Why each model was chosen, and which were
 rejected, is in [`crates/cull-ml/README.md`](../crates/cull-ml/README.md#models).

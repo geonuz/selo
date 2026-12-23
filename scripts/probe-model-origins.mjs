@@ -21,7 +21,7 @@ async function probe({ file, url, size }) {
   }
 }
 
-const results = await Promise.all(models.map((m) => probe({ file: m.file, url: m.url, size: m.archive?.size ?? m.size })))
+const results = await Promise.all(models.map((m) => probe({ file: m.file, url: m.url, size: m.size })))
 for (const { line } of results) console.log(line)
 const failed = results.filter((r) => !r.ok).length
 if (failed > 0) {

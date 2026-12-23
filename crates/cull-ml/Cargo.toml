@@ -1,6 +1,6 @@
 [package]
 name = "cull-ml"
-description = "ONNX models: faces, eye state, CLIP embeddings, aesthetic score"
+description = "ONNX models: faces, eye state, SigLIP 2 embeddings, aesthetic score"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -33,8 +33,6 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = [
   "tls-native",
   "copy-dylibs",
 ] }
-# CLIP BPE tokenizer (MIT) with the OpenAI vocabulary (MIT) embedded.
-instant-clip-tokenizer = "0.1"
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
 
 [dev-dependencies]

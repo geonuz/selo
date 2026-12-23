@@ -410,7 +410,7 @@ impl AnalysisJob<'_> {
         };
         let background = engine.settings.read().background;
         if let Some(m) = models {
-            m.prepare_for(threads, precision);
+            m.prepare(threads);
         }
         if let Some(x) = maximum {
             x.prepare(threads);

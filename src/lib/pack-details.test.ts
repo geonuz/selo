@@ -9,14 +9,14 @@ describe('pack failure details', () => {
     expect(redactHome('C:\\Users\\Camille Dupont\\AppData\\x')).toBe('~\\AppData\\x')
     expect(redactHome('C:\\Users\\camille\\AppData\\Roaming\\io.pelli.instant')).toBe('~\\AppData\\Roaming\\io.pelli.instant')
     expect(redactHome('/home/camille/.local/share/x')).toBe('~/.local/share/x')
-    expect(redactHome('dinov2-b14-fp32: wrong results')).toBe('dinov2-b14-fp32: wrong results')
+    expect(redactHome('dinov2-b14: wrong results')).toBe('dinov2-b14: wrong results')
   })
 
   it('give the code, the message and the app', () => {
     const text = packFailureDetails(
-      { status: 'failed', code: 'checkFailed', message: 'clip-l14-vision-int8: wrong results (correlation 0.412 with the reference, at least 0.85 expected)', receivedBytes: 1, totalBytes: 1 },
+      { status: 'failed', code: 'checkFailed', message: 'rfdetr-seg-s: wrong results (correlation 0.412 with the reference, at least 0.99 expected)', receivedBytes: 1, totalBytes: 1 },
       { version: '1.1.1', platform: 'windows', arch: 'x64' },
     )
-    expect(text).toBe('checkFailed — clip-l14-vision-int8: wrong results (correlation 0.412 with the reference, at least 0.85 expected)\nselo 1.1.1 · windows x64')
+    expect(text).toBe('checkFailed — rfdetr-seg-s: wrong results (correlation 0.412 with the reference, at least 0.99 expected)\nselo 1.1.1 · windows x64')
   })
 })

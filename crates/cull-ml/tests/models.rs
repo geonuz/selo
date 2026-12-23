@@ -1,4 +1,5 @@
-//! Skipped without the models (`pnpm models`) and the photos in `samples/`; `PELLI_CULL_MODELS` and
+//! Skipped without the models (`pnpm models`) and the public photos of
+//! `scripts/fetch-calibration-photos.sh`; `PELLI_CULL_MODELS` and
 //! `PELLI_CULL_SAMPLES` override the folders, `PELLI_CULL_REQUIRE_MAXIMUM=1` forbids skipping the pack.
 
 use cull_ml::{Acceleration, MlError, ModelSet, RuntimeOptions};
@@ -15,7 +16,7 @@ fn models_dir() -> PathBuf {
 fn samples_dir() -> PathBuf {
     std::env::var_os("PELLI_CULL_SAMPLES")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/faces"))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/photos"))
 }
 
 fn models() -> Option<&'static ModelSet> {
@@ -81,7 +82,7 @@ fn without_blendshapes_the_eye_aspect_ratio_decides() {
         eprintln!("SKIP: models not downloaded");
         return;
     }
-    let Some(img) = sample("portrait_00.jpg").or_else(|| photo("portrait-bokeh-56mm-a.jpg")) else { return };
+    let Some(img) = sample("portrait-bokeh-56mm-a.jpg") else { return };
     let dir = std::env::temp_dir().join(format!("cull-ml-no-blendshapes-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in files {
@@ -160,7 +161,7 @@ fn degenerate_images_never_fail() {
         }
         if img.width() > 0 && m.capabilities().embeddings {
             let e = obs.embedding.as_ref().expect("embedding");
-            assert_eq!(e.len(), 512);
+            assert_eq!((e.len(), obs.search_embedding.as_ref().map(Vec::len)), (768, Some(768)));
             assert!((norm(e) - 1.0).abs() < 1e-3);
             let a = obs.aesthetic.expect("aesthetic");
             assert!((0.0..12.0).contains(&a), "{a}");
@@ -201,20 +202,23 @@ fn text_embeddings() {
     let a = m.embed_text("a bride holding flowers").unwrap();
     let b = m.embed_text("a bride holding flowers").unwrap();
     let c = m.embed_text("a red sports car on a race track").unwrap();
-    assert_eq!(a.len(), 512);
-    assert!((norm(&a) - 1.0).abs() < 1e-3);
-    assert!(cos(&a, &b) > 0.9999);
-    assert!(cos(&a, &c) < 0.9);
-    for weird in ["", "   ", "<end_of_text>", &"très long ".repeat(500), "😀🎉 mariée"] {
-        let e = m.embed_text(weird).unwrap();
-        assert!((norm(&e) - 1.0).abs() < 1e-3);
+    assert_eq!(a.len(), 768);
+    assert_eq!(a, b);
+    let unit = |v: &[f32]| cos(v, v).sqrt();
+    let similar = |x: &[f32], y: &[f32]| cos(x, y) / unit(x) / unit(y);
+    assert!(similar(&a, &c) < 0.5, "{}", similar(&a, &c));
+    let korean = m.embed_text("꽃을 든 신부").unwrap();
+    assert!(similar(&a, &korean) > similar(&c, &korean) + 0.2, "{} {}", similar(&a, &korean), similar(&c, &korean));
+    for weird in ["", "   ", "<eos>", &"très long ".repeat(500), "😀🎉 mariée"] {
+        assert!(m.embed_text(weird).unwrap().iter().all(|x| x.is_finite()), "{weird}");
     }
 }
 
 #[test]
 fn real_portraits_faces_and_open_eyes() {
     let Some(m) = models() else { return };
-    for name in ["portraitm_00.jpg", "portraitm_02.jpg", "portrait_07.jpg", "family_00.jpg"] {
+    for name in ["portrait-bokeh-56mm-a.jpg", "portrait-bokeh-56mm-b.jpg", "wedding-gowns-white.jpg", "wedding-yk.jpg"]
+    {
         let Some(img) = sample(name) else { return };
         let obs = m.analyze(&img).unwrap();
         assert!(!obs.faces.is_empty(), "{name}: no face");
@@ -232,7 +236,7 @@ fn real_portraits_mesh_reading_and_detail_image() {
     if !m.capabilities().eyes {
         return;
     }
-    let Some(img) = sample("portraitm_00.jpg") else { return };
+    let Some(img) = sample("portrait-bokeh-56mm-a.jpg") else { return };
     let f = m.analyze(&img).unwrap().faces.remove(0);
     assert!(f.mesh_presence.is_some_and(|p| p > 0.9), "{f:?}");
     let pose = f.pose.expect("pose");
@@ -262,17 +266,16 @@ fn real_closed_eyes_are_detected() {
     if !m.capabilities().eyes {
         return;
     }
-    for name in ["cx_ce_01.jpg", "cx_ce_05.jpg", "cx_ce_06.jpg", "cx_ce_08.jpg", "cx_ce_12.jpg"] {
-        let Some(img) = sample(name) else { return };
-        let obs = m.analyze(&img).unwrap();
-        assert_eq!(obs.faces.first().and_then(|f| f.eyes_closed(0.5)), Some(true), "{name}: {:?}", obs.faces.first());
-    }
+    let Some(img) = sample("portrait-eyes-closed.jpg") else { return };
+    let faces = m.analyze(&img).unwrap().faces;
+    assert_eq!(faces.len(), 2, "{faces:?}");
+    assert!(faces.iter().any(|f| f.eyes_closed(0.5) == Some(true)), "{faces:?}");
 }
 
 #[test]
 fn no_faces_in_landscapes() {
     let Some(m) = models() else { return };
-    for name in ["landscape_00.jpg", "landscape_01.jpg", "beach_01.jpg"] {
+    for name in ["landscape-glacier.jpg", "landscape-mountains-rock.jpg", "landscape-tropical-coast.jpg"] {
         let Some(img) = sample(name) else { return };
         assert!(m.analyze(&img).unwrap().faces.is_empty(), "{name}");
     }
@@ -284,7 +287,7 @@ fn similar_frames_vs_unrelated() {
     if !m.capabilities().embeddings {
         return;
     }
-    let (Some(a), Some(other)) = (sample("couple_04.jpg"), sample("landscape_01.jpg")) else { return };
+    let (Some(a), Some(other)) = (sample("wedding-yk.jpg"), sample("landscape-glacier.jpg")) else { return };
     let (w, h) = a.dimensions();
     let crop = image::imageops::crop_imm(&a, w / 50, h / 50, w - w / 25, h - h / 25).to_image();
     let mut b = image::imageops::resize(&crop, w, h, image::imageops::FilterType::CatmullRom);
@@ -304,17 +307,27 @@ fn text_search_ranks_matching_photo_first() {
     if !m.capabilities().text_search {
         return;
     }
-    let names = ["couple_03.jpg", "landscape_00.jpg", "group_06.jpg", "beach_00.jpg", "portraitm_01.jpg"];
+    let names = [
+        "wedding-gowns-white.jpg",
+        "landscape-mountains-rock.jpg",
+        "wedding-party-group.jpg",
+        "detail-wedding-rings-b.jpg",
+        "portrait-bokeh-56mm-a.jpg",
+    ];
     let mut embs = Vec::new();
     for n in names {
         let Some(img) = sample(n) else { return };
-        embs.push(m.analyze(&img).unwrap().embedding.unwrap());
+        embs.push(m.analyze(&img).unwrap().search_embedding.unwrap());
     }
     for (query, expected) in [
-        ("a bride holding flowers", "couple_03.jpg"),
-        ("a mountain landscape", "landscape_00.jpg"),
-        ("a large group photo of many people", "group_06.jpg"),
-        ("a sunset over the sea", "beach_00.jpg"),
+        ("a bride in a white dress", "wedding-gowns-white.jpg"),
+        ("a mountain landscape", "landscape-mountains-rock.jpg"),
+        ("a large group photo of many people", "wedding-party-group.jpg"),
+        ("wedding rings", "detail-wedding-rings-b.jpg"),
+        ("단체사진", "wedding-party-group.jpg"),
+        ("산 풍경", "landscape-mountains-rock.jpg"),
+        ("결혼반지", "detail-wedding-rings-b.jpg"),
+        ("안경 쓴 남자", "portrait-bokeh-56mm-a.jpg"),
     ] {
         let q = m.embed_text(query).unwrap();
         let best = embs.iter().zip(names).max_by(|a, b| cos(&q, a.0).total_cmp(&cos(&q, b.0))).unwrap().1;
@@ -357,7 +370,7 @@ fn maximum_pack_passes_its_check() {
     let Some(max) = maximum_pack() else { return };
     let steps = std::sync::Mutex::new(Vec::new());
     max.check(&|p| steps.lock().unwrap().push(p)).unwrap_or_else(|e| panic!("{} sanity check: {e}", cull_ml::arch()));
-    assert_eq!(steps.lock().unwrap().len(), 5);
+    assert_eq!(steps.lock().unwrap().len(), 3);
     assert_eq!(steps.lock().unwrap().last(), Some(&1.0));
 }
 
@@ -377,35 +390,25 @@ fn maximum_check_rejects_the_int8_dinov2_on_x64() {
     assert!(c < min, "the int8 DINOv2 passes on x64: {c}");
 }
 
-fn photo(name: &str) -> Option<RgbImage> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/photos").join(name);
-    if !p.is_file() {
-        eprintln!("SKIP: sample {name} absent");
-        return None;
-    }
-    Some(image::open(&p).expect("decode sample").to_rgb8())
-}
-
 #[test]
 fn maximum_pack_checks_and_analyses() {
     let (Some(m), Some(max)) = (models(), maximum()) else { return };
     let img = RgbImage::from_fn(640, 427, |x, y| Rgb([(x / 3) as u8, (y / 2) as u8, 90]));
     let obs = m.analyze_maximum(max, &img, &|_| None).unwrap();
     assert!(cull_ml::is_maximum_models_id(&obs.models) && !cull_ml::is_maximum_models_id(&m.models_id()));
-    assert!(obs.models.contains("dinov2") && obs.models.contains("laion-v2-l14"), "{}", obs.models);
+    assert!(m.searches(&obs.models) && m.searches(&m.models_id()) && !m.searches("clip-b32-int8-lb"), "{}", obs.models);
     let (e, s) = (obs.embedding.unwrap(), obs.search_embedding.unwrap());
     assert_eq!((e.len(), s.len()), (768, 768));
     assert!((norm(&e) - 1.0).abs() < 1e-3 && (norm(&s) - 1.0).abs() < 1e-3);
     assert!(obs.aesthetic.is_some_and(|a| (0.0..12.0).contains(&a)));
     assert!(obs.subject.is_none(), "a gradient has no person");
-    let text = cull_ml::MaximumText::load(&maximum_dir(), &RuntimeOptions::default()).unwrap();
-    assert_eq!(text.embed_text("a dog").unwrap().len(), 768);
+    assert_ne!(e, s);
 }
 
 #[test]
 fn maximum_finds_people_and_group_faces() {
     let (Some(m), Some(max)) = (models(), maximum()) else { return };
-    if let Some(img) = photo("wedding-gowns-white.jpg") {
+    if let Some(img) = sample("wedding-gowns-white.jpg") {
         let obs = m.analyze_maximum(max, &img, &|_| None).unwrap();
         eprintln!(
             "gowns: {} faces, subject {:?}",
@@ -413,7 +416,7 @@ fn maximum_finds_people_and_group_faces() {
             obs.subject.as_ref().map(|s| (s.kind, s.area_ratio))
         );
     }
-    if let Some(img) = photo("wedding-party-group.jpg") {
+    if let Some(img) = sample("wedding-party-group.jpg") {
         let std = m.analyze(&img).unwrap();
         let obs = m.analyze_maximum(max, &img, &|_| None).unwrap();
         eprintln!("group: {} faces in Standard, {} in Maximum", std.faces.len(), obs.faces.len());

@@ -36,7 +36,7 @@ through one contract.
 | `lib.rs` | `Engine`: projects, their state in memory, background analyses |
 | `store.rs` | The library, one SQLite database |
 | `pipeline.rs` | The analysis: decode, measure, store, decide |
-| `query.rs` | Search words into English CLIP prompts |
+| `query.rs` | Event words the search model does not know, into English |
 | `export.rs`, `export/` | File list, CSV, contact sheet, ZIP, copy, XMP, moving the rejects |
 | `modelpack.rs`, `modelpack/` | Downloading and checking the Maximum pack |
 | `stats.rs` | Statistics across every project |
