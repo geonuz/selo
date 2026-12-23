@@ -42,7 +42,7 @@ The AI runs entirely on your PC.
 | System | Windows 10 or 11 (x64) |
 | Memory | 8 GB or more |
 | Disk | About 1 GB, 854 MB of it AI models, plus the previews |
-| Graphics | Optional. A DirectX 12 GPU, integrated ones included, makes the analysis 4 to 7 times faster (DirectML). |
+| Graphics | Optional. A DirectX 12 GPU from NVIDIA, AMD or Intel, integrated ones included, makes the analysis 4 to 7 times faster (DirectML). |
 | Photos | JPEG, PNG, TIFF and camera RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG, PEF, SRW and more) |
 | Languages | English and Korean |
 

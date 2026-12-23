@@ -88,7 +88,10 @@ fn builder(spec: &SessionSpec, prepacked: Option<&PrepackedWeights>) -> std::res
     }
     #[cfg(feature = "directml")]
     if spec.provider == Provider::DirectMl {
-        b = rt(b.with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()]))?;
+        // Laptops with two GPUs give the slow one by default.
+        let gpu = ort::ep::DirectML::default()
+            .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance);
+        b = rt(b.with_execution_providers([gpu.build().error_on_failure()]))?;
     }
     Ok(b)
 }
@@ -314,6 +317,10 @@ pub(crate) fn output_f32<'a>(
     let (_, data) = v.try_extract_tensor::<f32>().map_err(|e| MlError::Runtime(format!("model output {name}: {e}")))?;
     if data.len() < min_len {
         return Err(MlError::Runtime(format!("model output {name}: {} values, expected {min_len}", data.len())));
+    }
+    // Some GPUs overflow in fp16: as an error, it moves the model to the CPU.
+    if !data.iter().all(|v| v.is_finite()) {
+        return Err(MlError::Runtime(format!("model output {name}: not a number")));
     }
     Ok(data)
 }

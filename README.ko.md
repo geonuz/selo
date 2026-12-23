@@ -41,7 +41,7 @@
 | 운영체제 | Windows 10, 11 (x64) |
 | 메모리 | 8 GB 이상 |
 | 디스크 | 약 1 GB(AI 모델 854 MB 포함)와 미리보기 공간 |
-| 그래픽 | 없어도 됩니다. 내장 그래픽을 포함해 DirectX 12 GPU가 있으면 분석이 4~7배 빨라집니다(DirectML). |
+| 그래픽 | 없어도 됩니다. NVIDIA·AMD·Intel의 DirectX 12 GPU(내장 그래픽 포함)가 있으면 분석이 4~7배 빨라집니다(DirectML). |
 | 사진 | JPEG, PNG, TIFF, 카메라 RAW (CR2 · CR3 · NEF · ARW · RAF · ORF · RW2 · DNG · PEF · SRW 등) |
 
 > [!NOTE]
