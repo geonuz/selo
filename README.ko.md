@@ -28,21 +28,20 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 라이선스"></a>
 </p>
 
-**selo는 작가에게 받은 원본 1,000~5,000장 중에서 보정할 30~80장을 고르는 일을 돕습니다.** 흔들리거나 초점이 나간 사진, 똑같은 연사를 AI가 먼저 걸러 내고, 정해진 매수에 맞춰 후보를 제안합니다. 최종 선택은 언제나 사람이 합니다. 계정도, 결제도, 업로드도 없습니다.
+**selo는 작가에게 받은 원본 1,000\~5,000장 중에서 보정할 30\~80장을 고르는 일을 돕습니다.** 흔들리거나 초점이 나간 사진, 똑같은 연사를 AI가 먼저 걸러 내고, 정해진 매수에 맞춰 후보를 제안합니다. 최종 선택은 언제나 사람이 합니다. 계정도, 결제도, 업로드도 없습니다.
 
 ![비슷한 컷을 묶고 두 사람의 의견을 함께 보여 주는 선별 화면](docs/images/ko/review.webp)
 
-<p align="center"><sub>화면 속 사진은 데모용 그림입니다.</sub></p>
+<p align="center"><sub>화면 속 사진은 누구나 쓸 수 있는 공개 사진(CC0)입니다. <a href="src/lib/api/mock/photos/CREDITS.md">출처</a></sub></p>
 
 ## 지원 환경
 
-| 항목 | 지원 |
-| --- | --- |
-| 운영체제 | Windows 10, 11 (x64) |
-| 메모리 | 8 GB 이상 |
-| 디스크 | 약 1 GB(AI 모델 854 MB 포함)와 미리보기 공간 |
-| 그래픽 | 없어도 됩니다. NVIDIA·AMD·Intel의 DirectX 12 GPU(내장 그래픽 포함)가 있으면 분석이 4~7배 빨라집니다(DirectML). |
-| 사진 | JPEG, PNG, TIFF, 카메라 RAW (CR2 · CR3 · NEF · ARW · RAF · ORF · RW2 · DNG · PEF · SRW 등) |
+- **운영체제**: Windows 10, 11 (x64)
+- **메모리**: 8 GB 이상
+- **디스크**: 약 1 GB(AI 모델 854 MB 포함)와 미리보기 공간
+- **그래픽**: 없어도 됩니다. NVIDIA·AMD·Intel의 DirectX 12 GPU(내장 그래픽 포함)가 있으면 분석이 4\~7배 빨라집니다(DirectML).
+- **사진**: JPEG, PNG, TIFF, 카메라 RAW (CR2 · CR3 · NEF · ARW · RAF · ORF · RW2 · DNG · PEF · SRW 등)
+- **언어**: 한국어, 영어
 
 > [!NOTE]
 > HEIC/HEIF 사진과 HDR PQ로 찍은 Canon CR3는 아직 읽지 못합니다. macOS와 Linux는 배포하지 않습니다.
@@ -219,7 +218,7 @@ Windows 표시 언어가 한국어면 설치 프로그램과 앱이 한국어로
 
 ## 만든 사람들
 
-selo는 [Synapsr](https://github.com/Synapsr)의 **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)**에서 출발했습니다. RAW 해독, 사진 측정, 분석 엔진의 바탕이 그 작업입니다. selo는 여기서 계정·결제·원격 전송을 걷어 내고, 전문 작가용 선별 도구를 보정 사진을 고르는 일반인의 흐름에 맞게 다시 만들었습니다. Synapsr가 운영하거나 보증하는 앱은 아닙니다.
+selo는 [Synapsr](https://github.com/Synapsr)의 [**Pelli Instant**](https://github.com/Synapsr/Pelli-Instant)에서 출발했습니다. RAW 해독, 사진 측정, 분석 엔진의 바탕이 그 작업입니다. selo는 여기서 계정·결제·원격 전송을 걷어 내고, 전문 작가용 선별 도구를 보정 사진을 고르는 일반인의 흐름에 맞게 다시 만들었습니다. Synapsr가 운영하거나 보증하는 앱은 아닙니다.
 
 AI 모델과 라이브러리의 출처와 라이선스는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
 

@@ -33,18 +33,16 @@ The AI runs entirely on your PC.
 
 ![The review screen, with similar shots stacked and two people's votes side by side](docs/images/review.webp)
 
-<p align="center"><sub>The pictures shown are demo illustrations.</sub></p>
+<p align="center"><sub>The photos shown are public (CC0). <a href="src/lib/api/mock/photos/CREDITS.md">Credits</a></sub></p>
 
 ## Requirements
 
-| | Supported |
-| --- | --- |
-| System | Windows 10 or 11 (x64) |
-| Memory | 8 GB or more |
-| Disk | About 1 GB, 854 MB of it AI models, plus the previews |
-| Graphics | Optional. A DirectX 12 GPU from NVIDIA, AMD or Intel, integrated ones included, makes the analysis 4 to 7 times faster (DirectML). |
-| Photos | JPEG, PNG, TIFF and camera RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG, PEF, SRW and more) |
-| Languages | English and Korean |
+- **System**: Windows 10 or 11 (x64)
+- **Memory**: 8 GB or more
+- **Disk**: About 1 GB, 854 MB of it AI models, plus the previews
+- **Graphics**: Optional. A DirectX 12 GPU from NVIDIA, AMD or Intel, integrated ones included, makes the analysis 4 to 7 times faster (DirectML).
+- **Photos**: JPEG, PNG, TIFF and camera RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG, PEF, SRW and more)
+- **Languages**: English and Korean
 
 > [!NOTE]
 > HEIC/HEIF photos and Canon CR3 files shot in HDR PQ cannot be read yet. There is no macOS or Linux release.
