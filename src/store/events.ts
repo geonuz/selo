@@ -47,11 +47,17 @@ export function connectEvents(engine: CullApi): () => void {
     engine.on('model-pack', (pack) => usePackStore.getState().onPack(pack)),
     engine.on('update-status', (status) => useUpdateStore.getState().onStatus(status)),
   ]
+  const online = () => {
+    const state = usePackStore.getState().pack?.state
+    if (state?.status === 'failed' && state.code === 'offline') void usePackStore.getState().download()
+  }
+  window.addEventListener('online', online)
   void usePackStore.getState().load()
   void useUpdateStore.getState().load()
 
   return () => {
     offs.forEach((off) => off())
+    window.removeEventListener('online', online)
     if (timer) clearTimeout(timer)
   }
 }

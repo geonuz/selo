@@ -80,8 +80,8 @@ type Handler<E extends keyof CullEvents> = (payload: CullEvents[E]) => void
 const STORAGE_SETTINGS = 'selo:mock-settings'
 const STORAGE_PACK = 'selo:mock-pack'
 
-const PACK_BYTES = 1_017_449_534
-const MAXIMUM_SLOWDOWN = 6
+const PACK_BYTES = 854_029_523
+const MAXIMUM_SLOWDOWN = 2.5
 
 function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
   try {
@@ -165,29 +165,31 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     if (stored === 'paused' || stored?.startsWith('part:'))
       return { status: 'failed', code: 'cancelled', message: 'Paused', receivedBytes: Number(stored.slice(5)) || Math.round(PACK_BYTES * 0.38), totalBytes: PACK_BYTES }
     if (stored === 'failed') return { status: 'failed', code: 'offline', message: 'No network', receivedBytes: Math.round(PACK_BYTES * 0.62), totalBytes: PACK_BYTES }
-    if (stored === 'update')
-      return { status: 'failed', code: 'updateRequired', message: 'update', receivedBytes: PACK_BYTES - 346_608_174, totalBytes: PACK_BYTES }
     if (stored === 'checkFailed')
-      return { status: 'failed', code: 'checkFailed', message: 'dinov2-b14-fp32: wrong results', receivedBytes: PACK_BYTES, totalBytes: PACK_BYTES }
-    return { status: 'absent' }
+      return { status: 'failed', code: 'checkFailed', message: 'dinov2-b14: wrong results', receivedBytes: PACK_BYTES, totalBytes: PACK_BYTES }
+    return { status: stored === 'absent' ? 'absent' : 'ready' }
   }
   let packState: ModelPackState = initialPack()
   let stopPack: (() => void) | null = null
   const pack = (): ModelPack => ({
-    id: 'maximum',
     sizeBytes: PACK_BYTES,
     diskBytes: PACK_BYTES,
     freeBytes,
     state: packState,
   })
+  const followPack = () => {
+    if (packState.status === 'ready') appInfo.modelsReady = true
+    else if (packState.status !== 'failed' || packState.code !== 'checkFailed') appInfo.modelsReady = false
+    appInfo.capabilities = { ...appInfo.capabilities, maximum: packState.status === 'ready' }
+  }
   const setPack = (state: ModelPackState) => {
     packState = state
-    appInfo.capabilities = { ...appInfo.capabilities, maximum: state.status === 'ready' }
+    followPack()
     if (state.status === 'ready' || state.status === 'absent') write(STORAGE_PACK, state.status)
     else if (state.status === 'failed') write(STORAGE_PACK, `part:${state.receivedBytes}`)
     emit('model-pack', pack())
   }
-  appInfo.capabilities = { ...appInfo.capabilities, maximum: packState.status === 'ready' }
+  if (params.get('mockModels') !== 'missing') followPack()
   const receivedOf = (state: ModelPackState) =>
     state.status === 'downloading' || state.status === 'failed' ? state.receivedBytes : 0
 
@@ -377,7 +379,8 @@ export function createMockApi(options: MockOptions = {}): CullApi {
       lastOpenedAt: ps.lastOpenedAt,
       analyzedAt: ps.analyzedAt,
       coverThumbUrl: coverOf(ps),
-      counts: countDecisions(records.map((r) => view(ps, r))),
+      analyzedCount: ps.analyzed.size,
+      counts: countDecisions(records.filter((r) => ps.analyzed.has(r.id)).map((r) => view(ps, r))),
       settings: ps.settings,
       precision: ps.precision,
       targetCount: ps.targetCount,
@@ -605,13 +608,6 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         }
         return pack()
       }, 60),
-    removeModelPack: () =>
-      respond(() => {
-        stopPack?.()
-        stopPack = null
-        setPack({ status: 'absent' })
-        return pack()
-      }, 400),
 
     pickFolder: () => respond(NEW_FOLDER.rootPath, 350),
     listProjects: async () => {

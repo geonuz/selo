@@ -17,7 +17,7 @@ body:
         - A photo or camera file cannot be read
         - Freeze, crash or very slow analysis
         - Export
-        - Installing selo or the Maximum models
+        - Installing selo or downloading its AI models
         - Something else
     validations:
       required: true

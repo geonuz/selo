@@ -21,7 +21,6 @@ import { GITHUB_URL } from '@/lib/links'
 import { UpdateSettings } from '@/components/update/UpdateSettings'
 import { playSound } from '@/lib/sound'
 import { useAppStore, type SettingsTab } from '@/store/app-store'
-import { usePackStore } from '@/store/pack-store'
 import { usePrefsStore } from '@/store/prefs-store'
 
 const NAV: { tab: SettingsTab; icon: LucideIcon }[] = [
@@ -143,7 +142,6 @@ function AnalysisPanel() {
   const t = useT()
   const stored = useAppStore((s) => s.settings?.cull)
   const update = useAppStore((s) => s.updateSettings)
-  const pack = usePackStore((s) => s.pack)
   if (!stored) return null
   const cull = normalizeCriteria(stored)
   const change = (patch: Partial<CullSettings>) => void update({ cull: { ...cull, ...patch } })
@@ -152,12 +150,10 @@ function AnalysisPanel() {
     <div>
       <PanelTitle>{t('settings.nav.analysis')}</PanelTitle>
       <p className="mb-5 max-w-[520px] text-pretty text-[13px] leading-snug text-default-500">{t('settings.analysis.intro')}</p>
-      {pack && (
-        <div className="mb-6">
-          <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-default-400">{t('settings.analysis.precision.title')}</h4>
-          <PrecisionChoice />
-        </div>
-      )}
+      <div className="mb-6">
+        <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-default-400">{t('settings.analysis.precision.title')}</h4>
+        <PrecisionChoice />
+      </div>
       <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-default-400">{t('preAnalysis.sensitivity')}</h4>
       <SensitivityPicker value={cull.sensitivity} onChange={(sensitivity) => change({ sensitivity })} />
       <div className="mt-4">

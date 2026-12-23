@@ -38,7 +38,7 @@ through one contract.
 | `pipeline.rs` | The analysis: decode, measure, store, decide |
 | `query.rs` | Event words the search model does not know, into English |
 | `export.rs`, `export/` | File list, CSV, contact sheet, ZIP, copy, XMP, moving the rejects |
-| `modelpack.rs`, `modelpack/` | Downloading and checking the Maximum pack |
+| `modelpack.rs`, `modelpack/` | Downloading and checking the AI models |
 | `stats.rs` | Statistics across every project |
 | `settings.rs`, `system.rs` | Settings; cores, memory, background priority, keeping the computer awake |
 | `view.rs`, `commands.rs` | The JSON of the contract and its dispatcher |
@@ -95,7 +95,7 @@ the preview cache and the folders the user opened.
 | What | Where |
 | --- | --- |
 | Library: projects, measures, marks, settings | `%APPDATA%\app.selo.desktop\library.sqlite` |
-| Maximum pack | `%APPDATA%\app.selo.desktop\models\maximum\` |
+| AI models | `%APPDATA%\app.selo.desktop\models\` |
 | Thumbnails | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
 | Log, 5 MB, 3 rotations kept | `%LOCALAPPDATA%\app.selo.desktop\logs\selo.log` |
 
@@ -107,7 +107,7 @@ A portable copy updates itself (`src-tauri/src/updates/portable.rs`): it unpacks
 the signed ZIP in `.update\`, runs the new `selo.exe --self-check`, then renames
 the old files into `.update\` and the new ones into place. If a file cannot be
 replaced, all of them go back. The next start deletes `.update\`. Files the ZIP
-does not have stay, except the models listed in the old `models\manifest.json`.
+does not have stay.
 
 The log file holds only the records of the models and the start-up. Photo and
 folder names never reach it.

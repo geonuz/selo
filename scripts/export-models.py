@@ -7,23 +7,23 @@ third-party private buckets, selo maintainers and contributors can reproduce
 every converted ONNX model directly from upstream weights:
 
   1. face_blendshapes_v2.onnx        (Google MediaPipe, Apache-2.0)
-  2. retinaface-r50-w16.onnx         (biubug6/Pytorch_Retinaface via facexlib, MIT)
-  3. rfdetr-seg-small-384-w16.onnx   (Roboflow RF-DETR-Seg Small, Apache-2.0)
+  2. retinaface-r50-fp16.onnx         (biubug6/Pytorch_Retinaface via facexlib, MIT)
+  3. rfdetr-seg-small-384-fp16.onnx   (Roboflow RF-DETR-Seg Small, Apache-2.0)
   4. siglip2-b16-text-fp16-i8.onnx   (Google SigLIP 2 B/16-224 text, Apache-2.0)
-  5. dinov2-base-w16.onnx            (Meta DINOv2 ViT-B/14, Apache-2.0)
+  5. dinov2-base-fp16.onnx            (Meta DINOv2 ViT-B/14, Apache-2.0)
 
 Usage:
   pip install -r scripts/export-models.requirements.txt
   python scripts/export-models.py --target all --out-dir models --update-manifest
   python scripts/export-models.py --target blendshapes --out-dir models
-  python scripts/export-models.py --target retinaface --out-dir models/maximum
-  python scripts/export-models.py --target rfdetr --out-dir models/maximum
+  python scripts/export-models.py --target retinaface --out-dir models
+  python scripts/export-models.py --target rfdetr --out-dir models
   python scripts/export-models.py --target siglip2 --out-dir models
-  python scripts/export-models.py --target dinov2 --out-dir models/maximum
+  python scripts/export-models.py --target dinov2 --out-dir models
 
 After exporting, verify correlation against reference outputs with:
   cargo test -p cull-ml --test models
-  cargo run -p cull-ml --example maximum_check -- models/maximum
+  cargo run -p cull-ml --example maximum_check -- models
 """
 
 from __future__ import annotations
@@ -85,52 +85,27 @@ def download(url: str, dest: Path) -> Path:
     return dest
 
 
-def pack_weights_fp16(onnx_path: Path, out_path: Path, min_elements: int = 1024) -> None:
+def to_fp16(onnx_path: Path, out_path: Path, shape: list[int] | None = None, keep_fp32: str | None = None) -> None:
     """
-    Store large fp32 initializers as fp16 and insert Cast(FLOAT16 -> FLOAT) nodes
-    so weights take ~50% disk space while keeping full fp32 compute precision.
+    Fold the constants, for one input size when `shape` is given, and compute in fp16: half the
+    size, and much faster on a GPU. Inputs and outputs stay fp32, and so do the nodes whose name
+    starts with `keep_fp32`.
     """
-    import numpy as np
     import onnx
-    from onnx import TensorProto, helper, numpy_helper
+    from onnxruntime.transformers.float16 import DEFAULT_OP_BLOCK_LIST, convert_float_to_float16
+    from onnxsim import simplify
 
     model = onnx.load(str(onnx_path))
-    graph = model.graph
-    new_inits = []
-    cast_nodes = []
-    converted = 0
-
-    for init in graph.initializer:
-        if init.data_type == TensorProto.FLOAT:
-            arr = numpy_helper.to_array(init)
-            if arr.size >= min_elements and np.all(np.isfinite(arr)):
-                max_abs = float(np.max(np.abs(arr))) if arr.size else 0.0
-                if max_abs < 65000.0:
-                    fp16_name = f"{init.name}__fp16"
-                    fp16_arr = arr.astype(np.float16)
-                    new_inits.append(numpy_helper.from_array(fp16_arr, name=fp16_name))
-                    cast_nodes.append(
-                        helper.make_node(
-                            "Cast",
-                            inputs=[fp16_name],
-                            outputs=[init.name],
-                            to=TensorProto.FLOAT,
-                            name=f"Cast_{init.name}",
-                        )
-                    )
-                    converted += 1
-                    continue
-        new_inits.append(init)
-
-    del graph.initializer[:]
-    graph.initializer.extend(new_inits)
-    for node in reversed(cast_nodes):
-        graph.node.insert(0, node)
-
-    onnx.checker.check_model(model)
+    model, same = simplify(model, overwrite_input_shapes={model.graph.input[0].name: shape} if shape else None)
+    if not same:
+        raise RuntimeError(f"{onnx_path.name}: the simplified model gives other results")
+    kept = [n.name for n in model.graph.node if keep_fp32 and n.name.startswith(keep_fp32)]
+    # Coordinates and rankings need fp32.
+    ops = [*DEFAULT_OP_BLOCK_LIST, "GridSample", "Sin", "Cos", "Exp", "Pow"] if keep_fp32 else None
+    model = convert_float_to_float16(model, keep_io_types=True, node_block_list=kept, op_block_list=ops)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model, str(out_path))
-    print(f"  [w16] converted {converted} initializers -> {out_path.name} ({out_path.stat().st_size / 1e6:.1f} MB)")
+    print(f"  [fp16] {out_path.name} ({out_path.stat().st_size / 1e6:.1f} MB)")
 
 
 def export_blendshapes(out_dir: Path, work_dir: Path) -> Path:
@@ -197,7 +172,7 @@ def export_blendshapes(out_dir: Path, work_dir: Path) -> Path:
 
 
 def export_retinaface(out_dir: Path, work_dir: Path) -> Path:
-    """Export biubug6/Pytorch_Retinaface ResNet-50 -> retinaface-r50-w16.onnx (MIT)."""
+    """Export biubug6/Pytorch_Retinaface ResNet-50 -> retinaface-r50-fp16.onnx (MIT)."""
     import torch
     import torch.nn as nn
 
@@ -248,14 +223,14 @@ def export_retinaface(out_dir: Path, work_dir: Path) -> Path:
         do_constant_folding=True,
     )
 
-    dest = out_dir / "retinaface-r50-w16.onnx"
-    pack_weights_fp16(fp32_path, dest)
+    dest = out_dir / "retinaface-r50-fp16.onnx"
+    to_fp16(fp32_path, dest)
     print(f"  [done] {dest} ({dest.stat().st_size / 1e6:.2f} MB, sha256={sha256_file(dest)[:12]}...)")
     return dest
 
 
 def export_rfdetr(out_dir: Path, work_dir: Path) -> Path:
-    """Export Roboflow RF-DETR-Seg Small (384x384) -> rfdetr-seg-small-384-w16.onnx (Apache-2.0)."""
+    """Export Roboflow RF-DETR-Seg Small (384x384) -> rfdetr-seg-small-384-fp16.onnx (Apache-2.0)."""
     import torch
 
     print("\n=== Roboflow RF-DETR-Seg Small (Apache-2.0) ===")
@@ -279,8 +254,8 @@ def export_rfdetr(out_dir: Path, work_dir: Path) -> Path:
         do_constant_folding=True,
     )
 
-    dest = out_dir / "rfdetr-seg-small-384-w16.onnx"
-    pack_weights_fp16(fp32_path, dest)
+    dest = out_dir / "rfdetr-seg-small-384-fp16.onnx"
+    to_fp16(fp32_path, dest, keep_fp32="/transformer")
     print(f"  [done] {dest} ({dest.stat().st_size / 1e6:.2f} MB, sha256={sha256_file(dest)[:12]}...)")
     return dest
 
@@ -326,8 +301,8 @@ def export_siglip2_text(out_dir: Path, work_dir: Path) -> Path:
 
 def export_dinov2(out_dir: Path, work_dir: Path) -> Path:
     print("\n=== Meta DINOv2 ViT-B/14 (Apache-2.0) ===")
-    dest = out_dir / "dinov2-base-w16.onnx"
-    pack_weights_fp16(download(DINOV2_URL, work_dir / "dinov2-base-fp32.onnx"), dest)
+    dest = out_dir / "dinov2-base-fp16.onnx"
+    to_fp16(download(DINOV2_URL, work_dir / "dinov2-base-fp32.onnx"), dest, shape=[1, 3, 224, 224])
     return dest
 
 
@@ -354,7 +329,7 @@ def main() -> None:
         "--out-dir",
         type=Path,
         default=ROOT / "models",
-        help="Base output directory (default: models/; maximum models go to <out-dir>/maximum/)",
+        help="Output directory (default: models/)",
     )
     parser.add_argument(
         "--work-dir",
@@ -380,17 +355,16 @@ def main() -> None:
     exported: dict[str, Path] = {}
     try:
         out_dir = args.out_dir.resolve()
-        max_dir = out_dir / "maximum" if args.target == "all" else out_dir
         if args.target in ("blendshapes", "all"):
             exported["face-blendshapes"] = export_blendshapes(out_dir, work_dir)
         if args.target in ("retinaface", "all"):
-            exported["retinaface-r50"] = export_retinaface(max_dir, work_dir)
+            exported["retinaface-r50"] = export_retinaface(out_dir, work_dir)
         if args.target in ("rfdetr", "all"):
-            exported["rfdetr-seg-s"] = export_rfdetr(max_dir, work_dir)
+            exported["rfdetr-seg-s"] = export_rfdetr(out_dir, work_dir)
         if args.target in ("siglip2", "all"):
             exported["siglip2-text"] = export_siglip2_text(out_dir, work_dir)
         if args.target in ("dinov2", "all"):
-            exported["dinov2-b14"] = export_dinov2(max_dir, work_dir)
+            exported["dinov2-b14"] = export_dinov2(out_dir, work_dir)
 
         if args.update_manifest and exported:
             update_manifest(exported)

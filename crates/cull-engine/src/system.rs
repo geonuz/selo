@@ -1,5 +1,8 @@
 use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::SystemInformation::{
+    GetLogicalProcessorInformationEx, GlobalMemoryStatusEx, RelationProcessorCore, MEMORYSTATUSEX,
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+};
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
 };
@@ -34,6 +37,27 @@ pub fn total_memory_bytes() -> Option<u64> {
 
 pub fn cpu_cores() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)
+}
+
+/// Two photos at once on the two threads of a core take longer than one after the other.
+pub fn physical_cores() -> usize {
+    let mut len = 0u32;
+    // SAFETY: without a buffer the call only writes the size it needs.
+    unsafe { GetLogicalProcessorInformationEx(RelationProcessorCore, std::ptr::null_mut(), &mut len) };
+    // u64 for the alignment of the records.
+    let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+    let base = buf.as_mut_ptr();
+    // SAFETY: `buf` holds `len` bytes.
+    if unsafe { GetLogicalProcessorInformationEx(RelationProcessorCore, base.cast(), &mut len) } == 0 {
+        return cpu_cores();
+    }
+    let (mut at, mut cores) = (0, 0);
+    while at < len as usize {
+        // SAFETY: Windows wrote whole records, one per core; `Size` leads to the next one.
+        at += unsafe { (*base.cast::<u8>().add(at).cast::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>()).Size } as usize;
+        cores += 1;
+    }
+    cores.clamp(1, cpu_cores())
 }
 
 pub fn arch() -> &'static str {

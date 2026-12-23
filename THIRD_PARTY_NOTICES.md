@@ -23,7 +23,7 @@ Sources, sizes and checksums are in `models/manifest.json`.
 | [RetinaFace ResNet-50](https://github.com/biubug6/Pytorch_Retinaface) | biubug6 | MIT |
 
 Changes made to these files (`scripts/export-models.py`): RF-DETR-Seg and
-RetinaFace are exported to ONNX, they and DINOv2 have their weights stored in
+RetinaFace are exported to ONNX, they and DINOv2 are converted to
 fp16, and the word table of the SigLIP 2 text model is stored in int8. The LAION
 V2 predictor itself is not shipped: it taught the aesthetic score of selo
 (`scripts/siglip-constants.py`), on the photos of

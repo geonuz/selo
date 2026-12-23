@@ -11,14 +11,15 @@ mod siglip;
 pub use cull_types::Precision;
 pub use manifest::{arch, sha256_file};
 pub use maximum::{
-    check_file_outputs, check_model_file, check_references, maximum_pack_files, MaximumModels, PackFile, References,
+    check_file_outputs, check_model_file, check_references, model_files, MaximumModels, PackFile, References,
 };
+pub use runtime::accelerator;
 
 pub use cull_types::HeadPose;
 use cull_types::{FaceObservation, MlObservations, NormPoint, NormRect};
 use image::RgbImage;
 use imgproc::{fit_long_side, resize, RgbView};
-use runtime::{build_first, default_pool_size, ModelOpts, ModelSource, Provider, SessionPool};
+use runtime::{build_first, default_pool_size, gpu_or_cpu, ModelOpts, ModelSource, Provider, SessionPool};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -112,8 +113,6 @@ const _: () = {
     assert_send_sync::<ModelSet>();
 };
 
-const ACCEL_POOL_SIZE: usize = 2;
-
 fn guard<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(r) => r,
@@ -130,6 +129,10 @@ impl ModelSet {
         manifest::set_cache_dir(opts.checksum_cache_dir.clone());
         let intra = opts.intra_threads.clamp(1, 64);
         let cpu_pool = default_pool_size();
+        let pool = |label, src, dims| {
+            let cpu = ModelOpts { dims, ..ModelOpts::cpu(intra) };
+            gpu_or_cpu(label, src, opts.acceleration, &cpu, cpu_pool)
+        };
         let mut tags: Vec<String> = Vec::new();
 
         for e in manifest::entries()?.iter().filter(|e| e.required) {
@@ -141,20 +144,18 @@ impl ModelSet {
         let yunet = manifest::load_verified(dir, "yunet")?.ok_or_else(|| {
             MlError::MissingModel(manifest::entry("yunet").map(|e| e.file.clone()).unwrap_or_default())
         })?;
-        let patched: Arc<[u8]> = onnx_patch::make_spatial_dims_dynamic(&yunet.bytes, "input")?.into();
-        let (first, spec) =
-            build_first("yunet", ModelSource::Memory(patched.clone()), Some(&patched), &ModelOpts::cpu(intra))?;
-        let faces = faces::FaceDetector { pool: SessionPool::new(first, spec, None, cpu_pool) };
+        let patched = onnx_patch::make_spatial_dims_dynamic(&yunet.bytes, "input")?;
+        let src = ModelSource::Memory(patched.into());
+        // Fast enough on the CPU, and DirectML refuses photos of several shapes.
+        let (first, spec) = build_first("yunet", src, None, &ModelOpts::cpu(intra))?;
+        let faces = faces::FaceDetector { pool: SessionPool::new(Some(first), spec, None, cpu_pool) };
         tags.push(yunet.entry.tag.clone());
         drop(yunet);
 
         let eyes = match manifest::load_verified(dir, "face-mesh")? {
             Some(m) => {
-                let bytes: Arc<[u8]> = m.bytes.into();
-                let (first, spec) =
-                    build_first("face-mesh", ModelSource::Memory(bytes.clone()), Some(&bytes), &ModelOpts::cpu(intra))?;
                 tags.push(format!("{}-{}", m.entry.tag, eyes::ALGO_TAG));
-                Some(eyes::EyeModel { pool: SessionPool::new(first, spec, None, cpu_pool) })
+                Some(eyes::EyeModel { pool: pool("face-mesh", ModelSource::Memory(m.bytes.into()), eyes::DIMS)? })
             }
             None => {
                 log::warn!("cull-ml: face mesh model missing: no eye state");
@@ -168,7 +169,7 @@ impl ModelSet {
                 let src = ModelSource::Memory(bytes.clone());
                 let (first, spec) = build_first("face-blendshapes", src, Some(&bytes), &ModelOpts::cpu(intra))?;
                 tags.push(format!("{}-{}", m.entry.tag, expression::ALGO_TAG));
-                Some(expression::ExpressionModel { pool: SessionPool::new(first, spec, None, cpu_pool) })
+                Some(expression::ExpressionModel { pool: SessionPool::new(Some(first), spec, None, cpu_pool) })
             }
             (Some(_), None) => {
                 log::warn!("cull-ml: face blendshapes model missing: eye state from the eye aspect ratio");
@@ -179,24 +180,7 @@ impl ModelSet {
 
         let mut vision = None;
         if let Some((entry, path)) = manifest::verify_file(dir, "siglip2-vision")? {
-            let src = ModelSource::File(path);
-            let mut built = None;
-            if cfg!(feature = "directml") && opts.acceleration == Acceleration::Auto {
-                let o = ModelOpts { provider: Provider::DirectMl, ..ModelOpts::cpu(intra) };
-                match build_first("siglip2-vision", src.clone(), None, &o) {
-                    Ok((first, spec)) => built = Some(SessionPool::new(first, spec, None, ACCEL_POOL_SIZE)),
-                    Err(e) => log::warn!("cull-ml: no accelerator for SigLIP 2 ({e}), using the CPU"),
-                }
-            }
-            let pool = match built {
-                Some(pool) => pool,
-                None => {
-                    let prepacked = ort::session::builder::PrepackedWeights::new();
-                    let o = ModelOpts { prepacked: Some(&prepacked), ..ModelOpts::cpu(intra) };
-                    let (first, spec) = build_first("siglip2-vision", src, None, &o)?;
-                    SessionPool::new(first, spec, Some(prepacked), cpu_pool)
-                }
-            };
+            let pool = pool("siglip2-vision", ModelSource::File(path), siglip::DIMS)?;
             vision = Some((siglip::Vision { pool }, format!("{}-{}", entry.tag, siglip::ALGO_TAG)));
         } else {
             log::warn!("cull-ml: SigLIP 2 image model missing: no embeddings, no aesthetic score");

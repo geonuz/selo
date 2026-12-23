@@ -816,7 +816,6 @@ mod tests {
             data_dir: tmp.path().join("data"),
             cache_dir: tmp.path().join("cache"),
             models_dir: tmp.path().join("no-models"),
-            pack_dir: None,
             url_mapper: Arc::new(|p: &Path| p.display().to_string()),
             events: Arc::new(crate::NullSink),
         })

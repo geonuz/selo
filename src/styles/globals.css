@@ -81,6 +81,10 @@ html {
   text-rendering: optimizeLegibility;
 }
 
+html[lang='ko'] {
+  word-break: keep-all;
+}
+
 body {
   margin: 0;
   overflow: hidden;

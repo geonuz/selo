@@ -137,7 +137,7 @@ mod tests {
         };
         let (first, spec) =
             build_first("face-blendshapes", ModelSource::Memory(m.bytes.into()), None, &ModelOpts::cpu(1)).unwrap();
-        let model = ExpressionModel { pool: SessionPool::new(first, spec, None, 1) };
+        let model = ExpressionModel { pool: SessionPool::new(Some(first), spec, None, 1) };
         let v: serde_json::Value =
             serde_json::from_str(include_str!("../tests/data/face_blendshapes_v2.testvec.json")).unwrap();
         let subset: Vec<usize> = serde_json::from_value(v["subset"].clone()).unwrap();

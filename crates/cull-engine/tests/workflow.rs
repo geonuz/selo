@@ -84,7 +84,6 @@ fn full_workflow_without_models() {
         data_dir: tmp.path().join("data"),
         cache_dir: tmp.path().join("data/cache"),
         models_dir: tmp.path().join("no-models"),
-        pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: events.clone(),
     })
@@ -134,7 +133,6 @@ fn full_workflow_without_models() {
     let fallback = engine.analyze_blocking(&project.id, CullSettings::default()).unwrap();
     assert_eq!(fallback.precision, Precision::Standard);
     assert!(!engine.maximum_ready());
-    assert_eq!(engine.remove_model_pack().unwrap().state, cull_engine::modelpack::ModelPackState::Absent);
 
     let strict = CullSettings { sensitivity: Sensitivity::Strict, ..CullSettings::default() };
     let rec = engine.recompute(&project.id, strict.clone()).unwrap();
@@ -249,7 +247,6 @@ fn new_projects_start_from_the_default_criteria() {
         data_dir: tmp.path().join("data"),
         cache_dir: tmp.path().join("data/cache"),
         models_dir: tmp.path().join("no-models"),
-        pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: Arc::new(Recorder::default()),
     };
@@ -292,7 +289,6 @@ fn engine_in(dir: &Path) -> Arc<Engine> {
         data_dir: dir.join("data"),
         cache_dir: dir.join("data/cache"),
         models_dir: dir.join("no-models"),
-        pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: Arc::new(Recorder::default()),
     })
@@ -387,7 +383,6 @@ fn camera_ratings_become_the_photographers_marks() {
         data_dir: tmp.path().join("data"),
         cache_dir: tmp.path().join("data/cache"),
         models_dir: tmp.path().join("no-models"),
-        pack_dir: None,
         url_mapper: Arc::new(|p: &Path| format!("file://{}", p.display())),
         events: events.clone(),
     };

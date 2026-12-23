@@ -2,8 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "resources": {
-      "../models/*.onnx": "models/",
-      "../models/*.json": "models/",
       "../LICENSE": "./",
       "../THIRD_PARTY_NOTICES.md": "./"
     }

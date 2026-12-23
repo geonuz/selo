@@ -191,32 +191,25 @@ describe('mock engine', () => {
     expect(await api.setSettings({ background: false })).toMatchObject({ background: false })
   })
 
-  it('downloads the Maximum pack, pauses, resumes and removes it', async () => {
-    const api = engine()
+  it('downloads the models at the first launch, pauses and resumes', async () => {
+    const api = engine('mockPack=absent')
     const states: string[] = []
     api.on('model-pack', (pack) => states.push(pack.state.status))
     expect((await api.modelPack()).state.status).toBe('absent')
-    expect((await api.appInfo()).capabilities.maximum).toBe(false)
+    expect((await api.appInfo()).modelsReady).toBe(false)
     await api.downloadModelPack()
     await until(() => states.includes('downloading'))
     const paused = await api.cancelModelPack()
     expect(paused.state).toMatchObject({ status: 'failed', code: 'cancelled' })
     await api.downloadModelPack()
     await until(() => states.at(-1) === 'ready', 20_000)
-    expect((await api.appInfo()).capabilities.maximum).toBe(true)
-    expect((await api.removeModelPack()).state.status).toBe('absent')
+    expect(await api.appInfo()).toMatchObject({ modelsReady: true, capabilities: { maximum: true } })
   }, 30_000)
 
-  it('analyses in maximum precision once the pack is ready', async () => {
-    const api = engine()
-    await api.setSettings({ precision: 'maximum' })
-    const [project] = await api.listProjects()
-    const done = waitFor(api, 'analysis-done')
-    await api.startAnalysis(project.id, project.settings)
-    expect((await done).precision).toBe('standard')
-
-    const ready = engine('mockPack=ready')
+  it('analyses in maximum precision', async () => {
+    const ready = engine()
     await ready.setSettings({ precision: 'maximum' })
+    const [project] = await ready.listProjects()
     const stages: string[] = []
     ready.on('analysis-progress', (p) => stages.at(-1) !== p.stage && stages.push(p.stage))
     const maxDone = waitFor(ready, 'analysis-done', 25_000)

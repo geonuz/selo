@@ -1,7 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, Check, ChevronDown, Copy, Download, Pause, Play, RotateCcw } from 'lucide-react'
+import { AlertCircle, ChevronDown, Copy, Download, Pause, Play, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { cn } from '@/lib/cn'
 import type { ModelPack, ModelPackState } from '@/lib/contract'
 import { formatBytes, formatDuration, formatPercent } from '@/lib/format'
@@ -12,13 +11,13 @@ import { useAppStore } from '@/store/app-store'
 import { packSpaceNeeded, usePackStore } from '@/store/pack-store'
 import { notifyError } from '@/lib/notify-error'
 
-export function packProgress(state: ModelPackState): number | null {
+function packProgress(state: ModelPackState): number | null {
   if (state.status === 'downloading' || state.status === 'failed') return state.totalBytes > 0 ? state.receivedBytes / state.totalBytes : 0
   if (state.status === 'preparing') return 1
   return null
 }
 
-export function PackBar({ state, className }: { state: ModelPackState; className?: string }) {
+function PackBar({ state, className }: { state: ModelPackState; className?: string }) {
   const progress = packProgress(state)
   if (progress === null) return null
   const moving = state.status === 'downloading' || state.status === 'preparing'
@@ -38,125 +37,114 @@ export function PackBar({ state, className }: { state: ModelPackState; className
 
 const ICON = { initial: { opacity: 0, scale: 0.25, filter: 'blur(4px)' }, animate: { opacity: 1, scale: 1, filter: 'blur(0px)' }, exit: { opacity: 0, scale: 0.25, filter: 'blur(4px)' } }
 
-export function PackStatus({ pack, wanted, removable = false, className }: { pack: ModelPack; wanted: boolean; removable?: boolean; className?: string }) {
+/** The download of the AI models, until they are ready. */
+export function PackStatus({ className }: { className?: string }) {
+  const pack = usePackStore((s) => s.pack)
+  return pack && <Status pack={pack} className={className} />
+}
+
+function Status({ pack, className }: { pack: ModelPack; className?: string }) {
   const t = useT()
   const download = usePackStore((s) => s.download)
   const pause = usePackStore((s) => s.pause)
-  const remove = usePackStore((s) => s.remove)
-  const [confirm, setConfirm] = useState(false)
   const [details, setDetails] = useState(false)
   const appInfo = useAppStore((s) => s.appInfo)
   const { state } = pack
-  const failure = state.status === 'failed' && state.code !== 'cancelled' && state.code !== 'updateRequired' ? packFailureDetails(state, appInfo) : null
+  const failure = state.status === 'failed' && state.code !== 'cancelled' ? packFailureDetails(state, appInfo) : null
   const copyDetails = async () => {
     if (!failure) return
     try {
       await navigator.clipboard.writeText(failure)
-      notify({ title: t('settings.analysis.precision.detailsCopied'), tone: 'success', timeout: 2000 })
+      notify({ title: t('models.detailsCopied'), tone: 'success', timeout: 2000 })
     } catch (error) {
       notifyError(error)
     }
   }
   const line = describe(t, pack)
-  const show = state.status !== 'absent' && (state.status !== 'ready' || removable)
-  const waiting = wanted && state.status !== 'ready'
+  const show = state.status !== 'ready'
 
   const action = (() => {
     switch (state.status) {
       case 'downloading':
-        return { label: t('settings.analysis.precision.pause'), icon: Pause, run: pause }
+        return { label: t('models.pause'), icon: Pause, run: pause }
       case 'failed':
-        if (state.code === 'updateRequired') return { label: t('settings.analysis.precision.update'), icon: Download, run: download }
         return state.code === 'cancelled'
-          ? { label: t('settings.analysis.precision.resume'), icon: Play, run: download }
-          : { label: t('settings.analysis.precision.retry'), icon: RotateCcw, run: download }
-      case 'ready':
-        return removable ? { label: t('settings.analysis.precision.remove'), icon: null, run: async () => setConfirm(true) } : null
+          ? { label: t('models.resume'), icon: Play, run: download }
+          : { label: t('models.retry'), icon: RotateCcw, run: download }
+      case 'absent':
+        return { label: t('models.download'), icon: Download, run: download }
       default:
         return null
     }
   })()
 
-  const problem = state.status === 'failed' && state.code !== 'cancelled' && state.code !== 'updateRequired'
-  const iconName = state.status === 'ready' ? 'check' : problem ? 'alert' : 'download'
-  const Icon = { check: Check, alert: AlertCircle, download: Download }[iconName]
-  const tone = problem ? 'text-warning' : state.status === 'ready' ? 'text-success' : 'text-[#f0ca8e]'
+  const problem = state.status === 'failed' && state.code !== 'cancelled'
+  const iconName = problem ? 'alert' : 'download'
+  const Icon = { alert: AlertCircle, download: Download }[iconName]
+  const tone = problem ? 'text-warning' : 'text-[#f0ca8e]'
 
   return (
-    <>
-      <AnimatePresence initial={false}>
-        {show && (
-          <motion.div
-            key="status"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
-            className="overflow-hidden"
-          >
-            <div className={cn('flex items-center gap-3 pt-3', className)} role="status" aria-live="polite">
-              <span className={cn('relative flex size-4 shrink-0 items-center justify-center', tone)}>
-                <AnimatePresence initial={false} mode="popLayout">
-                  <motion.span key={iconName} {...ICON} transition={{ type: 'spring', duration: 0.3, bounce: 0 }} className="flex">
-                    <Icon className="size-4" strokeWidth={2} />
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="tabular truncate text-[13px] text-foreground/90">{line}</p>
-                {waiting && <p className="text-[11px] text-default-500">{t('settings.analysis.precision.meanwhile')}</p>}
-                {failure && (
-                  <button
-                    type="button"
-                    onClick={() => setDetails((d) => !d)}
-                    aria-expanded={details}
-                    className="focus-ring mt-0.5 inline-flex items-center gap-1 rounded text-[11px] text-default-500 transition-colors duration-150 hover:text-foreground"
-                  >
-                    {t('settings.analysis.precision.details')}
-                    <ChevronDown className={cn('size-3 transition-transform duration-150', details && 'rotate-180')} />
-                  </button>
-                )}
-              </div>
-              {action && (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          key="status"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
+          className="overflow-hidden"
+        >
+          <div className={cn('flex items-center gap-3 pt-3', className)} role="status" aria-live="polite">
+            <span className={cn('relative flex size-4 shrink-0 items-center justify-center', tone)}>
+              <AnimatePresence initial={false} mode="popLayout">
+                <motion.span key={iconName} {...ICON} transition={{ type: 'spring', duration: 0.3, bounce: 0 }} className="flex">
+                  <Icon className="size-4" strokeWidth={2} />
+                </motion.span>
+              </AnimatePresence>
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="tabular text-pretty text-[13px] text-foreground/90">{line}</p>
+              {!problem && <p className="text-[11px] text-default-500">{t('models.once')}</p>}
+              <PackBar state={state} className="mt-1.5" />
+              {failure && (
                 <button
                   type="button"
-                  onClick={() => void action.run()}
-                  className={cn(
-                    'focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-[background-color,color,scale] duration-150 active:scale-[0.96]',
-                    state.status === 'ready' ? 'text-default-500 hover:bg-danger/10 hover:text-danger' : 'bg-white/[0.06] text-foreground hover:bg-white/[0.1]',
-                  )}
+                  onClick={() => setDetails((d) => !d)}
+                  aria-expanded={details}
+                  className="focus-ring mt-0.5 inline-flex items-center gap-1 rounded text-[11px] text-default-500 transition-colors duration-150 hover:text-foreground"
                 >
-                  {action.icon && <action.icon className="size-3.5" />}
-                  {action.label}
+                  {t('models.details')}
+                  <ChevronDown className={cn('size-3 transition-transform duration-150', details && 'rotate-180')} />
                 </button>
               )}
             </div>
-            {failure && details && (
-              <div className="mt-2 flex items-start gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2">
-                <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-snug text-default-400 select-text">{failure}</pre>
-                <button
-                  type="button"
-                  onClick={() => void copyDetails()}
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-[11px] font-medium text-foreground transition-[background-color,scale] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
-                >
-                  <Copy className="size-3" />
-                  {t('settings.analysis.precision.copyDetails')}
-                </button>
-              </div>
+            {action && (
+              <button
+                type="button"
+                onClick={() => void action.run()}
+                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium bg-white/[0.06] text-foreground transition-[background-color,scale] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
+              >
+                <action.icon className="size-3.5" />
+                {action.label}
+              </button>
             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <ConfirmDialog
-        open={confirm}
-        title={t('settings.analysis.precision.removeTitle')}
-        body={t('settings.analysis.precision.removeBody', { size: formatBytes(pack.diskBytes) })}
-        confirmLabel={t('settings.analysis.precision.remove')}
-        danger
-        onConfirm={() => void remove()}
-        onClose={() => setConfirm(false)}
-      />
-    </>
+          </div>
+          {failure && details && (
+            <div className="mt-2 flex items-start gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2">
+              <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-snug text-default-400 select-text">{failure}</pre>
+              <button
+                type="button"
+                onClick={() => void copyDetails()}
+                className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2.5 text-[11px] font-medium text-foreground transition-[background-color,scale] duration-150 hover:bg-white/[0.1] active:scale-[0.96]"
+              >
+                <Copy className="size-3" />
+                {t('models.copyDetails')}
+              </button>
+            </div>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 
@@ -164,26 +152,25 @@ function describe(t: ReturnType<typeof useT>, pack: ModelPack): string {
   const { state } = pack
   switch (state.status) {
     case 'absent':
-      return t('settings.analysis.precision.toDownload', { size: formatBytes(pack.sizeBytes) })
+      return t('models.toDownload', { size: formatBytes(pack.sizeBytes) })
     case 'downloading': {
-      const done = t('settings.analysis.precision.downloading', { received: formatBytes(state.receivedBytes), total: formatBytes(state.totalBytes) })
+      const done = t('models.downloading', { received: formatBytes(state.receivedBytes), total: formatBytes(state.totalBytes) })
       const left = state.bytesPerSecond ? ((state.totalBytes - state.receivedBytes) / state.bytesPerSecond) * 1000 : null
-      return left !== null && left > 1000 ? `${done} · ${t('settings.analysis.precision.left', { time: formatDuration(left) })}` : done
+      return left !== null && left > 1000 ? `${done} · ${t('models.left', { time: formatDuration(left) })}` : done
     }
     case 'preparing':
-      return t('settings.analysis.precision.preparing')
+      return t('models.preparing')
     case 'ready':
-      return t('settings.analysis.precision.installed', { size: formatBytes(pack.diskBytes) })
+      return t('models.ready')
     case 'failed': {
-      if (state.code === 'updateRequired') return t('settings.analysis.precision.updateRequired', { size: formatBytes(Math.max(0, state.totalBytes - state.receivedBytes)) })
-      if (state.code === 'cancelled') return t('settings.analysis.precision.paused', { percent: formatPercent(state.totalBytes ? state.receivedBytes / state.totalBytes : 0) })
-      if (state.code === 'offline') return t('settings.analysis.precision.failedOffline')
-      if (state.code === 'diskFull') return t('settings.analysis.precision.failedDisk', { size: formatBytes(packSpaceNeeded(pack)) })
-      if (state.code === 'checksum') return t('settings.analysis.precision.failedChecksum')
-      if (state.code === 'notFound') return t('settings.analysis.precision.failedUnavailable')
-      if (state.code === 'checkFailed') return t('settings.analysis.precision.failedCheck')
-      if (state.code === 'unsupported') return t('settings.analysis.precision.failedUnsupported')
-      return t('settings.analysis.precision.failed')
+      if (state.code === 'cancelled') return t('models.paused', { percent: formatPercent(state.totalBytes ? state.receivedBytes / state.totalBytes : 0) })
+      if (state.code === 'offline') return t('models.failedOffline')
+      if (state.code === 'diskFull') return t('models.failedDisk', { size: formatBytes(packSpaceNeeded(pack)) })
+      if (state.code === 'checksum') return t('models.failedChecksum')
+      if (state.code === 'notFound') return t('models.failedUnavailable')
+      if (state.code === 'checkFailed') return t('models.failedCheck')
+      if (state.code === 'unsupported') return t('models.failedUnsupported')
+      return t('models.failed')
     }
   }
 }

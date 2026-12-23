@@ -1,7 +1,7 @@
 //! pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]
 //!                    [--precision standard|maximum] [--threads N] [--background]
 //! pelli-cull serve [--port 4317]
-//! Both take --data-dir, --models-dir and --maximum-dir.
+//! Both take --data-dir and --models-dir.
 
 mod bridge;
 
@@ -45,31 +45,22 @@ impl Args {
 }
 
 fn takes_value(flag: &str) -> bool {
-    matches!(
-        flag,
-        "sensitivity" | "data-dir" | "models-dir" | "port" | "keep" | "precision" | "threads" | "maximum-dir"
-    )
+    matches!(flag, "sensitivity" | "data-dir" | "models-dir" | "port" | "keep" | "precision" | "threads")
 }
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]\n                     [--precision standard|maximum] [--threads N] [--background]\n      batch analysis in the terminal\n  pelli-cull serve [--port 4317]\n      HTTP dev bridge for the UI\n\noptions: --data-dir <dir> --models-dir <dir> --maximum-dir <dir>"
+        "usage:\n  pelli-cull analyze <folder> [--sensitivity strict|balanced|lenient] [--keep N] [--json] [--flat]\n                     [--precision standard|maximum] [--threads N] [--background]\n      batch analysis in the terminal\n  pelli-cull serve [--port 4317]\n      HTTP dev bridge for the UI\n\noptions: --data-dir <dir> --models-dir <dir>"
     );
     std::process::exit(2)
 }
 
-fn engine(
-    args: &Args,
-    mapper: cull_engine::UrlMapper,
-    events: Arc<dyn cull_engine::EventSink>,
-    pack_dir: Option<PathBuf>,
-) -> Arc<Engine> {
+fn engine(args: &Args, mapper: cull_engine::UrlMapper, events: Arc<dyn cull_engine::EventSink>) -> Arc<Engine> {
     let data_dir = PathBuf::from(args.value("data-dir").unwrap_or(".pelli-cull"));
     let models_dir = PathBuf::from(args.value("models-dir").unwrap_or("models"));
     match Engine::open(EngineConfig {
         cache_dir: data_dir.join("cache"),
         data_dir,
-        pack_dir: args.value("maximum-dir").map(PathBuf::from).or(pack_dir),
         models_dir,
         url_mapper: mapper,
         events,
@@ -94,13 +85,7 @@ fn main() {
 
 fn analyze(args: &Args) {
     let Some(folder) = args.positional.get(1) else { usage() };
-    let models_dir = PathBuf::from(args.value("models-dir").unwrap_or("models"));
-    let engine = engine(
-        args,
-        Arc::new(|p: &std::path::Path| p.display().to_string()),
-        Arc::new(NullSink),
-        Some(models_dir.join("maximum")),
-    );
+    let engine = engine(args, Arc::new(|p: &std::path::Path| p.display().to_string()), Arc::new(NullSink));
     let mut patch = cull_engine::settings::SettingsPatch::default();
     if let Some(p) = args.value("precision") {
         patch.precision = Some(if p == "maximum" { Precision::Maximum } else { Precision::Standard });
@@ -121,11 +106,11 @@ fn analyze(args: &Args) {
                     std::thread::sleep(std::time::Duration::from_millis(200))
                 }
                 ModelPackState::Ready => {
-                    eprintln!("precision: maximum (pack checked in {:.1}s)", started.elapsed().as_secs_f32());
+                    eprintln!("precision: maximum (models checked in {:.1}s)", started.elapsed().as_secs_f32());
                     break;
                 }
                 other => {
-                    eprintln!("note: Maximum pack not ready ({other:?}); analysing in standard precision");
+                    eprintln!("note: Maximum models not ready ({other:?}); analysing in standard precision");
                     break;
                 }
             }

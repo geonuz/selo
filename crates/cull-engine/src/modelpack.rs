@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const READY_KEY: &str = "model_pack.maximum";
-const FAILED_KEY: &str = "model_pack.maximum.failed";
-const CHECKSUMS_KEY: &str = "model_pack.maximum.sha256";
+const READY_KEY: &str = "models.ready";
+const FAILED_KEY: &str = "models.failed";
+const CHECKSUMS_KEY: &str = "models.sha256";
 type Checksums = std::collections::BTreeMap<String, String>;
 const DISK_MARGIN: u64 = 256 * 1024 * 1024;
 const EMIT_EVERY: Duration = Duration::from_millis(250);
@@ -47,7 +47,6 @@ pub enum ModelPackState {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelPack {
-    pub id: &'static str,
     pub size_bytes: u64,
     pub disk_bytes: u64,
     pub free_bytes: Option<u64>,
@@ -94,7 +93,7 @@ impl PackManager {
     pub(crate) fn new(dir: PathBuf) -> PackManager {
         PackManager {
             dir,
-            files: cull_ml::maximum_pack_files(),
+            files: cull_ml::model_files(),
             state: Mutex::new(ModelPackState::Absent),
             cancel: AtomicBool::new(false),
             worker: Mutex::new(None),
@@ -118,7 +117,8 @@ impl PackManager {
             .sum()
     }
 
-    fn complete(&self) -> bool {
+    /// Every file is there. Their checksums are verified as they load.
+    pub(crate) fn complete(&self) -> bool {
         self.files.iter().all(|f| stamp(&self.dir.join(&f.file)).is_some_and(|s| s.size == f.size))
     }
 
@@ -148,13 +148,7 @@ impl Engine {
     pub fn model_pack(&self) -> ModelPack {
         let p = &self.pack;
         let size = p.total();
-        ModelPack {
-            id: "maximum",
-            size_bytes: size,
-            disk_bytes: size,
-            free_bytes: free_space(&p.dir),
-            state: p.state.lock().clone(),
-        }
+        ModelPack { size_bytes: size, disk_bytes: size, free_bytes: free_space(&p.dir), state: p.state.lock().clone() }
     }
 
     pub fn maximum_ready(&self) -> bool {
@@ -197,7 +191,7 @@ impl Engine {
     fn pack_failed_on(&self, stage: &str, code: &str, model: Option<&str>, message: String) {
         let message = redact(&message);
         let (received, total) = (self.pack.received(), self.pack.total());
-        log::warn!("Maximum pack: {stage}: {code} ({}): {message}", model.unwrap_or("-"));
+        log::warn!("AI models: {stage}: {code} ({}): {message}", model.unwrap_or("-"));
         self.set_pack_state(
             ModelPackState::Failed { code: code.into(), message, received_bytes: received, total_bytes: total },
             false,
@@ -215,7 +209,7 @@ impl Engine {
         self.kv_get(CHECKSUMS_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
     }
 
-    /// Files of an earlier pack that this version no longer uses.
+    /// Files of an earlier version of the app that this one no longer uses.
     fn stale_pack_files(&self) -> Vec<String> {
         let p = &self.pack;
         let unused = |name: &String| p.files.iter().all(|f| f.file != *name) && p.dir.join(name).is_file();
@@ -224,8 +218,8 @@ impl Engine {
 
     fn remove_pack_file(&self, name: &str) {
         match std::fs::remove_file(self.pack.dir.join(name)) {
-            Ok(()) => log::info!("Maximum pack: removed {name} (no longer used)"),
-            Err(e) => log::warn!("Maximum pack: cannot remove {name}: {}", redact(&e.to_string())),
+            Ok(()) => log::info!("AI models: removed {name} (no longer used)"),
+            Err(e) => log::warn!("AI models: cannot remove {name}: {}", redact(&e.to_string())),
         }
     }
 
@@ -261,11 +255,8 @@ impl Engine {
     pub(crate) fn init_model_pack(self: &Arc<Self>) {
         let p = &self.pack;
         self.remove_replaced_pack_files();
-        let older_pack = !self.stale_pack_files().is_empty();
         let stored: Option<std::collections::BTreeMap<String, Stamp>> =
             self.kv_get(READY_KEY).ok().flatten().and_then(|j| serde_json::from_str(&j).ok());
-        // Early builds marked the pack ready without the files they could not download.
-        let older_pack = older_pack || stored.is_some();
         let state = if p.complete() {
             let stamps = p.stamps();
             let failure =
@@ -288,14 +279,7 @@ impl Engine {
             }
         } else {
             let received = p.received();
-            if older_pack {
-                ModelPackState::Failed {
-                    code: "updateRequired".into(),
-                    message: "the Maximum pack of an older version needs new files".into(),
-                    received_bytes: received,
-                    total_bytes: p.total(),
-                }
-            } else if received > 0 {
+            if received > 0 {
                 ModelPackState::Failed {
                     code: "cancelled".into(),
                     message: "download paused".into(),
@@ -315,12 +299,12 @@ impl Engine {
             return;
         }
         let job = move || {
-            let _awake = crate::system::KeepAwake::new("selo: Maximum precision models");
+            let _awake = crate::system::KeepAwake::new("selo: downloading the AI models");
             f()
         };
         match std::thread::Builder::new().name("model-pack".into()).spawn(job) {
             Ok(h) => *worker = Some(h),
-            Err(e) => log::error!("cannot start the Maximum pack worker: {e}"),
+            Err(e) => log::error!("cannot start the model download: {e}"),
         }
     }
 
@@ -361,7 +345,7 @@ impl Engine {
         std::fs::create_dir_all(&p.dir).map_err(|e| EngineError::io(&p.dir, e))?;
         if let Some(failure) = self.check_failure() {
             if let Some(f) = failure.model.as_deref().and_then(|id| p.files.iter().find(|f| f.id == id)) {
-                log::info!("Maximum pack: downloading {} again after its failed check", f.file);
+                log::info!("AI models: downloading {} again after its failed check", f.file);
                 let _ = std::fs::remove_file(p.dir.join(&f.file));
             }
             log_failure("model pack state not saved", self.kv_delete(FAILED_KEY));
@@ -410,26 +394,14 @@ impl Engine {
         self.model_pack()
     }
 
-    pub fn remove_model_pack(&self) -> Result<ModelPack> {
-        let p = &self.pack;
-        p.cancel.store(true, Ordering::SeqCst);
-        if let Some(h) = p.worker.lock().take() {
-            let _ = h.join();
-        }
-        *p.models.lock() = None;
-        if p.dir.exists() {
-            std::fs::remove_dir_all(&p.dir).map_err(|e| EngineError::io(&p.dir, e))?;
-        }
-        self.kv_delete(READY_KEY)?;
-        self.kv_delete(FAILED_KEY)?;
-        self.kv_delete(CHECKSUMS_KEY)?;
-        self.set_pack_state(ModelPackState::Absent, false);
-        Ok(self.model_pack())
-    }
-
     fn prepare_model_pack(&self) {
         let p = &self.pack;
         self.set_pack_state(ModelPackState::Preparing { progress: 0.0 }, false);
+        self.ensure_models_loaded();
+        if self.models.read().is_none() && !self.reload_models() {
+            return;
+        }
+        self.set_pack_state(ModelPackState::Preparing { progress: 0.3 }, false);
         let opts = self.ml_options();
         let models = match MaximumModels::load(&p.dir, &opts) {
             Ok(m) => m,
@@ -452,7 +424,7 @@ impl Engine {
         self.set_pack_state(ModelPackState::Ready, false);
     }
 
-    fn pack_load_failed(&self, e: cull_ml::MlError, stage: &str) {
+    pub(crate) fn pack_load_failed(&self, e: cull_ml::MlError, stage: &str) {
         let p = &self.pack;
         match &e {
             cull_ml::MlError::Checksum(file) => {
@@ -552,12 +524,11 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(ModelPackState::Preparing { progress: 0.5 }).unwrap()["progress"], 0.5);
         assert_eq!(serde_json::to_value(ModelPackState::Absent).unwrap(), serde_json::json!({ "status": "absent" }));
-        let pack =
-            ModelPack { id: "maximum", size_bytes: 3, disk_bytes: 3, free_bytes: None, state: ModelPackState::Ready };
+        let pack = ModelPack { size_bytes: 3, disk_bytes: 3, free_bytes: None, state: ModelPackState::Ready };
         let v = serde_json::to_value(pack).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "id": "maximum", "sizeBytes": 3, "diskBytes": 3, "freeBytes": null, "state": { "status": "ready" } })
+            serde_json::json!({ "sizeBytes": 3, "diskBytes": 3, "freeBytes": null, "state": { "status": "ready" } })
         );
     }
 
@@ -568,10 +539,10 @@ mod tests {
 
     #[test]
     fn pack_files_come_from_the_manifest() {
-        let p = PackManager::new(PathBuf::from("/tmp/x/models/maximum"));
-        assert_eq!(p.files.len(), 3);
-        assert!((200_000_000..400_000_000).contains(&p.total()));
-        assert!(p.dir.ends_with("models/maximum"));
+        let p = PackManager::new(PathBuf::from("/tmp/x/models"));
+        assert_eq!(p.files.len(), 9);
+        assert!((800_000_000..900_000_000).contains(&p.total()));
+        assert!(p.dir.ends_with("models"));
     }
 
     struct Server {
@@ -679,8 +650,7 @@ mod tests {
         let mut engine = Engine::open(crate::EngineConfig {
             data_dir: tmp.path().join("data"),
             cache_dir: tmp.path().join("cache"),
-            models_dir: tmp.path().join("no-models"),
-            pack_dir: None,
+            models_dir: tmp.path().join("data/models"),
             url_mapper: Arc::new(|p: &Path| p.display().to_string()),
             events: Arc::new(crate::NullSink),
         })
@@ -834,13 +804,12 @@ mod tests {
     }
 
     #[test]
-    fn an_older_pack_waits_for_the_photographer_and_stays_on_disk() {
+    fn an_older_pack_stays_on_disk_until_the_download_starts() {
         let (_tmp, engine, _) = older_pack(20_000);
-        engine.settings.write().precision = cull_types::Precision::Maximum;
         engine.init_model_pack();
         match engine.model_pack().state {
             ModelPackState::Failed { code, received_bytes, total_bytes, .. } => {
-                assert_eq!(code, "updateRequired");
+                assert_eq!(code, "cancelled");
                 assert_eq!(total_bytes - received_bytes, 20_000, "what the update downloads");
             }
             other => panic!("{other:?}"),
@@ -984,7 +953,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_replaced_under_the_same_name_and_size_asks_for_an_update() {
+    fn a_model_replaced_under_the_same_name_and_size_downloads_again() {
         let (a, old, new) = (data(30_000, 1), data(20_000, 2), data(20_000, 3));
         let server = serve(vec![("b.onnx", new.clone())], None, None, Duration::ZERO);
         let mut fb = pack_file("b.onnx", &new);
@@ -999,7 +968,7 @@ mod tests {
         engine.init_model_pack();
         match engine.model_pack().state {
             ModelPackState::Failed { code, received_bytes, total_bytes, .. } => {
-                assert_eq!((code.as_str(), total_bytes - received_bytes), ("updateRequired", 20_000));
+                assert_eq!((code.as_str(), total_bytes - received_bytes), ("cancelled", 20_000));
             }
             other => panic!("{other:?}"),
         }
@@ -1010,26 +979,6 @@ mod tests {
         let worker = engine.pack.worker.lock().take();
         if let Some(h) = worker {
             let _ = h.join();
-        }
-    }
-
-    #[test]
-    fn a_pack_marked_ready_without_every_file_asks_for_an_update() {
-        let (a, b) = (data(30_000, 1), data(20_000, 2));
-        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a)]);
-        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
-        let ready = serde_json::to_string(&engine.pack.stamps().unwrap()).unwrap();
-        let (_tmp, engine) = engine_with(vec![pack_file("a.onnx", &a), pack_file("b.onnx", &b)]);
-        std::fs::write(engine.pack.dir.join("a.onnx"), &a).unwrap();
-        engine.kv_set(READY_KEY, &ready).unwrap();
-        engine.init_model_pack();
-        assert!(!engine.maximum_ready());
-        match engine.model_pack().state {
-            ModelPackState::Failed { code, received_bytes, total_bytes, .. } => {
-                assert_eq!(code, "updateRequired");
-                assert_eq!(total_bytes - received_bytes, 20_000, "only the missing file is left to download");
-            }
-            other => panic!("{other:?}"),
         }
     }
 }

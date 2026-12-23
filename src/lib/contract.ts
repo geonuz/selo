@@ -341,7 +341,6 @@ export type ModelPackState =
   | { status: 'failed'; code: ErrorCode | string; message: string; receivedBytes: number; totalBytes: number }
 
 export interface ModelPack {
-  id: 'maximum'
   sizeBytes: number
   diskBytes: number
   freeBytes: number | null
@@ -369,7 +368,6 @@ export interface CullApi {
   modelPack(): Promise<ModelPack>
   downloadModelPack(): Promise<void>
   cancelModelPack(): Promise<ModelPack>
-  removeModelPack(): Promise<ModelPack>
 
   pickFolder(): Promise<string | null>
   listProjects(): Promise<ProjectSummary[]>
@@ -451,7 +449,6 @@ export const COMMANDS = {
   modelPack: 'model_pack',
   downloadModelPack: 'download_model_pack',
   cancelModelPack: 'cancel_model_pack',
-  removeModelPack: 'remove_model_pack',
   pickFolder: 'pick_folder',
   listProjects: 'list_projects',
   openFolder: 'open_folder',

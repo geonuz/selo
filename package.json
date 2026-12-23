@@ -16,7 +16,6 @@
     "dev": "vite",
     "dev:bridge": "vite --mode bridge",
     "models": "node scripts/fetch-models.mjs",
-    "models:maximum": "node scripts/fetch-models.mjs --maximum",
     "app": "tauri dev",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

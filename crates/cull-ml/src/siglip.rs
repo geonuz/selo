@@ -63,6 +63,8 @@ pub(crate) fn preprocess(img: RgbView<'_>) -> Result<Vec<f32>> {
     Ok(out)
 }
 
+pub(crate) const DIMS: &[(&str, i64)] = &[("batch_size", 1), ("num_channels", 3), ("height", 224), ("width", 224)];
+
 pub(crate) struct Vision {
     pub pool: SessionPool,
 }

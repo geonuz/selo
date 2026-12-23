@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, ChevronDown, ScanEye, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { SensitivityPicker } from '@/components/analysis/SensitivityPicker'
+import { PackStatus } from '@/components/precision/PackStatus'
 import { QuotaPresets } from '@/components/review/QuotaPresets'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
@@ -42,6 +43,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const t = useT()
   const defaults = useAppStore((s) => s.settings?.cull)
   const confirm = useAppStore((s) => s.confirmAnalysis)
+  const modelsReady = useAppStore((s) => s.appInfo?.modelsReady === true)
   const [criteria, setCriteria] = useState(() => normalizeCriteria(project.settings))
   const [targetInput, setTargetInput] = useState<string>(project.targetCount ? String(project.targetCount) : '')
   const [details, setDetails] = useState(false)
@@ -50,7 +52,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
   const differs = defaults !== undefined && !sameCriteria(criteria, normalizeCriteria(defaults))
   const change = (patch: Partial<CullSettings>) => setCriteria((c) => ({ ...c, ...patch }))
   const start = async () => {
-    if (starting) return
+    if (starting || !modelsReady) return
     setStarting(true)
     try {
       await confirm(criteria, remember && differs, { targetCount: parseTargetCount(targetInput) })
@@ -151,6 +153,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
             </AnimatePresence>
           </div>
         </div>
+        {!modelsReady && <PackStatus className="px-1" />}
       </ModalBody>
 
       <ModalFooter className="items-center justify-between gap-4 px-7 pb-6 pt-2 short:pb-5">
@@ -163,7 +166,7 @@ function Content({ project, onClose }: { project: ProjectSummary; onClose: () =>
           <Button variant="light" radius="full" onPress={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button radius="full" isDisabled={starting} className="btn-brand h-11 px-6 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={() => void start()}>
+          <Button radius="full" isDisabled={starting || !modelsReady} className="btn-brand h-11 px-6 font-semibold" endContent={<ArrowRight className="size-4" />} onPress={() => void start()}>
             {t('preAnalysis.start', { count: project.photoCount })}
           </Button>
         </div>

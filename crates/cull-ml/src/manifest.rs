@@ -38,6 +38,7 @@ pub(crate) struct ModelEntry {
     pub size: u64,
     #[serde(default)]
     pub required: bool,
+    #[cfg(test)]
     pub bundle: String,
     #[serde(default)]
     pub arch: Option<String>,
@@ -75,12 +76,13 @@ pub(crate) fn entries() -> Result<&'static [ModelEntry]> {
     manifest()
 }
 
-pub(crate) fn bundle(name: &str) -> Result<Vec<&'static ModelEntry>> {
-    bundle_for(name, arch())
+pub(crate) fn for_arch(arch: &str) -> Result<Vec<&'static ModelEntry>> {
+    Ok(manifest()?.iter().filter(|e| e.runs_on(arch)).collect())
 }
 
+#[cfg(test)]
 pub(crate) fn bundle_for(name: &str, arch: &str) -> Result<Vec<&'static ModelEntry>> {
-    Ok(manifest()?.iter().filter(|e| e.bundle == name && e.runs_on(arch)).collect())
+    Ok(for_arch(arch)?.into_iter().filter(|e| e.bundle == name).collect())
 }
 
 pub(crate) fn entry(id: &str) -> Result<&'static ModelEntry> {
@@ -250,9 +252,9 @@ mod tests {
             ("siglip2-b16-fp16", "a1959f7bd399"),
             ("siglip2-b16-text-i8", "4a7cee722559"),
             ("siglip2-tokenizer", "61a7b147390c"),
-            ("dinov2-b14-w16", "38c3a350ed88"),
-            ("rfdetr-seg-s-384", "42e1056d4553"),
-            ("retinaface-r50", "763f378caa87"),
+            ("dinov2-b14-fp16", "7fefe7f4239d"),
+            ("rfdetr-seg-s-384-fp16", "8e499495ddcd"),
+            ("retinaface-r50-fp16", "9879aa39b9c6"),
         ];
         let now: Vec<(&str, &str)> = manifest().unwrap().iter().map(|e| (e.tag.as_str(), &e.sha256[..12])).collect();
         assert_eq!(now, KNOWN, "a changed file needs a new tag in models/manifest.json, then update this list");

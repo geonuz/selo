@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { Infinity as InfinityIcon } from 'lucide-react'
+import { PackStatus } from '@/components/precision/PackStatus'
 import { LiquidOrb } from '@/components/ui/LiquidOrb'
 import { useT } from '@/lib/i18n'
 import { Scene } from './Scene'
@@ -22,5 +23,9 @@ function UnlimitedOrb() {
 
 export function ReadyStep() {
   const t = useT()
-  return <Scene visualClassName="h-[210px] short:h-[160px]" visual={<UnlimitedOrb />} title={t('onboarding.ready.title')} body={t('onboarding.ready.body')} />
+  return (
+    <Scene visualClassName="h-[210px] short:h-[160px]" visual={<UnlimitedOrb />} title={t('onboarding.ready.title')} body={t('onboarding.ready.body')}>
+      <PackStatus className="mx-auto w-[480px] max-w-full pt-6 text-left" />
+    </Scene>
+  )
 }

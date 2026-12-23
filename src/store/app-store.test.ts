@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setApi } from '@/lib/api'
 import { createMockApi } from '@/lib/api/mock'
-import { MOCK_SETTINGS } from '@/lib/api/mock/fixtures'
+import { MOCK_APP_INFO, MOCK_SETTINGS } from '@/lib/api/mock/fixtures'
 import { type CullApi, DEFAULT_SETTINGS } from '@/lib/contract'
 import { setNotifier, type ToastInput } from '@/lib/notify'
 import { useAppStore } from './app-store'
@@ -15,7 +15,7 @@ describe('app store', () => {
     setApi(api)
     toasts = []
     setNotifier((toast) => toasts.push(toast))
-    useAppStore.setState({ settings: { ...MOCK_SETTINGS }, screen: 'home', dialog: null, pendingAnalysis: null, opening: null, openError: null, projects: [] })
+    useAppStore.setState({ appInfo: MOCK_APP_INFO, settings: { ...MOCK_SETTINGS }, screen: 'home', dialog: null, pendingAnalysis: null, opening: null, openError: null, projects: [] })
   })
 
   it('saves the target before the first analysis', async () => {
@@ -36,6 +36,16 @@ describe('app store', () => {
     await useAppStore.getState().confirmAnalysis(DEFAULT_SETTINGS, false, { targetCount: 60 })
     expect(toasts).toMatchObject([{ tone: 'danger', description: 'locked' }])
     expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('does not analyse before the models are there', async () => {
+    const start = vi.spyOn(api, 'startAnalysis').mockResolvedValue()
+    useAppStore.setState({ appInfo: { ...MOCK_APP_INFO, modelsReady: false } })
+    const [project] = await api.listProjects()
+    await useAppStore.getState().analyze(project)
+    expect(start).not.toHaveBeenCalled()
+    expect(useAppStore.getState().screen).toBe('home')
+    expect(toasts).toMatchObject([{ tone: 'warning' }])
   })
 
   it('puts a setting back when the engine refuses it', async () => {

@@ -335,10 +335,6 @@ fn text_search_ranks_matching_photo_first() {
     }
 }
 
-fn maximum_dir() -> PathBuf {
-    std::env::var_os("PELLI_CULL_MAXIMUM").map(PathBuf::from).unwrap_or_else(|| models_dir().join("maximum"))
-}
-
 fn maximum_required() -> bool {
     std::env::var("PELLI_CULL_REQUIRE_MAXIMUM").is_ok_and(|v| v == "1")
 }
@@ -346,12 +342,12 @@ fn maximum_required() -> bool {
 fn maximum_pack() -> Option<&'static cull_ml::MaximumModels> {
     static PACK: OnceLock<Option<cull_ml::MaximumModels>> = OnceLock::new();
     PACK.get_or_init(|| {
-        let dir = maximum_dir();
+        let dir = models_dir();
         let missing: Vec<String> =
-            cull_ml::maximum_pack_files().into_iter().map(|f| f.file).filter(|f| !dir.join(f).is_file()).collect();
+            cull_ml::model_files().into_iter().map(|f| f.file).filter(|f| !dir.join(f).is_file()).collect();
         if !missing.is_empty() {
-            assert!(!maximum_required(), "Maximum pack required, missing in {}: {missing:?}", dir.display());
-            eprintln!("SKIP: Maximum pack absent ({}: {missing:?})", dir.display());
+            assert!(!maximum_required(), "Maximum models required, missing in {}: {missing:?}", dir.display());
+            eprintln!("SKIP: Maximum models absent ({}: {missing:?})", dir.display());
             return None;
         }
         let opts = RuntimeOptions { acceleration: Acceleration::CpuOnly, ..Default::default() };
@@ -379,7 +375,7 @@ fn maximum_pack_passes_its_check() {
 fn maximum_check_rejects_the_int8_dinov2_on_x64() {
     let file = std::env::var_os("PELLI_CULL_DINO_INT8")
         .map(PathBuf::from)
-        .unwrap_or_else(|| maximum_dir().join("dinov2-base-int8.onnx"));
+        .unwrap_or_else(|| models_dir().join("dinov2-base-int8.onnx"));
     if !file.is_file() {
         assert!(!maximum_required(), "{} missing", file.display());
         eprintln!("SKIP: {} absent", file.display());

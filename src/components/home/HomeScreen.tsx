@@ -7,6 +7,7 @@ import { StatsView } from '@/components/stats/StatsView'
 import { InstantLogo } from '@/components/ui/Logo'
 import { Backdrop } from '@/components/ui/Backdrop'
 import { WindowBar } from '@/components/ui/WindowBar'
+import { PackStatus } from '@/components/precision/PackStatus'
 import { UpdateNotice } from '@/components/update/UpdateNotice'
 import { cn } from '@/lib/cn'
 import { useT } from '@/lib/i18n'
@@ -102,6 +103,7 @@ function StatsButton({ active, onPress }: { active: boolean; onPress: () => void
 function HomeContent({ over, intro, returning, onSeeAll }: { over: boolean; intro: boolean; returning: boolean; onSeeAll: () => void }) {
   const t = useT()
   const projects = useAppStore((s) => s.projects)
+  const modelsReady = useAppStore((s) => s.appInfo?.modelsReady === true)
   const shown = useMediaQuery('(min-width: 1160px)') ? RECENT_COUNT : RECENT_COUNT_NARROW
   const recent = projects.slice(0, shown)
   const more = hasMoreProjects(projects, shown)
@@ -111,6 +113,7 @@ function HomeContent({ over, intro, returning, onSeeAll }: { over: boolean; intr
     <motion.div className="absolute inset-0 flex flex-col" exit={{ opacity: 1, transition: { duration: 0.32 } }}>
       <main className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-8">
         <DropZone over={over} intro={intro} returning={returning} />
+        {!modelsReady && <PackStatus className="w-[480px] max-w-full" />}
       </main>
 
       {recent.length > 0 && (

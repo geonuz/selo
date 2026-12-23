@@ -97,7 +97,7 @@ function ExportStep() {
 
 function PrecisionStep() {
   const t = useT()
-  return <Scene visual={<PrecisionVisual />} title={t('onboarding.precision.title')} body={t('onboarding.precision.body')} />
+  return <Scene visualClassName="h-[430px] short:h-[360px]" visual={<PrecisionVisual />} title={t('onboarding.precision.title')} body={t('onboarding.precision.body')} />
 }
 
 function Progress({ index, onGo }: { index: number; onGo: (to: number) => void }) {

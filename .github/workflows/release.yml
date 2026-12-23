@@ -55,20 +55,10 @@ jobs:
             exit 1
           fi
 
-      # The app downloads these files: none may be missing once it is published.
+      # The app downloads these files at its first launch: none may be missing.
       - name: Check that every model is published
         if: github.ref_type == 'tag'
         run: node scripts/probe-model-origins.mjs
-
-      - name: Models cache
-        uses: actions/cache@v4
-        with:
-          path: models
-          key: models-win-${{ hashFiles('models/manifest.json') }}
-      - name: Fetch Standard models
-        env:
-          SELO_MODELS_BASE_URL: ${{ vars.SELO_MODELS_BASE_URL }}
-        run: node scripts/fetch-models.mjs --strict
 
       - run: pnpm install --frozen-lockfile
 

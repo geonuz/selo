@@ -1,43 +1,32 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Cpu } from 'lucide-react'
-import { PackBar, PackStatus } from '@/components/precision/PackStatus'
-import { PRECISIONS, usePrecision } from '@/components/precision/PrecisionChoice'
+import { Check } from 'lucide-react'
+import { PackStatus } from '@/components/precision/PackStatus'
+import { HardwareAdvice, PRECISIONS } from '@/components/precision/PrecisionChoice'
 import { Toggle } from '@/components/ui/Toggle'
 import { cn } from '@/lib/cn'
-import { formatBytes } from '@/lib/format'
 import { assessHardware } from '@/lib/hardware'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
 
 export function PrecisionVisual() {
   const t = useT()
-  const precision = usePrecision()
-  const appInfo = useAppStore((s) => s.appInfo)
+  const current = useAppStore((s) => s.settings?.precision)
   const background = useAppStore((s) => s.settings?.background ?? false)
   const update = useAppStore((s) => s.updateSettings)
-  if (!precision) return null
-  const { current, pack, choose } = precision
-  const hw = assessHardware(appInfo)
-  const specSummary =
-    hw.memoryGb !== null
-      ? t('settings.analysis.precision.hardwareSpec', { memory: hw.memoryGb, cores: hw.cpuCores })
-      : t('settings.analysis.precision.hardwareCores', { cores: hw.cpuCores })
-  const options = pack ? PRECISIONS : PRECISIONS.filter((o) => o.value === 'standard')
+  const { recommended } = assessHardware(useAppStore((s) => s.appInfo))
 
   return (
     <div className="flex w-[616px] max-w-full flex-col items-center short:scale-[0.85]">
       <div role="radiogroup" aria-label={t('settings.analysis.precision.title')} className="flex gap-4">
-        {options.map(({ value, icon: Icon }, i) => {
-          const active = options.length === 1 || current === value
-          const maximum = value === 'maximum'
-          const isRecommended = hw.recommended === value
+        {PRECISIONS.map(({ value, icon: Icon }, i) => {
+          const active = current === value
           return (
             <motion.button
               key={value}
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => void choose(value)}
+              onClick={() => void update({ precision: value })}
               initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
               transition={{ type: 'spring', duration: 0.7, bounce: 0, delay: 0.2 + i * 0.08 }}
@@ -73,31 +62,18 @@ export function PrecisionVisual() {
               </span>
               <span className="mt-5 flex items-center gap-2">
                 <span className="text-[20px] font-semibold tracking-[-0.01em] text-white">{t(`settings.analysis.precision.${value}.title`)}</span>
-                {isRecommended && (
+                {recommended === value && (
                   <span className="rounded-full bg-[#dfa24e]/22 px-2 py-0.5 text-[10px] font-semibold text-[#f5d7a3]">{t('settings.analysis.precision.recommended')}</span>
                 )}
               </span>
-              <span className="mt-1 text-pretty text-[13px] leading-snug text-white/55">{t(`onboarding.precision.${value}Caption`)}</span>
-              <span className="mt-auto flex items-center gap-3">
-                {maximum && pack && pack.state.status !== 'absent' && pack.state.status !== 'ready' ? (
-                  <PackBar state={pack.state} className="flex-1" />
-                ) : (
-                  <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white/55">
-                    {maximum && pack ? (pack.state.status === 'ready' ? t('settings.analysis.precision.ready') : formatBytes(pack.sizeBytes)) : t('settings.analysis.precision.included')}
-                  </span>
-                )}
-              </span>
+              <span className="mt-1 text-pretty text-[13px] leading-snug text-white/55">{t(`settings.analysis.precision.${value}.body`)}</span>
+              <span className="mt-auto self-start rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white/55">{t(`settings.analysis.precision.${value}.speed`)}</span>
             </motion.button>
           )
         })}
       </div>
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-white/55">
-        <Cpu className="size-3.5 shrink-0 text-[#f0ca8e]" aria-hidden />
-        <span>
-          <span className="font-medium text-white/75">{specSummary}</span> · {t(`settings.analysis.precision.hardwareAdvice.${hw.tier}`)}
-        </span>
-      </p>
-      {pack && <PackStatus pack={pack} wanted={current === 'maximum'} className="w-[616px] max-w-full px-2" />}
+      <HardwareAdvice className="mt-3" />
+      <PackStatus className="w-[616px] max-w-full px-2" />
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}

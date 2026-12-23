@@ -2,7 +2,7 @@
 //! maximum_check -- --file MODEL FILE    would this ONNX file pass here?
 //! maximum_check -- --references DIR     rebuild assets/maximum-check.json from the fp32 exports in DIR:
 //!   dinov2-base-fp32.onnx: onnx-community/dinov2-base-ONNX @ 9a1732c7, onnx/model.onnx
-//!   rfdetr-seg-small-384-w16.onnx, retinaface-r50-w16.onnx: the pack's own files
+//!   rfdetr-seg-small-384-fp32.onnx, retinaface-r50-fp32.onnx: exports of scripts/export-models.py before to_fp16
 
 use cull_ml::{Acceleration, MaximumModels, RuntimeOptions};
 use std::path::{Path, PathBuf};
@@ -12,8 +12,8 @@ const JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/maximum-check.js
 
 const FULL_PRECISION: [(&str, &str); 3] = [
     ("dinov2", "dinov2-base-fp32.onnx"),
-    ("rfdetr", "rfdetr-seg-small-384-w16.onnx"),
-    ("retinaface", "retinaface-r50-w16.onnx"),
+    ("rfdetr", "rfdetr-seg-small-384-fp32.onnx"),
+    ("retinaface", "retinaface-r50-fp32.onnx"),
 ];
 
 fn main() -> ExitCode {

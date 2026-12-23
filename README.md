@@ -40,8 +40,9 @@ The AI runs entirely on your PC.
 | | Supported |
 | --- | --- |
 | System | Windows 10 or 11 (x64) |
-| Memory | 8 GB or more for Standard precision, 16 GB recommended for Maximum |
-| Graphics | Optional. A DirectX 12 GPU speeds up the Standard analysis (DirectML). |
+| Memory | 8 GB or more |
+| Disk | About 1 GB, 854 MB of it AI models, plus the previews |
+| Graphics | Optional. A DirectX 12 GPU, integrated ones included, makes the analysis 4 to 7 times faster (DirectML). |
 | Photos | JPEG, PNG, TIFF and camera RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG, PEF, SRW and more) |
 | Languages | English and Korean |
 
@@ -62,7 +63,7 @@ Pick one from [Releases](https://github.com/geonuz/selo/releases). Both have the
 
 The files are not code-signed, so Windows SmartScreen may stop them. Check them against the published `SHA256SUMS`, then choose **More info → Run anyway**. When selo opens, drop your photo folder on the window.
 
-The Standard AI models are included in both, so selo works offline right away. It checks GitHub for a new version at launch and every six hours, and installs nothing until you accept.
+At its first launch selo downloads its AI models from GitHub (854 MB, once). You can pause it, and it resumes where it stopped. After that selo works offline, and an update downloads only the models that changed. It checks GitHub for a new version at launch and every six hours, and installs nothing until you accept.
 
 The installer and the app speak Korean when Windows is displayed in Korean, and English otherwise. You can switch at any time in **Settings › Appearance › Language**.
 
@@ -75,7 +76,7 @@ The installer and the app speak Korean when Windows is displayed in Korean, and 
 | What | Where |
 | --- | --- |
 | Projects, your choices, notes | `%APPDATA%\app.selo.desktop\library.sqlite` |
-| Maximum precision models | `%APPDATA%\app.selo.desktop\models\maximum\` |
+| AI models | `%APPDATA%\app.selo.desktop\models\` |
 | Preview cache (safe to clear) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
 | Logs (no photo or folder names) | `%LOCALAPPDATA%\app.selo.desktop\logs\` |
 
@@ -142,9 +143,11 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 
 | | Standard | Maximum |
 | --- | --- | --- |
-| Setup | Included | About 290 MB more, downloaded from Settings |
-| Speed | Fast | Slower |
+| Speed with a GPU | About 25 photos/s | About 10 photos/s |
+| Speed without one | About 6 photos/s | About 1.5 photos/s |
 | Better at | Everyday event photos | Small faces in groups, telling bursts apart, people seen from behind |
+
+Both use the same download: switch at any time in **Settings › AI analysis**. Speeds were measured on 24-megapixel photos with a Ryzen 7 laptop and its integrated Radeon 780M.
 
 The [models page](docs/models.md) lists every model and explains how to build the converted ones yourself.
 
@@ -172,7 +175,7 @@ Four keys under your left hand sort the photos; the arrow keys only move. Press 
 ## Safety and privacy
 
 - **Your photos never leave your PC.** Analysis, search and statistics all run locally. There is no account, no usage tracking and no advertising.
-- **The internet is used only to check GitHub for a new version and to download updates and the Maximum models**, from GitHub and Hugging Face. Updates must carry selo's signature and models must match their SHA-256. Set the environment variable `SELO_DISABLE_UPDATER=1` to turn the update check off.
+- **The internet is used only to check GitHub for a new version and to download updates and the AI models**. Updates must carry selo's signature and models must match their SHA-256. Set the environment variable `SELO_DISABLE_UPDATER=1` to turn the update check off.
 - **Your originals are never modified.** The only new files in your photo folder are the ones you ask for when exporting (list, CSV, sheet, `.xmp`).
 - **Nothing is deleted.** Rejected photos stay where they are. They move to a sub-folder only if you ask for it, and never overwrite a file.
 - **Faces are found, not identified.** selo looks only at where a face is, how sharp it is and whether the eyes are open.

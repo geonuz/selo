@@ -1,9 +1,12 @@
-use crate::{MlError, Result};
+use crate::{Acceleration, MlError, Result};
 use ort::environment::Environment;
 use ort::session::builder::{GraphOptimizationLevel, PrepackedWeights, SessionBuilder};
 use ort::session::Session;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+
+/// One runs while the next is being filled.
+const GPU_SESSIONS: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Provider {
@@ -115,6 +118,45 @@ pub(crate) fn build_first(
     Ok((session, spec))
 }
 
+/// Sessions of one model on the GPU, or on the CPU without one (or with one that refuses the model).
+pub(crate) fn gpu_or_cpu(
+    label: &'static str,
+    src: ModelSource,
+    acceleration: Acceleration,
+    cpu: &ModelOpts<'_>,
+    cpu_sessions: usize,
+) -> Result<SessionPool> {
+    if cfg!(feature = "directml") && acceleration == Acceleration::Auto {
+        let o = ModelOpts { provider: Provider::DirectMl, intra_threads: 1, prepacked: None, dims: cpu.dims };
+        match build_first(label, src.clone(), None, &o) {
+            Ok((first, spec)) => {
+                let fallback = Fallback { threads: cpu.intra_threads, sessions: cpu_sessions, pool: OnceLock::new() };
+                let pool = SessionPool::new(Some(first), spec, None, GPU_SESSIONS);
+                return Ok(SessionPool { fallback: Some(Box::new(fallback)), ..pool });
+            }
+            Err(e) => log::warn!("cull-ml: no accelerator ({e}), using the CPU"),
+        }
+    }
+    let prepacked = PrepackedWeights::new();
+    let (first, spec) = build_first(label, src, None, &ModelOpts { prepacked: Some(&prepacked), ..*cpu })?;
+    Ok(SessionPool::new(Some(first), spec, Some(prepacked), cpu_sessions))
+}
+
+/// ONNX file of one ReLU.
+const PROBE: &[u8] = b"\x08\x08\x12\x00:3\n\x0c\n\x01x\x12\x01y\"\x04Relu\x12\x01gZ\x0f\n\x01x\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01b\x0f\n\x01y\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01B\x04\n\x00\x10\x0e";
+
+/// What the models will run on, without loading one of them.
+pub fn accelerator(acceleration: Acceleration) -> &'static str {
+    static GPU: OnceLock<bool> = OnceLock::new();
+    let gpu = cfg!(feature = "directml")
+        && acceleration == Acceleration::Auto
+        && *GPU.get_or_init(|| {
+            let o = ModelOpts { provider: Provider::DirectMl, ..ModelOpts::cpu(1) };
+            build_first("probe", ModelSource::Memory(PROBE.into()), None, &o).is_ok()
+        });
+    if gpu { Provider::DirectMl } else { Provider::Cpu }.name()
+}
+
 struct PoolState {
     idle: Vec<Session>,
     total: usize,
@@ -127,11 +169,19 @@ pub(crate) struct SessionPool {
     state: Mutex<PoolState>,
     available: Condvar,
     warming: Mutex<()>,
+    fallback: Option<Box<Fallback>>,
+}
+
+/// What replaces a pool on the GPU, once it has failed.
+struct Fallback {
+    threads: usize,
+    sessions: usize,
+    pool: OnceLock<SessionPool>,
 }
 
 impl SessionPool {
     pub(crate) fn new(
-        first: Session,
+        first: Option<Session>,
         spec: SessionSpec,
         prepacked: Option<PrepackedWeights>,
         max: usize,
@@ -140,14 +190,18 @@ impl SessionPool {
             spec,
             prepacked,
             max: max.max(1),
-            state: Mutex::new(PoolState { idle: vec![first], total: 1 }),
+            state: Mutex::new(PoolState { total: first.iter().len(), idle: first.into_iter().collect() }),
             available: Condvar::new(),
             warming: Mutex::new(()),
+            fallback: None,
         }
     }
 
     pub(crate) fn provider(&self) -> Provider {
-        self.spec.provider
+        match &self.fallback {
+            Some(f) if f.pool.get().is_some() => Provider::Cpu,
+            _ => self.spec.provider,
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, PoolState> {
@@ -215,7 +269,23 @@ impl SessionPool {
         self.available.notify_one();
     }
 
-    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut Session) -> Result<R>) -> Result<R> {
+    /// A GPU that fails (driver reset, memory full) hands the model over to the CPU for good.
+    pub(crate) fn with<R>(&self, f: impl Fn(&mut Session) -> Result<R>) -> Result<R> {
+        let Some(fallback) = &self.fallback else { return self.run(&f) };
+        if fallback.pool.get().is_none() {
+            match self.run(&f) {
+                Ok(r) => return Ok(r),
+                Err(e) => log::warn!("cull-ml: {}: the GPU failed ({e}), using the CPU", self.spec.label),
+            }
+        }
+        let cpu = fallback.pool.get_or_init(|| {
+            let spec = SessionSpec { provider: Provider::Cpu, intra_threads: fallback.threads, ..self.spec.clone() };
+            SessionPool::new(None, spec, Some(PrepackedWeights::new()), fallback.sessions)
+        });
+        cpu.run(&f)
+    }
+
+    fn run<R>(&self, f: &impl Fn(&mut Session) -> Result<R>) -> Result<R> {
         struct Guard<'a> {
             pool: &'a SessionPool,
             session: Option<Session>,
@@ -250,4 +320,47 @@ pub(crate) fn output_f32<'a>(
 
 pub(crate) fn default_pool_size() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_probe_is_a_valid_model() {
+        build_first("probe", ModelSource::Memory(PROBE.into()), None, &ModelOpts::cpu(1)).expect("loads");
+        assert_eq!(accelerator(Acceleration::CpuOnly), "CPU");
+    }
+    use std::cell::Cell;
+
+    #[test]
+    fn a_gpu_that_fails_hands_over_to_the_cpu() {
+        let dir = std::env::var_os("PELLI_CULL_MODELS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models"));
+        let Ok(Some(m)) = crate::manifest::load_verified(&dir, "face-blendshapes") else {
+            eprintln!("SKIP: face_blendshapes_v2.onnx absent");
+            return;
+        };
+        let src = ModelSource::Memory(m.bytes.into());
+        let (first, spec) = build_first("test", src, None, &ModelOpts::cpu(1)).unwrap();
+        let spec = SessionSpec { provider: Provider::DirectMl, ..spec };
+        let fallback = Fallback { threads: 1, sessions: 1, pool: OnceLock::new() };
+        let pool = SessionPool { fallback: Some(Box::new(fallback)), ..SessionPool::new(Some(first), spec, None, 1) };
+
+        assert_eq!(pool.with(|_| Ok(1)).unwrap(), 1);
+        assert_eq!(pool.provider(), Provider::DirectMl);
+        let calls = Cell::new(0);
+        let fails_once = |_: &mut Session| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                Err(MlError::Runtime("device removed".into()))
+            } else {
+                Ok(2)
+            }
+        };
+        assert_eq!(pool.with(fails_once).unwrap(), 2, "the same photo, on the CPU");
+        assert_eq!((calls.get(), pool.provider()), (2, Provider::Cpu));
+        assert!(pool.with(|_| Err::<(), _>(MlError::Runtime("x".into()))).is_err(), "an error of the CPU is one");
+    }
 }

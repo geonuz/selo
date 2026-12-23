@@ -1,51 +1,45 @@
 import { Cpu, Microscope, Zap, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import type { Precision } from '@/lib/contract'
-import { formatBytes } from '@/lib/format'
 import { assessHardware } from '@/lib/hardware'
 import { useT } from '@/lib/i18n'
 import { useAppStore } from '@/store/app-store'
-import { usePackStore } from '@/store/pack-store'
-import { PackBar, PackStatus } from './PackStatus'
+import { PackStatus } from './PackStatus'
 
 export const PRECISIONS: { value: Precision; icon: LucideIcon }[] = [
   { value: 'standard', icon: Zap },
   { value: 'maximum', icon: Microscope },
 ]
 
-export function usePrecision() {
-  const settings = useAppStore((s) => s.settings)
-  const pack = usePackStore((s) => s.pack)
-  const choose = usePackStore((s) => s.choose)
-  if (!settings) return null
-  return { current: settings.precision, pack, choose }
+export function HardwareAdvice({ className }: { className?: string }) {
+  const t = useT()
+  const appInfo = useAppStore((s) => s.appInfo)
+  const { gpu } = assessHardware(appInfo)
+  return (
+    <p className={cn('flex items-center gap-1.5 text-[11.5px] leading-snug text-default-500', className)}>
+      <Cpu className="size-3.5 shrink-0 text-[#f0ca8e]" aria-hidden />
+      {t(`settings.analysis.precision.hardware.${gpu ? 'gpu' : 'cpu'}`, { accelerator: appInfo?.accelerator ?? '' })}
+    </p>
+  )
 }
 
 export function PrecisionChoice() {
   const t = useT()
-  const precision = usePrecision()
-  const appInfo = useAppStore((s) => s.appInfo)
-  if (!precision?.pack) return null
-  const { current, pack, choose } = precision
-  const hw = assessHardware(appInfo)
-  const specSummary =
-    hw.memoryGb !== null
-      ? t('settings.analysis.precision.hardwareSpec', { memory: hw.memoryGb, cores: hw.cpuCores })
-      : t('settings.analysis.precision.hardwareCores', { cores: hw.cpuCores })
+  const current = useAppStore((s) => s.settings?.precision)
+  const update = useAppStore((s) => s.updateSettings)
+  const { recommended } = assessHardware(useAppStore((s) => s.appInfo))
   return (
     <div>
       <div role="radiogroup" aria-label={t('settings.analysis.precision.title')} className="grid grid-cols-2 gap-2.5">
         {PRECISIONS.map(({ value, icon: Icon }) => {
           const active = current === value
-          const maximum = value === 'maximum'
-          const isRecommended = hw.recommended === value
           return (
             <button
               key={value}
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => void choose(value)}
+              onClick={() => void update({ precision: value })}
               className={cn('focus-ring glass glass-hover relative flex flex-col rounded-2xl p-3.5 text-left transition-[scale] duration-150 active:scale-[0.98]', active && 'glass-selected')}
             >
               <span className="flex items-center gap-2">
@@ -53,28 +47,18 @@ export function PrecisionChoice() {
                   <Icon className="size-3.5" />
                 </span>
                 <span className="text-[13px] font-semibold text-foreground">{t(`settings.analysis.precision.${value}.title`)}</span>
-                {isRecommended && (
-                  <span className="rounded-full bg-[#dfa24e]/20 px-2 py-0.5 text-[10px] font-semibold text-[#f0ca8e]">
-                    {t('settings.analysis.precision.recommended')}
-                  </span>
+                {recommended === value && (
+                  <span className="rounded-full bg-[#dfa24e]/20 px-2 py-0.5 text-[10px] font-semibold text-[#f0ca8e]">{t('settings.analysis.precision.recommended')}</span>
                 )}
-                <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-default-500">
-                  {maximum ? formatBytes(pack.sizeBytes) : t('settings.analysis.precision.included')}
-                </span>
+                <span className="ml-auto rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-default-500">{t(`settings.analysis.precision.${value}.speed`)}</span>
               </span>
               <span className="mt-2 block text-pretty text-xs leading-snug text-default-500">{t(`settings.analysis.precision.${value}.body`)}</span>
-              {maximum && <PackBar state={pack.state} className="mt-3" />}
             </button>
           )
         })}
       </div>
-      <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] leading-snug text-default-400">
-        <Cpu className="size-3.5 shrink-0 text-[#f0ca8e]" aria-hidden />
-        <span>
-          <span className="font-medium text-default-500">{specSummary}</span> · {t(`settings.analysis.precision.hardwareAdvice.${hw.tier}`)}
-        </span>
-      </p>
-      <PackStatus pack={pack} wanted={current === 'maximum'} removable />
+      <HardwareAdvice className="mt-2.5" />
+      <PackStatus />
     </div>
   )
 }

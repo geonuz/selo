@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 release=${1:-target/x86_64-pc-windows-msvc/release}
 rm -rf out
-mkdir -p out/stage/selo/models
+mkdir -p out/stage/selo
 
 installers=("$release"/bundle/nsis/*-setup.exe)
 if [ ${#installers[@]} -ne 1 ] || [ ! -f "${installers[0]}" ]; then
@@ -19,7 +19,6 @@ fi
 cp "${installers[0]}" out/selo-windows-x64-setup.exe
 
 cp "$release/selo.exe" src-tauri/windows/*.dll LICENSE THIRD_PARTY_NOTICES.md out/stage/selo/
-cp models/*.onnx models/manifest.json out/stage/selo/models/
 cp src-tauri/portable.txt out/stage/selo/
 
 # Windows' own tar writes ZIP files; the one in Git Bash does not.

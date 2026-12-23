@@ -10,7 +10,10 @@ search field, and an aesthetic score. They all run on the computer with
 for each file: URL, size, SHA-256, licence and source. It is compiled into the
 app, and a file that does not match is never used.
 
-## Standard: shipped with the app
+The app downloads all of them once, at its first launch: 854 MB. Standard and
+Maximum differ only in speed and precision; nothing more is downloaded to switch.
+
+## Used in both precisions
 
 | Model | File | Size | Licence | What it does |
 | --- | --- | --- | --- | --- |
@@ -22,27 +25,22 @@ app, and a file that does not match is never used.
 | SigLIP 2 tokenizer | `siglip2-tokenizer.model` | 4.2 MB | Apache-2.0 | Splits the search into tokens |
 | **Aesthetic score**, taught by LAION-Aesthetics V2 | compiled into the app | 9 KB | Apache-2.0 | Aesthetic score, relative to the event |
 
-`pnpm models` downloads this set (565 MB), the one in the installer and the
-portable ZIP.
+## Used in Maximum only
 
-## Maximum: the optional pack
-
-Chosen in *Settings → Analysis* or in the welcome tour. 290 MB; every file is
-needed.
+Chosen in *Settings → AI analysis* or in the welcome tour.
 
 | Model | File | Size | Licence | What it adds |
 | --- | --- | --- | --- | --- |
-| **DINOv2 ViT-B/14** (Meta; ONNX by onnx-community) | `dinov2-base-w16.onnx` | 174 MB | Apache-2.0 | Separates near-duplicates from different scenes |
-| **RF-DETR-Seg Small** (Roboflow) | `rfdetr-seg-small-384-w16.onnx` | 62 MB | Apache-2.0 | Finds the subject when no face is usable |
-| **RetinaFace ResNet-50** (biubug6) | `retinaface-r50-w16.onnx` | 55 MB | MIT | Finds small faces in group photos |
+| **DINOv2 ViT-B/14** (Meta; ONNX by onnx-community) | `dinov2-base-fp16.onnx` | 172 MB | Apache-2.0 | Separates near-duplicates from different scenes |
+| **RF-DETR-Seg Small** (Roboflow) | `rfdetr-seg-small-384-fp16.onnx` | 62 MB | Apache-2.0 | Finds the subject when no face is usable |
+| **RetinaFace ResNet-50** (biubug6) | `retinaface-r50-fp16.onnx` | 55 MB | MIT | Finds small faces in group photos |
 
 The models used are stored with every analysis (`models_id`): switching
 precision measures the photos again, and fingerprints of the two sets are never
 compared.
 
-Every file, Standard ones included, is served from this repository's `models-v1`
-release. Each app version accepts only the
-checksums it was built with: publish changed files under a new `models-v*` tag
+Every file is served from this repository's `models-v1` release. Each app
+version accepts only the checksums it was built with: publish changed files under a new `models-v*` tag
 and never replace the files of an existing one.
 
 ### Download and check
@@ -51,10 +49,17 @@ and never replace the files of an existing one.
 2. Each file downloads into `<file>.part` and resumes where it stopped. Its
    SHA-256 is checked before it is renamed into place. A wrong file is fetched
    again, 3 times at most.
-3. Each model runs once on synthetic input and is compared with reference
+3. Each model of Maximum runs once on synthetic input and is compared with reference
    outputs ([`maximum-check.json`](../crates/cull-ml/assets/maximum-check.json)).
    A model that loads but computes wrong on this processor stops here.
-4. Until the pack is ready, or if it fails to load, analyses run in Standard.
+4. No analysis starts before every file is there. If a Maximum model fails its
+   check, analyses run in Standard.
+
+The download starts by itself when a file is missing: at the first launch, after
+an update that changes a model, or after a pause.
+
+To install selo on a computer without internet, copy the `models` folder of
+another one into its data folder ([where](architecture.md#where-data-lives)).
 
 | Failure code | Meaning |
 | --- | --- |
@@ -65,8 +70,9 @@ and never replace the files of an existing one.
 | `notFound` | The server has no such file |
 | `unsupported` | No file for this processor |
 
-DINOv2 stores its weights in fp16 but computes in fp32, with the same results as
-the original. Its int8 export depends on the processor's integer kernels: measured
+The three models of Maximum compute in fp16, which is what makes them fast on a
+GPU. Compared with fp32 on 40 public photos: the same faces and subjects, and
+fingerprints with a cosine of at least 0.9999. DINOv2 in int8 depends on the processor's integer kernels: measured
 on x86, its fingerprints had a cosine of 0.13 to the original ones.
 
 ### Converted models
@@ -77,16 +83,16 @@ model and DINOv2 are made smaller. All can be built again with Python 3.11 or
 
 ```powershell
 pip install -r scripts/export-models.requirements.txt
-python scripts/export-models.py --target retinaface --out-dir models/maximum --update-manifest
-python scripts/export-models.py --target rfdetr --out-dir models/maximum --update-manifest
-python scripts/export-models.py --target dinov2 --out-dir models/maximum --update-manifest
+python scripts/export-models.py --target retinaface --out-dir models --update-manifest
+python scripts/export-models.py --target rfdetr --out-dir models --update-manifest
+python scripts/export-models.py --target dinov2 --out-dir models --update-manifest
 python scripts/export-models.py --target siglip2 --out-dir models --update-manifest
-pnpm models:maximum
-cargo run --release -p cull-ml --example maximum_check -- models/maximum
+pnpm models
+cargo run --release -p cull-ml --example maximum_check -- models
 ```
 
-`--update-manifest` records the new size and SHA-256, `models:maximum` fetches
-the other files and the last line checks the whole pack. Another export has
+`--update-manifest` records the new size and SHA-256, `pnpm models` fetches
+the other files and the last line checks the models of Maximum. Another export has
 another checksum: publish it under a new `models-v*` tag, change the URLs in the
 manifest and rebuild the app. `SELO_MODELS_BASE_URL=<server>` makes the app and
 `scripts/fetch-models.mjs` read every model from `<server>/<file name>`.
@@ -94,10 +100,8 @@ manifest and rebuild the app. `SELO_MODELS_BASE_URL=<server>` makes the app and
 ### Releasing better models
 
 The manifest is compiled into the app, so new models arrive with a new version
-of selo. After the app update, a photographer who uses Maximum is told that new
-models are available and downloads only the files that changed; the replaced ones
-are deleted once the new pack passes its check. Until then analyses run in
-Standard.
+of selo. After the app update, only the files that changed are downloaded, and
+the replaced ones are deleted once the new ones pass their check.
 
 1. Publish the file in a new pre-release. A model release must never become the
    latest one, which the app reads to find its updates:
@@ -107,15 +111,14 @@ Standard.
    measured again at the next analysis. A test fails if the tag stays the same.
 3. Rebuild the reference outputs
    (`cargo run --release -p cull-ml --example maximum_check -- --references <folder>`)
-   and check the pack.
+   and check the models.
 4. Release a new version of the app.
 
 New weights of the same network need nothing else. Another network also needs its
 input size, preprocessing and output reading changed in
 [`maximum.rs`](../crates/cull-ml/src/maximum.rs); another search model
 replaces the image model, the text model, the tokenizer and the constants of
-[`siglip-constants.py`](../scripts/siglip-constants.py) together. The
-Standard models follow the same steps, but ship inside the app.
+[`siglip-constants.py`](../scripts/siglip-constants.py) together.
 
 ## `scripts/fetch-models.mjs`
 
@@ -124,11 +127,8 @@ are skipped.
 
 | Option | Effect |
 | --- | --- |
-| `--maximum` | Downloads the Maximum pack into `models/maximum/` |
-| `--all` | Everything in the manifest |
 | `--only <id,id>` | Only these models |
 | `--check` | Verifies only; exits with 1 on a missing or corrupt file |
-| `--strict` | Any failed download is an error |
 | `--dir <folder>` | Another folder than `models/` |
 
 ## Limits

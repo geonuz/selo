@@ -10,7 +10,8 @@ const CROP_SCALE: f32 = 1.3;
 pub(crate) const MIN_IOD_PX: f32 = 20.0;
 const MIN_FACE_PX: f32 = 2.4 * MIN_IOD_PX;
 pub(crate) const MAX_FACES: usize = 24;
-const BATCH: usize = 8;
+/// One face at a time: a batch takes longer per face, and a new batch size makes DirectML compile again.
+pub(crate) const DIMS: &[(&str, i64)] = &[("N", 1)];
 /// p_open = sigmoid((ear - center) / scale).
 const EAR_CENTER: f32 = 0.145;
 const EAR_SCALE: f32 = 0.012;
@@ -229,38 +230,25 @@ impl EyeModel {
         work_scale: f32,
         crops: &[(usize, Crop)],
     ) -> Result<Vec<(MeshReading, Vec<f32>)>> {
-        let plane = 3 * INPUT * INPUT;
-        let mut all = Vec::with_capacity(crops.len());
-        for chunk in crops.chunks(BATCH) {
-            let mut input = vec![0f32; chunk.len() * plane];
-            for (slot, (_, c)) in chunk.iter().enumerate() {
-                let dst = &mut input[slot * plane..(slot + 1) * plane];
-                if c.side * work_scale >= INPUT as f32 {
-                    let s = work_scale;
-                    sample_rotated_chw(work, c.cx * s, c.cy * s, c.side * s, c.angle, INPUT, dst);
-                } else {
-                    let s = detail_scale;
-                    sample_rotated_chw(detail, c.cx * s, c.cy * s, c.side * s, c.angle, INPUT, dst);
-                }
-            }
-            let n = chunk.len();
-            let readings = self.pool.with(|session| {
-                let tensor = TensorRef::from_array_view(([n, 3, INPUT, INPUT], &input[..]))
-                    .map_err(|e| MlError::Runtime(format!("face mesh input: {e}")))?;
-                let outputs =
-                    session.run(ort::inputs![tensor]).map_err(|e| MlError::Runtime(format!("face mesh: {e}")))?;
-                let lms = output_f32(&outputs, "Identity", n * 3 * LANDMARKS)?;
-                let presence = output_f32(&outputs, "Identity_1", n)?;
-                Ok((0..n)
-                    .map(|slot| {
-                        let l = &lms[slot * 3 * LANDMARKS..(slot + 1) * 3 * LANDMARKS];
-                        (read_mesh(l, presence[slot], chunk[slot].1.angle), l.to_vec())
-                    })
-                    .collect::<Vec<_>>())
-            })?;
-            all.extend(readings);
-        }
-        Ok(all)
+        let mut input = vec![0f32; 3 * INPUT * INPUT];
+        crops
+            .iter()
+            .map(|(_, c)| {
+                let (img, s) =
+                    if c.side * work_scale >= INPUT as f32 { (work, work_scale) } else { (detail, detail_scale) };
+                sample_rotated_chw(img, c.cx * s, c.cy * s, c.side * s, c.angle, INPUT, &mut input);
+                self.pool.with(|session| {
+                    let tensor = TensorRef::from_array_view(([1, 3, INPUT, INPUT], &input[..]))
+                        .map_err(|e| MlError::Runtime(format!("face mesh input: {e}")))?;
+                    let outputs =
+                        session.run(ort::inputs![tensor]).map_err(|e| MlError::Runtime(format!("face mesh: {e}")))?;
+                    let landmarks = output_f32(&outputs, "Identity", 3 * LANDMARKS)?;
+                    let presence = output_f32(&outputs, "Identity_1", 1)?[0];
+                    let landmarks = &landmarks[..3 * LANDMARKS];
+                    Ok((read_mesh(landmarks, presence, c.angle), landmarks.to_vec()))
+                })
+            })
+            .collect()
     }
 }
 

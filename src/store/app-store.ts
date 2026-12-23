@@ -241,6 +241,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   analyze: async (project, settings = project.settings, fresh = false) => {
+    if (!get().appInfo?.modelsReady) {
+      notify({ title: t('models.notReadyTitle'), description: t('models.needed'), tone: 'warning' })
+      return
+    }
     const seq = ++openSeq
     useWorkspaceStore.getState().reset()
     useAnalysisStore.getState().prepare({ ...project, settings }, fresh)

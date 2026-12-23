@@ -1,9 +1,11 @@
-//! DINOv2 computes in fp32: its int8 export returns garbage on x86 (cosine 0.13 to fp32).
+//! DINOv2 is in fp16: its int8 export returns garbage on x86 (cosine 0.13 to fp32).
 
 use crate::faces::{nms, Face};
 use crate::imgproc::{resize, RgbView};
 use crate::manifest;
-use crate::runtime::{build_first, default_pool_size, output_f32, ModelOpts, ModelSource, SessionPool};
+use crate::runtime::{
+    build_first, default_pool_size, gpu_or_cpu, output_f32, ModelOpts, ModelSource, Provider, SessionPool,
+};
 use crate::siglip::l2_normalize;
 use crate::{guard, MlError, Result, RuntimeOptions};
 use cull_types::{NormRect, SubjectKind, SubjectMask, SubjectObservation};
@@ -44,8 +46,6 @@ const RETINA_SMALL_FACE: f32 = 40.0 / 640.0;
 
 const PARTIAL_SESSIONS: usize = 2;
 
-const DINO_TAG: &str = "sq";
-
 pub struct MaximumModels {
     dino: SessionPool,
     rfdetr: SessionPool,
@@ -68,8 +68,9 @@ pub struct PackFile {
     pub size: u64,
 }
 
-pub fn maximum_pack_files() -> Vec<PackFile> {
-    manifest::bundle("maximum")
+/// Every model the app downloads.
+pub fn model_files() -> Vec<PackFile> {
+    manifest::for_arch(manifest::arch())
         .map(|v| {
             v.into_iter()
                 .map(|e| PackFile {
@@ -112,24 +113,18 @@ impl MaximumModels {
         let roomy = roomy(opts.memory_bytes);
         let heavy_threads = (default_pool_size() / if roomy { 3 } else { 2 }).clamp(1, 4);
 
-        let (tag, path) = verified(dir, DINO)?;
+        let mut load = |id: &'static str, label, tag_suffix: &str, cpu: ModelOpts<'_>, sessions| {
+            let (tag, path) = verified(dir, id)?;
+            let pool = gpu_or_cpu(label, ModelSource::File(path), opts.acceleration, &cpu, sessions)
+                .map_err(|e| e.in_pack(id))?;
+            tags.push(format!("{tag}{tag_suffix}"));
+            Ok::<_, MlError>(pool)
+        };
         let (dino_sessions, dino_threads) = dino_pool();
-        let o = ModelOpts { dims: DINO_DIMS, ..ModelOpts::cpu(dino_threads) };
-        let (first, spec) = build_first("dinov2", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(DINO))?;
-        let dino = SessionPool::new(first, spec, None, dino_sessions);
-        tags.push(format!("{tag}-{DINO_TAG}"));
-
-        let (tag, path) = verified(dir, RFDETR)?;
-        let o = ModelOpts::cpu(heavy_threads.min(2));
-        let (first, spec) = build_first("rfdetr", ModelSource::File(path), None, &o).map_err(|e| e.in_pack(RFDETR))?;
-        let rfdetr = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
-        tags.push(tag.to_string());
-
-        let (tag, path) = verified(dir, RETINA)?;
-        let (first, spec) = build_first("retinaface", ModelSource::File(path), None, &ModelOpts::cpu(heavy_threads))
-            .map_err(|e| e.in_pack(RETINA))?;
-        let retina = SessionPool::new(first, spec, None, PARTIAL_SESSIONS);
-        tags.push(tag.to_string());
+        let dino_opts = ModelOpts { dims: DINO_DIMS, ..ModelOpts::cpu(dino_threads) };
+        let dino = load(DINO, "dinov2", "-sq", dino_opts, dino_sessions)?;
+        let rfdetr = load(RFDETR, "rfdetr", "", ModelOpts::cpu(heavy_threads.min(2)), PARTIAL_SESSIONS)?;
+        let retina = load(RETINA, "retinaface", "", ModelOpts::cpu(heavy_threads), PARTIAL_SESSIONS)?;
 
         Ok(MaximumModels { dino, rfdetr, retina, roomy, tags })
     }
@@ -138,12 +133,12 @@ impl MaximumModels {
         &self.tags
     }
 
-    /// More workers only wait for DINOv2, each holding a decoded photo in memory.
+    /// On the CPU, more workers only wait for DINOv2, each holding a decoded photo in memory.
     pub fn max_workers(&self) -> usize {
-        if self.roomy {
-            8
-        } else {
-            4
+        match self.dino.provider() {
+            Provider::DirectMl => usize::MAX,
+            Provider::Cpu if self.roomy => 8,
+            Provider::Cpu => 4,
         }
     }
 
@@ -360,7 +355,12 @@ impl Role {
                     .map_err(|e| MlError::Runtime(format!("rfdetr input: {e}")))?;
                 let out = s.run(ort::inputs![t]).map_err(|e| MlError::Runtime(format!("rfdetr: {e}")))?;
                 let l = output_f32(&out, "labels", RFDETR_QUERIES * RFDETR_CLASSES)?;
-                Ok((0..64).map(|q| l[q * RFDETR_CLASSES + COCO_PERSON]).collect())
+                // Per class: the order of the queries changes with the precision.
+                Ok((0..64)
+                    .map(|c| {
+                        (0..RFDETR_QUERIES).map(|q| l[q * RFDETR_CLASSES + c]).sum::<f32>() / RFDETR_QUERIES as f32
+                    })
+                    .collect())
             }
             Role::Retina => {
                 let input = pattern(3, 64, 96, 50.0);
@@ -605,8 +605,8 @@ mod tests {
             assert!(Role::ALL.iter().all(|r| pack.iter().any(|id| id == r.id())), "{arch}: {pack:?}");
         }
         let here: Vec<&str> = Role::ALL.iter().map(|r| r.id()).collect();
-        for f in maximum_pack_files() {
-            assert!(here.contains(&f.id.as_str()), "{}", f.id);
+        for e in manifest::bundle_for("maximum", manifest::arch()).unwrap() {
+            assert!(here.contains(&e.id.as_str()), "{}", e.id);
         }
     }
 

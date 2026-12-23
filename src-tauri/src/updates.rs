@@ -248,7 +248,7 @@ async fn install(app: &AppHandle, update: Update) {
         }
     };
 
-    // Never in the middle of an analysis, an export or the Maximum pack download.
+    // Never in the middle of an analysis, an export or the model download.
     let mut waiting = false;
     while busy(app) {
         if !waiting {

@@ -13,16 +13,15 @@ let obs = models.analyze_with_detail(&preview, &|long_edge| full_size(long_edge)
 let q = models.embed_text("꽃을 든 신부")?;  // dot product with obs.search_embedding
 models.accelerator();                    // "CPU" | "DirectML"
 
-// Optional Maximum pack (see "Maximum precision" below)
-let max = MaximumModels::load(&pack_dir, &opts)?;       // verifies, one session per model
+// Maximum precision (see below)
+let max = MaximumModels::load(&models_dir, &opts)?;      // verifies, one session per model
 max.check(&|progress| ())?;                             // reference outputs, before first use
 let obs = models.analyze_maximum(&max, &preview, &detail)?;
 ```
 
 `ModelSet` is `Send + Sync`; `analyze` may be called from many threads at
 once. `ort` 2.0's `Session::run` takes `&mut self`, so each model has a
-small pool of sessions, up to the number of CPU cores (2 for a GPU
-session), kept for the life of the `ModelSet`. `prepare(workers)` creates
+small pool of sessions, up to the number of CPU cores (2 on a GPU), kept for the life of the `ModelSet`. `prepare(workers)` creates
 them in advance, in parallel (0.1 s per worker and model on an M4); without
 it they are created on first use.
 
@@ -46,8 +45,8 @@ verifies only).
 | **Constants**: mean image and prompt embeddings, aesthetic head (`scripts/siglip-constants.py`) | `assets/siglip2_b16.f32` (9 KB, compiled in) | taught by LAION-Aesthetics V2, Apache-2.0, copy in `assets/` | grouping, search, aesthetic score |
 | ONNX Runtime 1.31 (Microsoft) via `ort` 2.0.0-rc.15 | statically linked | MIT / `ort`: MIT OR Apache-2.0 | runtime |
 
-The installer and the portable ZIP carry the default set: 565 MB. The optional
-Maximum pack (290 MB) is downloaded by the app (see below).
+The app downloads them, with the three of Maximum (see below), at its first
+launch: 854 MB.
 
 **Provenance caveat for legal review** (licenses of the *weights* are
 permissive; the training data have their own terms, as for virtually every
@@ -165,12 +164,11 @@ together.
 revisions: a change re-analyses the photos). `ModelSet::searches` tells whether
 photos were measured by the search model in use.
 
-## Maximum precision (optional pack)
+## Maximum precision
 
 `MaximumModels` (module `maximum`) loads the three files of the `maximum`
-bundle for this processor (290 MB; an entry with an `arch` in the manifest
-is for that architecture only, none today), downloaded by the app into its
-data folder (see `cull-engine/src/modelpack.rs`); `analyze_maximum` then adds, to the
+bundle (289 MB; an entry with an `arch` in the manifest is for that
+architecture only, none today); `analyze_maximum` then adds, to the
 same faces, mesh, blendshapes, search and aesthetic score:
 
 | Step | Standard | Maximum |
@@ -179,26 +177,24 @@ same faces, mesh, blendshapes, search and aesthetic score:
 | grouping embedding (`embedding`) | SigLIP 2 minus its mean | **DINOv2 B/14**, CLS of the photo squashed to 224x224, ImageNet normalisation (its int8 export is right or garbage depending on the processor's integer kernels) |
 | subject without a usable face | — | **RF-DETR-Seg Small** (384x384 squashed, ImageNet normalisation): largest person (COCO 1) or animal (16-25) mask scoring ≥ 0.5 and covering ≥ 1% of the frame → `subject` |
 
-`models_id` = the Standard one + `dinov2-b14-w16-sq`, `rfdetr-seg-s-384`,
-`retinaface-r50`
+`models_id` = the Standard one + `dinov2-b14-fp16-sq`,
+`rfdetr-seg-s-384-fp16`, `retinaface-r50-fp16`
 (`is_maximum_models_id`): switching precision re-analyses the photos.
 
-The three run on the CPU, with fp16-stored weights computed in fp32. Each keeps
-2 sessions (DINOv2 with 2 threads each, ~400 MB a session), whatever the number
-of workers;
-the engine runs at most `MaximumModels::max_workers()` analysis workers
-with the pack (8, or 4 below 12 GB or 8 cores): more only wait, holding
-decoded photos in memory. `MaximumModels::check` runs each model on a synthetic input
-and compares its outputs with references computed from each model's fp32
-export (`assets/maximum-check.json`, the same for every processor) (Pearson ≥ 0.99): the app does
-it once after the download ("preparing"); a failure is `MlError::Pack`
-naming the model. `examples/maximum_check.rs` runs it by hand, recomputes
-the references (`--references`), and tries another variant of a model
+They run on the GPU like the other models, in fp16. On the CPU each keeps 2
+sessions (DINOv2 with 2 threads each, ~400 MB a session) and the engine runs at
+most `MaximumModels::max_workers()` workers (8, or 4 below 12 GB or 8 cores):
+more only wait, holding decoded photos in memory. `MaximumModels::check` runs each
+model on a synthetic input and compares its outputs with references computed from
+its fp32 export (`assets/maximum-check.json`, the same for every processor;
+Pearson ≥ 0.99, RF-DETR as the mean per class because fp16 reorders its
+queries): the app does it once after the download ("preparing"); a failure is
+`MlError::Pack` naming the model. `examples/maximum_check.rs` runs it by hand,
+recomputes the references (`--references`), and tries another variant of a model
 (`--file dinov2 dinov2-base-int8.onnx`: rejected on x86, correlation 0.49).
 
-Cost per photo on one worker (M4, machine loaded, load average ~20):
-DINOv2 ~240 ms (int8), RF-DETR ~500 ms (photos
-without a usable face only), RetinaFace ~620 ms (group photos only).
+Milliseconds on an integrated Radeon 780M: DINOv2 16, RF-DETR 46 (photos without a
+usable face only), RetinaFace 63 (group photos only).
 
 ## Accuracy observed
 
@@ -248,20 +244,24 @@ is the more stable number. Release build, `intra_threads = 1`.
 | YuNet 640 pass / 1280 pass / 320 pass | ~6 / ~25 / ~2 |
 | Face Mesh, per face (crop + inference) | ~15 |
 
-- SigLIP 2 image tower: 19 ms on an integrated Radeon 780M (DirectML), ~130 ms on
-  8 threads of its Ryzen CPU. Whole `analyze` on that PC, 8 workers, 1 MP photos:
-  43 photos/s with DirectML, 8 without.
+- Whole analysis of 24 MP photos by the engine, Ryzen 7 H 255 (8 cores) with its
+  integrated Radeon 780M, 8 workers: 26 photos/s in Standard and 10 in Maximum with
+  DirectML, 5.7 and 1.4 on the CPU. One worker per physical core: 16 on these 8
+  cores were half as fast.
   `examples/validate bench THREADS ROUNDS IMG…` prints wall and CPU time.
 - The first search loads the text model; the next ones take ~0.2 s.
 
 ## Execution providers
 
 The Cargo feature `directml` (release builds) adds the DirectML provider for
-the SigLIP 2 image tower. `Acceleration::Auto` tries it and falls back to the CPU
-with the same file and a log line; `accelerator()` tells what is in use. YuNet,
-Face Mesh, the blendshapes, the text tower and the Maximum
-models always run on the CPU. Graph optimisation level 3, telemetry disabled,
-intra-op spinning off when `intra_threads > 1`.
+the SigLIP 2 image tower, Face Mesh and the three models of Maximum.
+`Acceleration::Auto` tries it and falls back to the CPU with the same file and a
+log line, also when the GPU fails during an analysis; `accelerator()` tells what
+is in use. YuNet always runs on the CPU (6 ms, and DirectML refuses photos of
+several shapes), as do the blendshapes and the text tower. Face Mesh gets one face
+at a time: a new batch size makes DirectML compile the model again. Graph
+optimisation level 3, telemetry disabled, intra-op spinning off when
+`intra_threads > 1`.
 
 Models with symbolic input sizes get them fixed at session creation
 (`with_dimension_override`: DINOv2 `1x3x224x224`), so ONNX Runtime folds the shape arithmetic.
@@ -275,8 +275,8 @@ from `cdn.pyke.io` at build time (cached, checksum verified, honours
 `copy-dylibs` leaves in `target/<profile>/`, not the older one in System32.
 `ORT_LIB_PATH` with `ORT_PREFER_DYNAMIC_LINK=1` links another build instead.
 
-The models are Tauri resources. Their folder is read-only once installed, so the
-checksums are computed again at each launch (0.15 to 0.6 s).
+The models are not packaged: the engine downloads them into the data folder of
+the app (`cull-engine/src/modelpack.rs`).
 
 ## Tests and tools
 

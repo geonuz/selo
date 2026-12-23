@@ -114,7 +114,7 @@ impl Engine {
                     Err(Stop::Cancelled) => return Err(Stop::Cancelled),
                     Err(e @ Stop::Failed { code: "diskFull" | "notFound", .. }) => return Err(e.of(f)),
                     Err(e) => {
-                        log::warn!("Maximum pack: {}: {}", f.file, redact(&format!("{e:?}")));
+                        log::warn!("AI models: {}: {}", f.file, redact(&format!("{e:?}")));
                         attempts += 1;
                         if attempts == ATTEMPTS_PER_FILE {
                             return Err(e.of(f));

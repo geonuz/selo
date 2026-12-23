@@ -78,7 +78,7 @@ impl AppSettings {
         if self.background {
             crate::system::background_threads()
         } else {
-            crate::system::cpu_cores().clamp(1, 32)
+            crate::system::physical_cores().clamp(1, 32)
         }
     }
 }
@@ -157,7 +157,7 @@ mod tests {
     fn settings_round_trip_and_workers() {
         let d = AppSettings::default();
         assert!(!d.background && d.precision == Precision::Standard);
-        assert_eq!(d.worker_threads(), crate::system::cpu_cores().clamp(1, 32));
+        assert_eq!(d.worker_threads(), crate::system::physical_cores().clamp(1, 32));
         let bg = AppSettings { background: true, ..AppSettings::default() };
         assert_eq!(bg.worker_threads(), crate::system::background_threads());
         let json = serde_json::to_value(AppSettings { precision: Precision::Maximum, ..d }).unwrap();

@@ -124,8 +124,8 @@ pub type UrlMapper = Arc<dyn Fn(&Path) -> String + Send + Sync>;
 pub struct EngineConfig {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
+    /// Where the AI models are downloaded; the app must be able to write there.
     pub models_dir: PathBuf,
-    pub pack_dir: Option<PathBuf>,
     pub url_mapper: UrlMapper,
     pub events: Arc<dyn EventSink>,
 }
@@ -454,13 +454,11 @@ pub(crate) fn log_failure(what: &str, result: Result<()>) {
 }
 
 impl Engine {
-    fn open_base(config: EngineConfig, ready: bool) -> Result<Arc<Engine>> {
+    fn open_base(config: EngineConfig) -> Result<Arc<Engine>> {
         std::fs::create_dir_all(&config.cache_dir).map_err(|e| EngineError::io(&config.cache_dir, e))?;
         let store = Store::open(&config.data_dir.join("library.sqlite"))?;
         let settings = settings::AppSettings::load(&store, &config.cache_dir);
-        let pack = modelpack::PackManager::new(
-            config.pack_dir.clone().unwrap_or_else(|| config.data_dir.join("models").join("maximum")),
-        );
+        let pack = modelpack::PackManager::new(config.models_dir.clone());
         Ok(Arc::new(Engine {
             pack,
             worker_override: RwLock::new(None),
@@ -468,7 +466,7 @@ impl Engine {
             store: Mutex::new(store),
             models: RwLock::new(None),
             models_error: RwLock::new(None),
-            models_ready: (Mutex::new(ready), Condvar::new()),
+            models_ready: (Mutex::new(false), Condvar::new()),
             states: Mutex::new(HashMap::new()),
             state_lru: Mutex::new(VecDeque::new()),
             cache_bytes: Mutex::new(None),
@@ -480,31 +478,29 @@ impl Engine {
     }
 
     pub fn open(config: EngineConfig) -> Result<Arc<Engine>> {
-        let engine = Self::open_base(config, true)?;
-        engine.reload_models();
+        let engine = Self::open_base(config)?;
         engine.init_model_pack();
+        engine.load_models_at_launch();
         Ok(engine)
     }
 
     pub fn open_deferred(config: EngineConfig) -> Result<Arc<Engine>> {
-        let engine = Self::open_base(config, false)?;
+        let engine = Self::open_base(config)?;
+        engine.init_model_pack();
         let bg = engine.clone();
-        let spawned = std::thread::Builder::new().name("models-load".into()).spawn(move || {
-            bg.reload_models();
-            bg.init_model_pack();
-            let (lock, cvar) = &bg.models_ready;
-            *lock.lock() = true;
-            cvar.notify_all();
-        });
+        let spawned = std::thread::Builder::new().name("models-load".into()).spawn(move || bg.load_models_at_launch());
         if let Err(e) = spawned {
             log::warn!("cannot spawn background model loader ({e}); loading synchronously");
-            engine.reload_models();
-            engine.init_model_pack();
-            let (lock, cvar) = &engine.models_ready;
-            *lock.lock() = true;
-            cvar.notify_all();
+            engine.load_models_at_launch();
         }
         Ok(engine)
+    }
+
+    fn load_models_at_launch(&self) {
+        self.reload_models();
+        let (lock, cvar) = &self.models_ready;
+        *lock.lock() = true;
+        cvar.notify_all();
     }
 
     pub(crate) fn ensure_models_loaded(&self) {
@@ -542,9 +538,15 @@ impl Engine {
         *self.worker_override.write() = n.filter(|&n| n > 0);
     }
 
-    pub fn reload_models(&self) {
-        let opts = self.ml_options();
+    /// False when the models are not all downloaded or do not load.
+    pub fn reload_models(&self) -> bool {
         self.release_maximum_models();
+        if !self.pack.complete() {
+            *self.models.write() = None;
+            *self.models_error.write() = Some("the AI models are not downloaded yet".into());
+            return false;
+        }
+        let opts = self.ml_options();
         match cull_ml::ModelSet::load(&self.config.models_dir, &opts) {
             Ok(m) => {
                 let m = Arc::new(m);
@@ -556,11 +558,14 @@ impl Engine {
                 if let Err(e) = spawned {
                     log::warn!("cannot prepare the models in the background: {e}");
                 }
+                true
             }
             Err(e) => {
                 log::warn!("models unavailable: {e}");
                 *self.models.write() = None;
                 *self.models_error.write() = Some(e.to_string());
+                self.pack_load_failed(e, "load");
+                false
             }
         }
     }
@@ -568,6 +573,12 @@ impl Engine {
     pub fn models(&self) -> Option<Arc<cull_ml::ModelSet>> {
         self.ensure_models_loaded();
         self.models.read().clone()
+    }
+
+    /// Known before the models are downloaded: the choice of a precision depends on it.
+    pub fn accelerator(&self) -> String {
+        let models = self.models();
+        models.map_or_else(|| cull_ml::accelerator(self.ml_options().acceleration).into(), |m| m.accelerator())
     }
 
     pub fn models_status(&self) -> (cull_ml::Capabilities, Option<String>) {

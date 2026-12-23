@@ -98,7 +98,6 @@ impl Unpacked {
     /// goes back where it was.
     pub fn replace(&self) -> io::Result<()> {
         let _guard = work_folder();
-        let dropped = self.dropped_models();
         let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
         let result = self.files.iter().try_for_each(|file| {
             let target = if file == Path::new(PROGRAM) { self.program.clone() } else { self.folder.join(file) };
@@ -123,24 +122,7 @@ impl Unpacked {
             }
             return Err(e);
         }
-        for model in dropped {
-            if let Err(e) = move_file(&self.folder.join(&model), &self.old().join(&model)) {
-                log::warn!("Could not remove a model selo no longer uses: {e}");
-            }
-        }
         Ok(())
-    }
-
-    /// The models this version came with and the new one does not.
-    fn dropped_models(&self) -> Vec<PathBuf> {
-        let manifest = fs::read(self.folder.join("models/manifest.json")).unwrap_or_default();
-        let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap_or_default();
-        let names = manifest["models"].as_array().into_iter().flatten().filter_map(|m| m["file"].as_str());
-        names
-            .filter(|name| Path::new(name).file_name().is_some_and(|f| f == *name))
-            .map(|name| Path::new("models").join(name))
-            .filter(|model| !self.files.contains(model) && self.folder.join(model).is_file())
-            .collect()
     }
 
     pub fn discard(&self) {
@@ -248,15 +230,9 @@ mod tests {
     fn copy_in(folder: &Path) {
         write(folder, "selo.exe", "app 1");
         write(folder, "portable.txt", "1");
-        write(
-            folder,
-            "models/manifest.json",
-            r#"{"models":[{"file":"a.onnx"},{"file":"b.onnx"},{"file":"../x.txt"}]}"#,
-        );
-        write(folder, "models/a.onnx", "a 1");
-        write(folder, "models/b.onnx", "b 1");
-        write(folder, "models/mine.onnx", "mine");
+        write(folder, "docs/a.txt", "a 1");
         write(folder, "data/library.sqlite", "projects");
+        write(folder, "data/models/a.onnx", "model");
         write(folder, "x.txt", "x");
     }
 
@@ -265,8 +241,7 @@ mod tests {
             ("selo/selo.exe", "app 2"),
             ("selo/portable.txt", "2"),
             ("selo/new.dll", "dll 2"),
-            ("selo/models/manifest.json", "{}"),
-            ("selo/models/a.onnx", "a 2"),
+            ("selo/docs/a.txt", "a 2"),
         ])
     }
 
@@ -282,9 +257,8 @@ mod tests {
 
         assert_eq!(read(folder, "selo.exe"), "app 2");
         assert_eq!(read(folder, "new.dll"), "dll 2");
-        assert_eq!(read(folder, "models/a.onnx"), "a 2");
-        assert!(!folder.join("models/b.onnx").exists(), "a model the new version dropped");
-        assert_eq!(read(folder, "models/mine.onnx"), "mine");
+        assert_eq!(read(folder, "docs/a.txt"), "a 2");
+        assert_eq!(read(folder, "data/models/a.onnx"), "model", "downloaded models stay");
         assert_eq!(read(folder, "data/library.sqlite"), "projects");
         assert_eq!(read(folder, "x.txt"), "x");
 
@@ -314,8 +288,7 @@ mod tests {
 
         assert_eq!(read(folder, "selo.exe"), "app 1");
         assert_eq!(read(folder, "portable.txt"), "1");
-        assert_eq!(read(folder, "models/a.onnx"), "a 1");
-        assert_eq!(read(folder, "models/b.onnx"), "b 1");
+        assert_eq!(read(folder, "docs/a.txt"), "a 1");
         assert!(!folder.join("new.dll").exists());
         assert!(!folder.join(WORK).exists());
     }

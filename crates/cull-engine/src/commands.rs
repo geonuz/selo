@@ -72,7 +72,7 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
                 version: host.app_version(),
                 platform: host.platform(),
                 arch: std::env::consts::ARCH,
-                accelerator: engine.models().map(|m| m.accelerator()).unwrap_or_else(|| "CPU".into()),
+                accelerator: engine.accelerator(),
                 models_ready: caps.faces,
                 capabilities: Capabilities {
                     faces: caps.faces,
@@ -103,7 +103,6 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
             Ok(Value::Null)
         }
         "cancel_model_pack" => ok(engine.cancel_model_pack()),
-        "remove_model_pack" => ok(engine.remove_model_pack()?),
 
         "pick_folder" => ok(host.pick_folder().map(|p| p.to_string_lossy().into_owned())),
         "list_projects" => {
@@ -141,6 +140,9 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
                 None => engine.settings.read().cull.clone(),
             };
             let fresh = arg::<Option<bool>>(args, "fresh")?.unwrap_or(false);
+            if engine.models().is_none() {
+                return Err(cull_ml::MlError::MissingModel("the AI models are not ready".into()).into());
+            }
             engine.start_analysis_with_options(&project_id, settings, fresh)?;
             Ok(Value::Null)
         }

@@ -25,7 +25,10 @@ The first version, forked from
 
 - Search understands Korean and many other languages, with SigLIP 2 instead of
   CLIP. The same model scores the aesthetics.
-- The Maximum precision pack is 290 MB instead of 1 GB.
+- Both precisions run on the graphics card. With an integrated Radeon 780M,
+  Maximum analyses 10 photos a second instead of 2.
+- The installer and the ZIP are small: the AI models (854 MB, for both
+  precisions) are downloaded once, at the first launch.
 - Similar shots are grouped by scene instead of pose.
 - Maximum precision and detailed statistics are open to everyone.
 - Only Windows x64 is released, and the code for macOS and Linux is gone.

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// node scripts/fetch-models.mjs [--maximum | --all | --only id,id] [--check] [--strict]
-//                              [--dir DIR] [--arch arm64|x64]
+// node scripts/fetch-models.mjs [--only id,id] [--check] [--dir DIR]
 // SELO_MODELS_BASE_URL=<copy> downloads <copy>/<file name> instead of the public URLs.
 
 import { createHash } from 'node:crypto'
@@ -28,24 +27,16 @@ const manifestPath = path.join(root, 'models', 'manifest.json')
 function parseArgs(argv) {
   const opts = {
     dir: path.join(root, 'models'),
-    maximum: false,
-    all: false,
     only: null,
     check: false,
-    strict: false,
-    arch: process.arch === 'arm64' ? 'arm64' : 'x64',
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--maximum') opts.maximum = true
-    else if (a === '--strict') opts.strict = true
-    else if (a === '--all') opts.all = true
-    else if (a === '--check') opts.check = true
+    if (a === '--check') opts.check = true
     else if (a === '--dir') opts.dir = path.resolve(argv[++i] ?? '.')
-    else if (a === '--arch') opts.arch = argv[++i] ?? opts.arch
     else if (a === '--only') opts.only = (argv[++i] ?? '').split(',').filter(Boolean)
     else if (a === '-h' || a === '--help') {
-      console.log('usage: fetch-models.mjs [--maximum] [--arch arm64|x64] [--all] [--only id,id] [--check] [--strict] [--dir DIR]')
+      console.log('usage: fetch-models.mjs [--only id,id] [--check] [--dir DIR]')
       process.exit(0)
     } else {
       console.error(`unknown argument ${a}`)
@@ -130,7 +121,7 @@ async function get(urlString, redirects = 0) {
   return res
 }
 
-async function urlsOf(m, _arch) {
+async function urlsOf(m) {
   const base = (process.env.SELO_MODELS_BASE_URL || process.env.PELLI_MODELS_BASE_URL)?.trim()
   if (base) return [`${base.replace(/\/+$/, '')}/${m.file}`]
   if (m.url) return [m.url, ...(m.mirrors ?? [])]
@@ -188,7 +179,7 @@ async function download(urls, dest, size, sha256) {
   throw lastErr ?? new Error('no URL')
 }
 
-async function fetchModel(m, dir, arch) {
+async function fetchModel(m, dir) {
   const dest = path.join(dir, m.file)
   const state = await verify(dest, m.size, m.sha256)
   if (state === 'ok') {
@@ -196,7 +187,7 @@ async function fetchModel(m, dir, arch) {
     return
   }
   if (state !== 'missing') console.log(`  ${state}: re-downloading ${m.file}`)
-  const urls = await urlsOf(m, arch)
+  const urls = await urlsOf(m)
   console.log(`  download  ${m.file} (${fmtMB(m.size)}, ${m.license})`)
   await download(urls, dest, m.size, m.sha256)
 }
@@ -205,12 +196,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2))
   // An absolute Windows path (D:\…) is not an import URL.
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-  const selected = manifest.models.filter((m) => {
-    if (opts.only) return opts.only.includes(m.id)
-    if (opts.all) return true
-    if (m.arch && m.arch !== opts.arch && !opts.all) return false
-    return m.bundle === 'default' || (opts.maximum && m.bundle === 'maximum')
-  })
+  const selected = manifest.models.filter((m) => !opts.only || opts.only.includes(m.id))
   if (opts.only) {
     const unknown = opts.only.filter((id) => !manifest.models.some((m) => m.id === id))
     if (unknown.length) {
@@ -222,23 +208,17 @@ async function main() {
   console.log(`${opts.check ? 'Checking' : 'Fetching'} ${selected.length} model(s) into ${opts.dir}`)
   let failed = 0
   for (const m of selected) {
-    const dir = m.bundle === 'maximum' ? path.join(opts.dir, 'maximum') : opts.dir
-    mkdirSync(dir, { recursive: true })
     try {
       if (opts.check) {
-        const state = await verify(path.join(dir, m.file), m.size, m.sha256)
+        const state = await verify(path.join(opts.dir, m.file), m.size, m.sha256)
         console.log(`  ${state.padEnd(14)} ${m.file}`)
-        if (state !== 'ok' && (m.required || !opts.only)) failed++
+        if (state !== 'ok') failed++
       } else {
-        await fetchModel(m, dir, opts.arch)
+        await fetchModel(m, opts.dir)
       }
     } catch (e) {
-      if (m.required || opts.strict || opts.only) {
-        failed++
-        console.error(`  FAILED    ${m.file}: ${e.message}`)
-      } else {
-        console.warn(`  SKIPPED   ${m.file} (optional): ${e.message}`)
-      }
+      failed++
+      console.error(`  FAILED    ${m.file}: ${e.message}`)
     }
   }
   if (failed) {

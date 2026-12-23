@@ -13,7 +13,7 @@ pnpm 10.
 ```powershell
 pnpm install
 pnpm dev            # the interface in a browser, with a simulated engine
-pnpm models         # the Standard AI models, about 222 MB, checksums verified
+pnpm models         # the AI models, 854 MB, checksums verified
 pnpm app            # the desktop app
 ```
 
@@ -25,7 +25,7 @@ terminal without touching your library.
 
 | Variable | Effect |
 | --- | --- |
-| `SELO_MODELS` | Folder the app reads the Standard models from |
+| `SELO_MODELS` | Folder of the AI models, instead of the one the app downloads into |
 | `SELO_MODELS_BASE_URL` | Mirror that serves the model files as `<base>/<file name>` |
 | `RUST_LOG` | Log level of the app and the CLI |
 
@@ -74,7 +74,7 @@ Also:
 
 - Never modify or delete an original photo. Writes go through a temporary file
   and a rename.
-- No network call except the update check, its download and the Maximum pack.
+- No network call except the update check, its download and the AI models.
 - Models must be under a permissive licence: no non-commercial, GPL or AGPL
   weights. Add the file to `models/manifest.json` with a pinned URL, its size
   and SHA-256, and credit it in `THIRD_PARTY_NOTICES.md` and
@@ -94,10 +94,9 @@ and add before and after screenshots for interface changes.
    becomes the release notes and the announcement in the app; Korean bullets go
    in a `<details><summary>한국어</summary>` block at its end.
 2. Run `node scripts/probe-model-origins.mjs`: every model must answer at its
-   origin. `rfdetr-seg-small-384-w16.onnx` and `retinaface-r50-w16.onnx` come
-   from this repository's `models-v1` release
-   ([how to build them](docs/models.md#converted-models)). The workflow refuses
-   to release while a model is missing.
+   origin, this repository's `models-v1` release
+   ([how to replace one](docs/models.md#releasing-better-models)). The workflow
+   refuses to release while a model is missing.
 3. Push a `v*` tag. `release.yml` builds the NSIS installer and the portable
    ZIP and publishes both with their SHA-256 and `latest.json`, which running
    copies read to find the update. To try the build without

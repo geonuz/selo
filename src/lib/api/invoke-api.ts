@@ -25,7 +25,6 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     modelPack: () => call(COMMANDS.modelPack),
     downloadModelPack: () => call(COMMANDS.downloadModelPack),
     cancelModelPack: () => call(COMMANDS.cancelModelPack),
-    removeModelPack: () => call(COMMANDS.removeModelPack),
 
     pickFolder: () => call(COMMANDS.pickFolder),
     listProjects: () => call(COMMANDS.listProjects),

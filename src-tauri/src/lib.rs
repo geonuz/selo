@@ -17,7 +17,6 @@ const COMMANDS: &[&str] = &[
     "model_pack",
     "download_model_pack",
     "cancel_model_pack",
-    "remove_model_pack",
     "pick_folder",
     "list_projects",
     "open_folder",
@@ -124,17 +123,13 @@ impl Host for TauriHost {
     }
 }
 
-fn models_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(dir) = std::env::var("SELO_MODELS").or_else(|_| std::env::var("PELLI_CULL_MODELS")) {
-        return PathBuf::from(dir);
+/// The app downloads its models there at the first launch.
+fn models_dir(data_dir: &Path) -> PathBuf {
+    match std::env::var_os("SELO_MODELS") {
+        Some(dir) => dir.into(),
+        None if cfg!(debug_assertions) => Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"),
+        None => data_dir.join("models"),
     }
-    if let Ok(res) = app.path().resource_dir() {
-        let bundled = res.join("models");
-        if bundled.join("manifest.json").exists() {
-            return bundled;
-        }
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../models")
 }
 
 /// The portable ZIP ships this file next to `selo.exe`; the installer does not.
@@ -281,10 +276,9 @@ fn setup(app: &mut tauri::App, storage: &Storage) -> Result<(), Box<dyn std::err
     let _ = std::fs::create_dir_all(&cache_dir);
     handle.asset_protocol_scope().allow_directory(&cache_dir, true)?;
     let opened = Engine::open_deferred(EngineConfig {
-        data_dir,
         cache_dir,
-        models_dir: models_dir(&handle),
-        pack_dir: None,
+        models_dir: models_dir(&data_dir),
+        data_dir,
         url_mapper: Arc::new(|p: &Path| asset_url(p)),
         events: Arc::new(TauriEvents(handle.clone())),
     });
