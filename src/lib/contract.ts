@@ -381,11 +381,16 @@ export interface CullApi {
   recompute(projectId: string, settings: CullSettings): Promise<ProjectData>
 
   setMarks(projectId: string, photoIds: string[], patch: Partial<UserMark>): Promise<PhotoView[]>
-  largePreview(projectId: string, photoId: string): Promise<string>
+  /** At the size of a screen, or in all its pixels when `full`. */
+  largePreview(projectId: string, photoId: string, full?: boolean): Promise<string>
   search(projectId: string, query: string): Promise<SearchHit[]>
   statsOverview(): Promise<StatsOverview>
 
   exportProject(projectId: string, options: ExportOptions): Promise<ExportReport>
+  /** Asks where to save; null when the person gives up. */
+  saveBackup(projectId: string): Promise<BackupInfo | null>
+  pickBackup(projectId: string): Promise<BackupInfo | null>
+  restoreBackup(projectId: string, path: string): Promise<void>
 
   revealInFolder(path: string): Promise<void>
   openExternal(url: string): Promise<void>
@@ -395,6 +400,15 @@ export interface CullApi {
   installUpdate(): Promise<void>
 
   on<E extends keyof CullEvents>(event: E, handler: (payload: CullEvents[E]) => void): () => void
+}
+
+/** The choices of a person in a project (decisions, stars, labels, notes, votes), in a file. */
+export interface BackupInfo {
+  path: string
+  name: string
+  savedAt: number
+  photos: number
+  missing: number
 }
 
 export interface DecisionMove {
@@ -463,6 +477,9 @@ export const COMMANDS = {
   search: 'search',
   statsOverview: 'stats_overview',
   exportProject: 'export_project',
+  saveBackup: 'save_backup',
+  pickBackup: 'pick_backup',
+  restoreBackup: 'restore_backup',
   revealInFolder: 'reveal_in_folder',
   openExternal: 'open_external',
   updateStatus: 'update_status',

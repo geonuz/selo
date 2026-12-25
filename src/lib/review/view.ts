@@ -6,6 +6,7 @@ export type ConsensusFilter = 'all' | 'bothPick' | 'onePick' | 'vetoed'
 
 export const TABS: FilterTab[] = ['selected', 'alternative', 'toReview', 'rejected', 'all', 'duplicates']
 
+/** What a photo may be sorted out for on its own merits: that a better similar one exists is no defect. */
 export const REASONS: Reason[] = [
   'blurry',
   'motionBlur',
@@ -13,7 +14,6 @@ export const REASONS: Reason[] = [
   'eyesClosed',
   'underexposed',
   'overexposed',
-  'duplicate',
   'lowAesthetic',
 ]
 
@@ -48,10 +48,7 @@ export function groupIdOf(photo: PhotoView): number | null {
 }
 
 function hasReason(photo: PhotoView, reason: Reason): boolean {
-  const reasons = photo.assessment?.reasons
-  if (!reasons) return false
-  if (reason === 'duplicate') return reasons.includes('duplicate') || reasons.includes('exactDuplicate')
-  return reasons.includes(reason)
+  return photo.assessment?.reasons.includes(reason) ?? false
 }
 
 export function inScope(photo: PhotoView, filters: ViewFilters, hits: SearchHits): boolean {
@@ -232,18 +229,7 @@ export function computeAllCounts(
     if (p.status === 'analyzed') {
       if (p.decision === 'selected') selectedCount += 1
       if (wantReasons && p.decision === filters.tab) {
-        const reasons = p.assessment?.reasons
-        if (reasons && reasons.length > 0) {
-          let sawDup = false
-          for (const r of reasons) {
-            const key = r === 'exactDuplicate' ? 'duplicate' : r
-            if (key === 'duplicate') {
-              if (sawDup) continue
-              sawDup = true
-            }
-            tabReasonCounts[key] = (tabReasonCounts[key] ?? 0) + 1
-          }
-        }
+        for (const r of p.assessment?.reasons ?? []) tabReasonCounts[r] = (tabReasonCounts[r] ?? 0) + 1
       }
     }
 

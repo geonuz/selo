@@ -541,6 +541,12 @@ impl Host for NoHost {
     fn pick_folder(&self) -> Option<std::path::PathBuf> {
         None
     }
+    fn pick_save_path(&self, _name: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn pick_file(&self, _start_in: Option<&Path>) -> Option<std::path::PathBuf> {
+        None
+    }
     fn reveal(&self, _path: &Path) -> cull_engine::Result<()> {
         Ok(())
     }

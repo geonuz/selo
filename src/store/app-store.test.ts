@@ -18,6 +18,15 @@ describe('app store', () => {
     useAppStore.setState({ appInfo: MOCK_APP_INFO, settings: { ...MOCK_SETTINGS }, screen: 'home', dialog: null, pendingAnalysis: null, opening: null, openError: null, projects: [] })
   })
 
+  it('says when a project could not be removed', async () => {
+    const projects = await api.listProjects()
+    useAppStore.setState({ projects })
+    vi.spyOn(api, 'removeProject').mockRejectedValue(new Error('disk full'))
+    await useAppStore.getState().removeProject(projects[0].id)
+    expect(toasts.map((toast) => toast.description)).toEqual(['disk full'])
+    await vi.waitFor(() => expect(useAppStore.getState().projects).toHaveLength(projects.length))
+  })
+
   it('saves the target before the first analysis', async () => {
     const start = vi.spyOn(api, 'startAnalysis').mockResolvedValue()
     const [project] = await api.listProjects()

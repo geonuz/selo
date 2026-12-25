@@ -1,5 +1,6 @@
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react'
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -7,30 +8,35 @@ import {
   ImageIcon,
   Layers,
   LayoutGrid,
+  MinusCircle,
   RotateCcw,
   ScanFace,
 } from 'lucide-react'
-import { useCallback, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { Inspector } from '@/components/loupe/Inspector'
 import { DecisionDot } from '@/components/ui/Decision'
-import { applyCompareDraft, requestCloseCompare, zoomTarget } from '@/hooks/use-workspace-keyboard'
-import { usePreloadLargePreviews } from '@/hooks/use-large-preview'
+import { applyCompareDraft, decideComparePage, requestCloseCompare, zoomTarget } from '@/hooks/use-workspace-keyboard'
+import { useLargePreview, usePreloadLargePreviews, usePreparePreviews } from '@/hooks/use-large-preview'
 import { cn } from '@/lib/cn'
-import type { FinalDecision } from '@/lib/contract'
+import type { FaceView, FinalDecision } from '@/lib/contract'
 import { formatNumber } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { useReviewStore } from '@/store/review-store'
-import { COMPARE_PAGE_SIZE, useWorkspaceStore } from '@/store/workspace-store'
+import { COMPARE_PAGE_SIZE, comparePageOf, useWorkspaceStore } from '@/store/workspace-store'
 import { ComparePane, DECISION_ACTIVE_STYLE } from './ComparePane'
-import { CompareRadialOverlay } from './CompareRadialOverlay'
 
 const DOCK_BUCKET_ORDER: readonly FinalDecision[] = ['selected', 'alternative', 'toReview', 'rejected']
 
 export function CompareView() {
   const t = useT()
   const projectId = useReviewStore((s) => s.projectId)
-  const compareMode = useWorkspaceStore((s) => s.compareMode)
+  const bucket = useWorkspaceStore((s) => s.compareBucket)
   const ids = useWorkspaceStore((s) => s.compareIds)
-  const page = useWorkspaceStore((s) => s.comparePage)
+  const index = useWorkspaceStore((s) => s.compareIndex)
+  const page = comparePageOf(index)
+  const solo = useWorkspaceStore((s) => s.compareSolo)
+  const setSolo = useWorkspaceStore((s) => s.setCompareSolo)
+  const setIndex = useWorkspaceStore((s) => s.setCompareIndex)
   const round = useWorkspaceStore((s) => s.compareRound)
   const draftDecisions = useWorkspaceStore((s) => s.draftDecisions) ?? {}
   const activeBucket = useWorkspaceStore((s) => s.activeDraftBucket) ?? 'selected'
@@ -60,25 +66,23 @@ export function CompareView() {
     return [...next, ...prev]
   }, [ids, page])
   usePreloadLargePreviews(projectId, preloadIds)
+  usePreparePreviews(projectId, useMemo(() => ids.slice(page * COMPARE_PAGE_SIZE, (page + 10) * COMPARE_PAGE_SIZE), [ids, page]))
 
-  const startPointerCrossRef = useRef<((index: number, photoId: string, x: number, y: number) => void) | null>(null)
-
-  const handleBadgePointerDown = useCallback(
-    (index: number, photoId: string, e: ReactPointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0) return
-      e.stopPropagation()
-      e.preventDefault()
-      startPointerCrossRef.current?.(index, photoId, e.clientX, e.clientY)
-    },
-    [],
+  const soloId = solo ? ids[index] : undefined
+  const soloPhoto = soloId ? photos[soloId] : undefined
+  const soloUrl = useLargePreview(projectId, soloId ?? null)
+  const [hoverFace, setHoverFace] = useState<number | null>(null)
+  const focusFace = useCallback(
+    (face: FaceView) => setZoom({ active: true, x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h / 2 }),
+    [setZoom],
   )
 
   const bestId = useMemo(
     () => ids.reduce<string | null>((best, id) => ((photos[id]?.assessment?.score ?? -1) > (best ? (photos[best]?.assessment?.score ?? -1) : -1) ? id : best), null),
     [ids, photos],
   )
-  const cols = pageIds.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-  const rows = pageIds.length === 4 ? 'grid-rows-2' : 'grid-rows-1'
+  const cols = soloPhoto ? 'grid-cols-1' : pageIds.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+  const rows = !soloPhoto && pageIds.length === 4 ? 'grid-rows-2' : 'grid-rows-1'
   const hasFace = pageIds.some((id) => (photos[id]?.faces.length ?? 0) > 0)
 
   const bucketMap = useMemo(() => {
@@ -109,13 +113,13 @@ export function CompareView() {
 
   const jumpToPhoto = (photoId: string) => {
     const idx = ids.indexOf(photoId)
-    if (idx >= 0) setPage(Math.floor(idx / COMPARE_PAGE_SIZE))
+    if (idx >= 0) setIndex(idx)
   }
 
   const faceTarget = useMemo(() => {
-    const targetId = pageIds.find((id) => (photos[id]?.faces.length ?? 0) > 0) ?? pageIds[0] ?? null
-    return zoomTarget(targetId)
-  }, [pageIds, photos])
+    const hasFaces = (id: string | undefined) => id !== undefined && (photos[id]?.faces.length ?? 0) > 0
+    return zoomTarget((hasFaces(ids[index]) ? ids[index] : pageIds.find(hasFaces)) ?? null)
+  }, [ids, index, pageIds, photos])
 
   const isFaceSynced =
     zoom.active &&
@@ -131,12 +135,12 @@ export function CompareView() {
     setZoom({ active: true, level: 1, ...faceTarget })
   }
 
-  const modeTitle =
-    compareMode === 'promote'
-      ? t('selo.worldcup.promoteTitle')
-      : compareMode === 'trim'
-        ? t('selo.worldcup.trimTitle', { target: formatNumber(project?.targetCount ?? 0) })
-        : null
+  const target = project?.targetCount ?? 0
+  const modeTitle = bucket
+    ? `${t('selo.worldcup.title', { label: t(`verdict.${bucket}`) })}${bucket === 'selected' && target > 0 ? ` · ${t('selo.worldcup.target', { target: formatNumber(target) })}` : ''}`
+    : null
+
+  const backLabel = solo ? t('compare.backToCompare') : fromLoupe ? t('compare.backToLoupe') : t('loupe.backToGrid')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -146,11 +150,11 @@ export function CompareView() {
           variant="light"
           radius="lg"
           className="h-8 min-w-0 gap-1.5 px-2.5 text-[13px] text-default-500"
-          startContent={fromLoupe ? <ImageIcon className="size-3.5" /> : <LayoutGrid className="size-3.5" />}
-          onPress={requestCloseCompare}
-          title={`${fromLoupe ? t('compare.backToLoupe') : t('loupe.backToGrid')} (Esc)`}
+          startContent={solo ? <ArrowLeft className="size-3.5" /> : fromLoupe ? <ImageIcon className="size-3.5" /> : <LayoutGrid className="size-3.5" />}
+          onPress={solo ? () => setSolo(false) : requestCloseCompare}
+          title={`${backLabel} (Esc)`}
         >
-          {fromLoupe ? t('compare.backToLoupe') : t('loupe.backToGrid')}
+          {backLabel}
         </Button>
 
         <div className="flex items-center gap-2">
@@ -191,7 +195,21 @@ export function CompareView() {
           </button>
         )}
 
-        <p className="mx-auto hidden text-xs text-default-400 xl:block">{t('compare.hint')}</p>
+        {!solo && (
+          <button
+            type="button"
+            aria-keyshortcuts="Shift+Q"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => decideComparePage('rejected')}
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-white/[0.04] px-2.5 text-xs font-medium text-default-400 ring-1 ring-white/[0.08] transition-colors hover:bg-rose-500/20 hover:text-rose-300"
+          >
+            <MinusCircle className="size-3.5" aria-hidden />
+            {t('compare.rejectPage', { count: pageIds.length })}
+            <kbd aria-hidden className="font-sans text-[10px] opacity-60">Shift Q</kbd>
+          </button>
+        )}
+
+        <p className="mx-auto hidden min-w-0 truncate text-xs text-default-400 xl:block">{t(solo ? 'compare.soloHint' : 'compare.hint')}</p>
 
         {pages > 1 && (
           <div className="ml-auto flex items-center gap-1">
@@ -208,15 +226,24 @@ export function CompareView() {
         )}
       </div>
 
-      <div className={cn('grid min-h-0 flex-1 gap-2.5 p-3', cols, rows)}>
-        {pageIds.map((id, i) => (
-          <ComparePane key={id} id={id} index={i} best={id === bestId} onBadgePointerDown={handleBadgePointerDown} />
-        ))}
+      <div className="flex min-h-0 flex-1">
+        <div className={cn('grid min-h-0 min-w-0 flex-1 gap-2.5 p-3', cols, rows)}>
+          {(soloId ? [soloId] : pageIds).map((id, i) => (
+            <ComparePane
+              key={id}
+              id={id}
+              index={soloId ? index : page * COMPARE_PAGE_SIZE + i}
+              best={id === bestId}
+              highlight={soloId ? hoverFace : null}
+            />
+          ))}
+        </div>
+        {soloPhoto && <Inspector photo={soloPhoto} previewUrl={soloUrl} onHoverFace={setHoverFace} onFocusFace={focusFace} inCompare />}
       </div>
 
       <div className="shrink-0 border-t border-white/[0.07] bg-[#141414] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-white/[0.07]" role="tablist" aria-label={t('review.tabsLabel')}>
+          <div className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.04] p-1 ring-1 ring-white/[0.07]" role="group" aria-label={t('review.tabsLabel')}>
             {DOCK_BUCKET_ORDER.map((bucket) => {
               const active = activeBucket === bucket
               const count = bucketMap[bucket].length
@@ -224,8 +251,8 @@ export function CompareView() {
                 <button
                   key={bucket}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setActiveBucket(bucket)}
                   className={cn(
                     'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-100',
@@ -251,11 +278,12 @@ export function CompareView() {
                 <button
                   key={id}
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => jumpToPhoto(id)}
                   title={p.fileName}
                   className={cn(
                     'relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-black/50 transition-transform duration-100 hover:scale-105',
-                    onCurrentPage ? 'ring-2 ring-[#dfa24e]' : 'ring-1 ring-white/15 opacity-80 hover:opacity-100',
+                    id === ids[index] ? 'ring-2 ring-white' : onCurrentPage ? 'ring-2 ring-[#dfa24e]' : 'ring-1 ring-white/15 opacity-80 hover:opacity-100',
                   )}
                 >
                   {p.thumbUrl && <img src={p.thumbUrl} alt="" loading="eager" decoding="async" draggable={false} className="h-full w-full object-cover" />}
@@ -313,8 +341,6 @@ export function CompareView() {
           </div>
         </div>
       </div>
-
-      <CompareRadialOverlay pageIds={pageIds} startPointerRef={startPointerCrossRef} />
 
       <Modal
         isOpen={exitPrompt}

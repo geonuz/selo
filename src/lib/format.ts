@@ -104,6 +104,10 @@ export function formatDay(ms: number, language?: Language): string {
   ).format(ms)
 }
 
+export function formatSavedAt(ms: number, language?: Language): string {
+  return new Intl.DateTimeFormat(localeOf(lang(language)), { dateStyle: 'medium', timeStyle: 'short' }).format(ms)
+}
+
 export function formatRelative(ms: number, language?: Language, now = Date.now()): string {
   const l = lang(language)
   const rtf = cached(`r:${l}`, () => new Intl.RelativeTimeFormat(localeOf(l), { numeric: 'auto' }))

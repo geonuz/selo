@@ -4,6 +4,7 @@ import {
   type AppInfo,
   type AppSettings,
   type Assessment,
+  type BackupInfo,
   type CullApi,
   type CullEvents,
   type CullSettings,
@@ -60,6 +61,7 @@ interface ProjectState {
   records: MockRecord[] | null
   byId: Map<string, MockRecord>
   marks: Map<string, UserMark>
+  backup?: { savedAt: number; marks: Map<string, UserMark> }
   assessments: Map<string, Assessment>
   analyzed: Set<string>
   analyzedAt: number | null
@@ -365,6 +367,11 @@ export function createMockApi(options: MockOptions = {}): CullApi {
     const candidates = records.filter(clean)
     const pick = candidates.length ? candidates[Math.floor(candidates.length * 0.4)] : records[Math.floor(records.length / 3)]
     return pick ? pictureOf(pick) : null
+  }
+
+  function backupInfo(ps: ProjectState): BackupInfo | null {
+    if (!ps.backup) return null
+    return { path: `${ps.def.rootPath}/selo-backup.json`, name: ps.def.name, savedAt: ps.backup.savedAt, photos: ps.backup.marks.size, missing: 0 }
   }
 
   function summary(ps: ProjectState): ProjectSummary {
@@ -732,6 +739,19 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         return mockStats(shoots, runs)
       }, 160),
 
+    saveBackup: (projectId) =>
+      respond(() => {
+        const ps = project(projectId)
+        ps.backup = { savedAt: now(), marks: new Map(ps.marks) }
+        return backupInfo(ps)
+      }),
+    pickBackup: (projectId) => respond(() => backupInfo(project(projectId))),
+    restoreBackup: (projectId) =>
+      respond(() => {
+        const ps = project(projectId)
+        if (ps.backup) ps.marks = new Map(ps.backup.marks)
+      }),
+
     exportProject: async (projectId, exportOptions: ExportOptions): Promise<ExportReport> => {
       const ps = project(projectId)
       const views = ensureRecords(ps).map((r) => view(ps, r))
@@ -745,7 +765,7 @@ export function createMockApi(options: MockOptions = {}): CullApi {
         copied: exportOptions.copySelected.enabled ? selected.reduce((n, v) => n + perPhoto(v), 0) : 0,
         moved: exportOptions.moveRejected.enabled ? rejected.length : 0,
         fileListPath: exportOptions.fileList ? `${ps.def.rootPath}/selo-selection.txt` : null,
-        csvPath: exportOptions.retouchCsv ? `${ps.def.rootPath}/selo-retouch-order.csv` : null,
+        csvPath: exportOptions.retouchCsv ? `${ps.def.rootPath}/selo-photo-list.csv` : null,
         contactSheetPath: exportOptions.contactSheet ? `${ps.def.rootPath}/selo-contact-sheet.html` : null,
         zipPath: exportOptions.zipSelected?.enabled ? `${exportOptions.zipSelected.destination ?? ps.def.rootPath}/selo-selected.zip` : null,
         errors: [],

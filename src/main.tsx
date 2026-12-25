@@ -11,7 +11,7 @@ function Root() {
   return (
     <HeroUIProvider locale={localeOf(language)} reducedMotion="user" validationBehavior="native">
       <MotionConfig reducedMotion="user">
-        <ToastProvider placement="bottom-center" maxVisibleToasts={3} toastOffset={20} toastProps={{ variant: 'flat', radius: 'lg' }} />
+        <ToastProvider placement="top-center" maxVisibleToasts={3} toastOffset={50} toastProps={{ variant: 'flat', radius: 'lg' }} />
         <App />
       </MotionConfig>
     </HeroUIProvider>

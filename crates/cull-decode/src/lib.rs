@@ -80,6 +80,8 @@ pub struct DecodedPreview {
     pub source_width: u32,
     pub source_height: u32,
     pub exif: ExifInfo,
+    /// The colour profile written in a JPEG file.
+    pub icc: Option<Vec<u8>>,
 }
 
 pub fn load_preview(file: &SourceFile, min_long_edge: u32) -> Result<DecodedPreview> {
@@ -106,7 +108,13 @@ pub fn resize_long_edge(img: &RgbImage, long_edge: u32) -> RgbImage {
 }
 
 pub fn encode_jpeg(img: &RgbImage, quality: u8) -> Vec<u8> {
-    pixels::encode_jpeg(img, quality)
+    pixels::encode_jpeg(img, quality, None)
+}
+
+/// The photo at the size of a screen, upright and with its colour profile.
+pub fn screen_jpeg(file: &SourceFile, long_edge: u32, quality: u8) -> Result<Vec<u8>> {
+    let p = load_preview(file, long_edge)?;
+    Ok(pixels::encode_jpeg(&resize_long_edge(&p.image, long_edge), quality, p.icc.as_deref()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,6 +288,7 @@ fn load_preview_inner(file: &SourceFile, min_long_edge: u32) -> FResult<DecodedP
                     source_width: sw,
                     source_height: sh,
                     exif,
+                    icc: None,
                 });
             }
             let data = src.read_at(0, usize::try_from(len).unwrap_or(usize::MAX))?;
@@ -290,6 +299,7 @@ fn load_preview_inner(file: &SourceFile, min_long_edge: u32) -> FResult<DecodedP
                 source_width: sw,
                 source_height: sh,
                 exif,
+                icc: jpeg::icc_profile(&data),
             })
         }
         Handling::Image => match decode_image_file(path, &mut src, &head) {
@@ -302,6 +312,7 @@ fn load_preview_inner(file: &SourceFile, min_long_edge: u32) -> FResult<DecodedP
                     source_width: sw,
                     source_height: sh,
                     exif,
+                    icc: None,
                 })
             }
             Err(e) if raw::sniff(&head) == Container::Tiff => {
@@ -403,6 +414,7 @@ fn raw_preview(src: &mut FileSource, min_long_edge: u32) -> FResult<DecodedPrevi
                     source_width: sw,
                     source_height: sh,
                     exif,
+                    icc: None,
                 });
             }
             Err(e) => {
@@ -448,7 +460,7 @@ fn best_jpeg_bytes_inner(file: &SourceFile) -> FResult<Vec<u8>> {
 }
 
 fn reencode(img: &RgbImage, exif: &ExifInfo) -> FResult<Vec<u8>> {
-    let jpeg_bytes = pixels::encode_jpeg(img, 92);
+    let jpeg_bytes = pixels::encode_jpeg(img, 92, None);
     let h = jpeg::read_header_mem(&jpeg_bytes)?;
     Ok(with_exif(&jpeg_bytes, &h, exif))
 }

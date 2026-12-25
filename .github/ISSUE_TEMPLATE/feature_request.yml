@@ -12,7 +12,7 @@ body:
     id: problem
     attributes:
       label: What are you trying to do?
-      description: What kind of event it is, and what gets in your way
+      description: What kind of photos they are, and what gets in your way
       placeholder: I'm picking 60 of 1,200 photos from a first birthday, and…
     validations:
       required: true

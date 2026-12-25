@@ -3,10 +3,10 @@
   selo
 </h1>
 
-<h3 align="center">From thousands of event photos to the few dozen worth retouching.</h3>
+<h3 align="center">From thousands of photos to the few dozen you love.</h3>
 
 <p align="center">
-A free, open-source Windows app for choosing which wedding, birthday and family photos to have retouched.<br>
+A free, open-source Windows app for quickly choosing the photos worth keeping.<br>
 The AI runs entirely on your PC.
 </p>
 
@@ -29,9 +29,11 @@ The AI runs entirely on your PC.
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
 
-**Your photographer sends 1,000 to 5,000 originals and asks you to pick 30 to 80. selo helps you do it.** The AI sets aside missed focus, motion blur and near-identical bursts, then suggests candidates to match your target number. The final choice is always yours. No account, no payment, no upload.
+**selo helps when there are too many photos to choose from.** The AI sets aside missed focus, motion blur and near-identical bursts, then suggests candidates to match your target number. The final choice is always yours. No account, no payment, no upload.
 
-![The review screen, with similar shots stacked and two people's votes side by side](docs/images/review.webp)
+Use it to sort a wedding, a birthday or a trip, to pick photos for an album or to share, or to decide which ones to retouch first.
+
+![The review screen, with two people's votes on the photos](docs/images/review.webp)
 
 <p align="center"><sub>The photos shown are public (CC0). <a href="src/lib/api/mock/photos/CREDITS.md">Credits</a></sub></p>
 
@@ -85,13 +87,13 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 ## How it works
 
 1. **Drop a folder.** A RAW and its JPEG count as one photo.
-2. **Set a target**, 50 photos for example. The AI balances its suggestions across the parts of the event and the variety of scenes.
+2. **Set a target**, 50 photos for example. The AI balances its suggestions across the time of the photos and the variety of scenes.
 3. **Review and correct.** Every photo is Selected, Alternative, To review or Rejected. The AI never changes a choice you made.
-4. **Send your list.** Copy the file names, or create a request sheet with your retouching notes.
+4. **Export.** Copy the file names, gather your picks in a folder, or create a list with your notes.
 
 | Loupe | Compare |
 | --- | --- |
-| ![A photo enlarged, with its scores and retouching note](docs/images/loupe.webp) | ![Similar shots compared at the same zoom](docs/images/compare.webp) |
+| ![A photo enlarged, with its scores and note](docs/images/loupe.webp) | ![Similar shots compared at the same zoom](docs/images/compare.webp) |
 
 ## Features
 
@@ -100,7 +102,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 | **Sort** | Missed focus, motion blur, closed eyes, too dark or too bright, similar shots, exact duplicates |
 | **Choose** | Target number, guided trimming, side-by-side compare, face check for group photos, search in plain words |
 | **Choose together** | Two people vote in turn on one PC, then accept every photo you both picked at once |
-| **Send** | File names, retouching request (CSV), printable sheet (HTML), ZIP, folder copy, Lightroom XMP |
+| **Export** | File names, photo list for Excel (CSV), printable sheet (HTML), ZIP, folder copy, Lightroom XMP |
 
 <details>
 <summary><b>Sort</b></summary>
@@ -117,22 +119,23 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 <summary><b>Choose</b></summary>
 
 - **Target number**: always shows how many you have picked and how many are missing or extra.
-- **Guided trimming**: compares photos in turn, to drop the extra ones or bring up alternatives.
-- **Compare**: up to 4 photos at the same zoom, with face close-ups that move together.
+- **Guided trimming**: goes through the photos of the tab you are in, 4 at a time, to drop the extra ones or bring up alternatives.
+- **Compare**: up to 4 photos at the same zoom, with face close-ups that move together. Double-click one to see its scores and the reasons behind them.
 - **Face check**: crops every face of a group photo and shows closed eyes and soft faces first.
-- **Search**: try "bride bouquet" or "red dress". Korean works just as well.
-- **Retouching notes**: write a request on each photo, such as "remove the person in the background".
+- **Search**: try "bride bouquet", "birthday cake" or "beach". Korean works just as well.
+- **Notes**: write what to remember or to retouch on each photo, such as "album cover?" or "remove the person in the background".
+- **Backup**: the `⋯` menu saves your decisions, stars, labels and notes in one file, and brings them back from it.
 
 </details>
 
 <details>
-<summary><b>Send</b></summary>
+<summary><b>Export</b></summary>
 
 - **Copy file names**: paste them into a message or an email, with or without extensions and notes.
-- **Retouching request** `selo-retouch-order.csv`: opens directly in Excel.
+- **Photo list for Excel** `selo-photo-list.csv`: a table with file names, decisions, stars and notes. It also works as a retouching request.
 - **Contact sheet** `selo-contact-sheet.html`: one page with thumbnails and notes. Save it as a PDF from your browser.
 - **ZIP** `selo-selected.zip`, **file name list** `selo-selection.txt`, or a **copy to a folder**.
-- **For professionals**: writes stars, labels and flags that Lightroom reads to an `.xmp` next to each RAW, and moves rejected photos to a `_selo_rejected` folder.
+- **Lightroom and folder clean-up**: writes stars, labels and flags that Lightroom reads to an `.xmp` next to each RAW, and moves rejected photos to a `_selo_rejected` folder.
 
 </details>
 
@@ -143,7 +146,7 @@ The portable version keeps all of it in `selo\data\`. The two versions do not sh
 | --- | --- | --- |
 | Speed with a GPU | About 25 photos/s | About 10 photos/s |
 | Speed without one | About 6 photos/s | About 1.5 photos/s |
-| Better at | Everyday event photos | Small faces in groups, telling bursts apart, people seen from behind |
+| Better at | Most photos | Small faces in groups, telling bursts apart, people seen from behind |
 
 Both use the same download: switch at any time in **Settings › AI analysis**. Speeds were measured on 24-megapixel photos with a Ryzen 7 laptop and its integrated Radeon 780M.
 
@@ -167,7 +170,7 @@ Four keys under your left hand sort the photos; the arrow keys only move. Press 
 | `6`–`9` | Red, yellow, green, blue label | `Ctrl`+`F` | Search |
 | `Ctrl`+`Z` | Undo | `Ctrl`+`E` | Export |
 
-**In Compare**, tap `1`–`4` to cycle that photo's choice, or hold the key for the radial menu.
+**In Compare**, the arrow keys (or `1`–`4`) go to a photo, `Q` `W` `E` `R` sort it, `Shift`+`Q` rejects all 4, and `A` `D` show the previous or next 4. `Space` shows one photo with its scores.
 **When choosing together**, `Y` votes for, `N` votes against and `Tab` switches person.
 
 ## Safety and privacy
@@ -179,7 +182,7 @@ Four keys under your left hand sort the photos; the arrow keys only move. Press 
 - **Faces are found, not identified.** selo looks only at where a face is, how sharp it is and whether the eyes are open.
 
 > [!WARNING]
-> The AI can be wrong. Look through To review and Rejected before you send your list, and keep a separate backup of your originals.
+> The AI can be wrong. Look through To review and Rejected before you finish, and keep a separate backup of your originals.
 
 ## FAQ
 
@@ -200,14 +203,14 @@ Press `R` on it in the Rejected tab. If it happens often, set the sensitivity to
 <details>
 <summary><b>Do I lose my choices if I move the folder or delete photos?</b></summary>
 
-Your choices are saved in selo's library, by each photo's place in the folder. If a photo disappears for a while, its choice comes back with it. If you move the folder itself, it opens as a new project.
+Your choices are saved in selo's library, by each photo's place in the folder. If a photo disappears for a while, its choice comes back with it. If you move the folder itself, it opens as a new project: save a backup from the `⋯` menu first, then restore it there.
 
 </details>
 
 <details>
 <summary><b>Does removing a project delete my photos?</b></summary>
 
-No. Only selo's analysis and your choices are removed.
+No. Only selo's analysis and your choices are removed. Your choices are backed up first: open the folder again, analyse it, then use **Restore from a backup** in the `⋯` menu.
 
 </details>
 
@@ -219,7 +222,7 @@ No. Only selo's analysis and your choices are removed.
 
 ## Credits
 
-selo started from **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)** by [Synapsr](https://github.com/Synapsr), which provides the foundation of the RAW decoding, photo measurements and analysis engine. selo removes the accounts, payments and remote transfers, and reshapes a culling tool for professionals around people choosing photos to retouch. It is not operated or endorsed by Synapsr.
+selo started from **[Pelli Instant](https://github.com/Synapsr/Pelli-Instant)** by [Synapsr](https://github.com/Synapsr), which provides the foundation of the RAW decoding, photo measurements and analysis engine. selo removes the accounts, payments and remote transfers, and reshapes the tool so that anyone can easily choose their favourites among many photos. It is not operated or endorsed by Synapsr.
 
 The AI models, libraries and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

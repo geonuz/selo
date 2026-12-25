@@ -66,7 +66,7 @@ describe('visible photos', () => {
     expect(computeVisible(fixture(), filters({ tab: 'toReview', expanded: { 1: true } }), null)).toEqual(['p5'])
   })
 
-  it('filters by reason (duplicates include exact duplicates)', () => {
+  it('filters by reason', () => {
     expect(computeVisible(fixture(), filters({ reason: 'eyesClosed', stackGroups: false }), null)).toEqual(['p4'])
     expect(computeVisible(fixture(), filters({ reason: 'duplicate', stackGroups: false }), null)).toEqual(['p2', 'p4'])
   })
@@ -131,7 +131,7 @@ describe('visible photos', () => {
   it('counts reasons once per photo', () => {
     const both = photo('p8', { verdict: 'reject', reasons: ['duplicate', 'exactDuplicate'] })
     const photos = data([...Object.values(fixture().photos), both], [burst])
-    expect(computeAllCounts(photos, filters({ tab: 'rejected' }), null).tabReasonCounts).toEqual({ duplicate: 3, eyesClosed: 1, blurry: 1 })
+    expect(computeAllCounts(photos, filters({ tab: 'rejected' }), null).tabReasonCounts).toEqual({ duplicate: 3, exactDuplicate: 1, eyesClosed: 1, blurry: 1 })
   })
 
   it('shows as many photos as each consensus filter announces, a veto winning over a pick', () => {

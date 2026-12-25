@@ -3,10 +3,12 @@ import { useElementSize } from '@/hooks/use-element-size'
 import { ensureImageDecoded, isImageDecoded } from '@/hooks/use-large-preview'
 import type { FaceView, NormRect } from '@/lib/contract'
 import { cn } from '@/lib/cn'
+import { ignoreFailure } from '@/lib/ignore-failure'
 import { MAX_ZOOM_LEVEL, type ZoomState } from '@/store/workspace-store'
 
 const PREVIEW_EDGE = 2048
 const PADDING = 24
+const DOUBLE_CLICK_MS = 230
 
 export interface ViewTransform {
   scale: number
@@ -86,6 +88,7 @@ export function ZoomableImage({
   photoHeight,
   zoom,
   onZoom,
+  onDoubleClick,
   dim = false,
   highlight,
   faces = [],
@@ -99,6 +102,8 @@ export function ZoomableImage({
   photoHeight: number | null
   zoom: ZoomState
   onZoom: (zoom: Partial<ZoomState>) => void
+  /** When set, a click waits a moment before it zooms, in case it is a double click. */
+  onDoubleClick?: () => void
   dim?: boolean
   highlight?: number | null
   faces?: FaceView[]
@@ -110,6 +115,7 @@ export function ZoomableImage({
   const { width: cw, height: ch } = useElementSize(ref)
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
   const wheelTimer = useRef<number | undefined>(undefined)
+  const clickTimer = useRef<number | undefined>(undefined)
   const [dragging, setDragging] = useState(false)
   const [wheeling, setWheeling] = useState(false)
   const [decodedSrc, setDecodedSrc] = useState<string | null>(() => (src && isImageDecoded(src) ? src : null))
@@ -132,9 +138,7 @@ export function ZoomableImage({
       .then((ready) => {
         if (alive) setDecodedSrc(ready)
       })
-      .catch(() => {
-        if (alive) setDecodedSrc(src)
-      })
+      .catch(ignoreFailure)
     return () => {
       alive = false
     }
@@ -160,6 +164,7 @@ export function ZoomableImage({
     return () => {
       el.removeEventListener('wheel', onWheel)
       window.clearTimeout(wheelTimer.current)
+      window.clearTimeout(clickTimer.current)
     }
   }, [])
 
@@ -187,15 +192,20 @@ export function ZoomableImage({
     drag.current = null
     setDragging(false)
     if (!d || d.moved || !view) return
+    const click = (next: Partial<ZoomState>) => {
+      window.clearTimeout(clickTimer.current)
+      if (onDoubleClick) clickTimer.current = window.setTimeout(() => onZoom(next), DOUBLE_CLICK_MS)
+      else onZoom(next)
+    }
     if (zoom.active) {
-      onZoom({ active: false, level: 1 })
+      click({ active: false, level: 1 })
       return
     }
     const rect = e.currentTarget.getBoundingClientRect()
     const u = (e.clientX - rect.left - view.tx) / view.width
     const v = (e.clientY - rect.top - view.ty) / view.height
     if (u < 0 || u > 1 || v < 0 || v > 1) return
-    onZoom({ active: true, x: u, y: v, level: 1 })
+    click({ active: true, x: u, y: v, level: 1 })
   }
 
   const box = (r: NormRect) =>
@@ -220,6 +230,10 @@ export function ZoomableImage({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onDoubleClick={() => {
+        window.clearTimeout(clickTimer.current)
+        onDoubleClick?.()
+      }}
       onPointerCancel={() => {
         drag.current = null
         setDragging(false)

@@ -24,7 +24,7 @@ describe('command transport', () => {
       [COMMANDS.setMarks, { projectId: 'p1', photoIds: ['a', 'b'], patch: { flag: 'pick' } }],
       [COMMANDS.startAnalysis, { projectId: 'p1', settings: DEFAULT_SETTINGS }],
       [COMMANDS.setSettings, { patch: { theme: 'dark' } }],
-      [COMMANDS.largePreview, { projectId: 'p1', photoId: 'a' }],
+      [COMMANDS.largePreview, { projectId: 'p1', photoId: 'a', full: false }],
       [COMMANDS.appInfo, {}],
     ])
   })

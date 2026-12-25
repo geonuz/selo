@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "selo",
   "mainBinaryName": "selo",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "identifier": "app.selo.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -43,8 +43,8 @@
       "nsis"
     ],
     "category": "Photography",
-    "shortDescription": "Local AI photo selector for event & retouching picks",
-    "longDescription": "selo helps you select your best wedding, birthday, and event photos for retouching — 100% locally on your Windows PC with open-source AI.",
+    "shortDescription": "Pick the best of thousands of photos, with local AI",
+    "longDescription": "selo helps you pick your best photos out of thousands: weddings, birthdays, family trips and more. The AI is open source and runs entirely on your Windows PC.",
     "publisher": "selo",
     "copyright": "Copyright © 2026 selo contributors · Synapsr (MIT)",
     "homepage": "https://github.com/geonuz/selo",

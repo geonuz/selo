@@ -23,9 +23,9 @@ pub(super) fn csv_escape(field: &str) -> String {
 
 pub(super) fn build_retouch_csv(items: &[&Item], is_ko: bool) -> String {
     let header = if is_ko {
-        "\u{FEFF}No,파일명,원본경로,구분,별점,보정요청사항\r\n"
+        "\u{FEFF}No,파일명,원본경로,구분,별점,메모\r\n"
     } else {
-        "\u{FEFF}No,FileName,Path,Decision,Rating,RetouchNote\r\n"
+        "\u{FEFF}No,FileName,Path,Decision,Rating,Note\r\n"
     };
     let mut out = String::from(header);
     for (idx, (asset, decision, mark, _, _)) in items.iter().enumerate() {

@@ -191,12 +191,16 @@ export const PhotoCard = memo(function PhotoCard({
             onClick={onGroupBadge}
             title={`${t('review.card.group', { count: groupSize })} · ${t('review.groups.compare')} (C)`}
             className={cn(
-              'absolute right-2 top-2 flex h-6 items-center gap-1 rounded-full pl-1.5 pr-2 text-[11px] font-semibold transition-colors',
+              'absolute right-2 top-2 flex h-6 items-center gap-1 rounded-full text-[11px] font-semibold transition-colors',
+              // Outside the stacks each photo stands for itself: a count on every one would read as its own.
+              walking || stacked ? 'pl-1.5 pr-2' : 'px-1.5 opacity-60 hover:opacity-100',
               walking ? 'bg-[#dfa24e] text-[#16110b] hover:bg-[#eab366]' : 'bg-black/65 text-white/95 hover:bg-black/80',
             )}
           >
             <Layers className="size-3" aria-hidden />
-            <span className="tabular">{walking ? `${formatNumber(position + 1)}/${formatNumber(groupSize)}` : formatNumber(groupSize)}</span>
+            {(walking || stacked) && (
+              <span className="tabular">{walking ? `${formatNumber(position + 1)}/${formatNumber(groupSize)}` : formatNumber(groupSize)}</span>
+            )}
           </button>
         )}
         {stacked && expanded && position > 0 && (

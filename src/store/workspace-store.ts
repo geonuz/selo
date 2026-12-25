@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import type { FinalDecision } from '@/lib/contract'
+import type { Direction } from '@/lib/review/selection'
 
 export type WorkspaceMode = 'grid' | 'loupe' | 'compare'
-export type CompareMode = 'burst' | 'promote' | 'trim'
 
 export interface ZoomState {
   active: boolean
@@ -14,22 +14,24 @@ export interface ZoomState {
 export const COMPARE_PAGE_SIZE = 4
 export const MAX_ZOOM_LEVEL = 4
 
-export const COMPARE_ROTATION: readonly FinalDecision[] = ['rejected', 'toReview', 'alternative', 'selected']
-
-export function nextRotatedDecision(current: FinalDecision): FinalDecision {
-  const idx = COMPARE_ROTATION.indexOf(current)
-  return COMPARE_ROTATION[(idx + 1) % COMPARE_ROTATION.length]
+export function comparePageOf(index: number): number {
+  return Math.floor(index / COMPARE_PAGE_SIZE)
 }
 
 interface WorkspaceState {
   mode: WorkspaceMode
   compareFrom: 'grid' | 'loupe'
-  compareMode: CompareMode
+  /** The tab being narrowed down, null for a burst or a selection. */
+  compareBucket: FinalDecision | null
   compareFullIds: string[]
   compareIds: string[]
-  comparePage: number
+  /** The photo the keys act on; its page is shown. */
+  compareIndex: number
+  /** That photo alone, with its scores. The draft stays as it is. */
+  compareSolo: boolean
   compareRound: number
   draftDecisions: Record<string, FinalDecision>
+  draftHistory: Record<string, FinalDecision>[]
   activeDraftBucket: FinalDecision
   compareExitPrompt: boolean
   faceAuditOpen: boolean
@@ -39,14 +41,17 @@ interface WorkspaceState {
   openLoupe: () => void
   closeOverlay: () => void
   toggleLoupe: () => void
-  openCompare: (ids: string[], mode?: CompareMode) => void
-  setDraftDecision: (photoId: string, decision: FinalDecision) => void
-  cycleDraftDecision: (photoId: string, currentDecision: FinalDecision) => void
+  openCompare: (ids: string[], bucket?: FinalDecision | null) => void
+  setDraftDecision: (photoIds: string[], decision: FinalDecision) => void
+  undoDraftDecision: () => void
   setActiveDraftBucket: (bucket: FinalDecision) => void
   setCompareExitPrompt: (open: boolean) => void
   recompareBucket: (bucketIds: string[]) => void
   resetCompareDraft: () => void
+  setCompareIndex: (index: number) => void
   setComparePage: (page: number) => void
+  moveInCompare: (dir: Direction) => void
+  setCompareSolo: (solo: boolean) => void
   setFaceAuditOpen: (open: boolean) => void
   setZoom: (zoom: Partial<ZoomState>) => void
   resetZoom: () => void
@@ -59,12 +64,14 @@ interface WorkspaceState {
 const NO_ZOOM: ZoomState = { active: false, x: 0.5, y: 0.5, level: 1 }
 
 const EMPTY_COMPARE = {
-  compareMode: 'burst' as CompareMode,
+  compareBucket: null as FinalDecision | null,
   compareFullIds: [] as string[],
   compareIds: [] as string[],
-  comparePage: 0,
+  compareIndex: 0,
+  compareSolo: false,
   compareRound: 1,
   draftDecisions: {} as Record<string, FinalDecision>,
+  draftHistory: [] as Record<string, FinalDecision>[],
   activeDraftBucket: 'selected' as FinalDecision,
   compareExitPrompt: false,
 }
@@ -94,37 +101,33 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   toggleLoupe: () => set({ mode: get().mode === 'loupe' ? 'grid' : 'loupe', zoom: NO_ZOOM, faceAuditOpen: false, fullscreen: false }),
 
-  openCompare: (ids, compareMode = 'burst') => {
+  openCompare: (ids, compareBucket = null) => {
     if (ids.length < 2) return
     const { mode, compareFrom } = get()
     set({
       mode: 'compare',
       compareFrom: mode === 'compare' ? compareFrom : mode,
-      compareMode,
+      ...EMPTY_COMPARE,
+      compareBucket,
       compareFullIds: [...ids],
       compareIds: [...ids],
-      comparePage: 0,
-      compareRound: 1,
-      draftDecisions: {},
-      activeDraftBucket: 'selected',
       zoom: NO_ZOOM,
       fullscreen: false,
     })
   },
 
-  setDraftDecision: (photoId, decision) => {
+  setDraftDecision: (photoIds, decision) => {
     set((s) => ({
-      draftDecisions: { ...s.draftDecisions, [photoId]: decision },
+      draftDecisions: { ...s.draftDecisions, ...Object.fromEntries(photoIds.map((id) => [id, decision])) },
+      draftHistory: [...s.draftHistory.slice(-49), s.draftDecisions],
       activeDraftBucket: decision,
     }))
   },
 
-  cycleDraftDecision: (photoId, currentDecision) => {
-    const next = nextRotatedDecision(currentDecision)
-    set((s) => ({
-      draftDecisions: { ...s.draftDecisions, [photoId]: next },
-      activeDraftBucket: next,
-    }))
+  undoDraftDecision: () => {
+    const { draftHistory } = get()
+    const draftDecisions = draftHistory.at(-1)
+    if (draftDecisions) set({ draftDecisions, draftHistory: draftHistory.slice(0, -1) })
   },
 
   setActiveDraftBucket: (bucket) => set({ activeDraftBucket: bucket }),
@@ -135,7 +138,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (bucketIds.length < 2) return
     set((s) => ({
       compareIds: [...bucketIds],
-      comparePage: 0,
+      compareIndex: 0,
+      compareSolo: false,
       compareRound: s.compareRound + 1,
       zoom: NO_ZOOM,
     }))
@@ -144,19 +148,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   resetCompareDraft: () => {
     const s = get()
     set({
+      ...EMPTY_COMPARE,
+      compareBucket: s.compareBucket,
+      compareFullIds: s.compareFullIds,
       compareIds: [...s.compareFullIds],
-      comparePage: 0,
-      compareRound: 1,
-      draftDecisions: {},
-      activeDraftBucket: 'selected',
       zoom: NO_ZOOM,
     })
   },
 
+  setCompareIndex: (index) => set({ compareIndex: Math.max(0, Math.min(get().compareIds.length - 1, index)) }),
+
   setComparePage: (page) => {
-    const pages = Math.max(1, Math.ceil(get().compareIds.length / COMPARE_PAGE_SIZE))
-    set({ comparePage: Math.min(pages - 1, Math.max(0, page)) })
+    const last = comparePageOf(Math.max(0, get().compareIds.length - 1))
+    set({ compareIndex: Math.min(last, Math.max(0, page)) * COMPARE_PAGE_SIZE })
   },
+
+  moveInCompare: (dir) => {
+    const { compareIndex: index, compareIds, compareSolo } = get()
+    if (dir === 'left' || dir === 'right') {
+      get().setCompareIndex(index + (dir === 'left' ? -1 : 1))
+      return
+    }
+    const page = comparePageOf(index)
+    const next = index + (dir === 'up' ? -2 : 2)
+    // Only a full page has two rows.
+    const twoRows = !compareSolo && compareIds.length >= (page + 1) * COMPARE_PAGE_SIZE
+    if (twoRows && next >= 0 && comparePageOf(next) === page) set({ compareIndex: next })
+  },
+
+  setCompareSolo: (compareSolo) => set({ compareSolo, zoom: NO_ZOOM }),
 
   setFaceAuditOpen: (faceAuditOpen) => set({ faceAuditOpen }),
   setZoom: (zoom) => {

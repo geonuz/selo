@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type CullApi } from '@/lib/contract'
 import { setApi } from '@/lib/api'
 import { createMockApi } from '@/lib/api/mock'
-import { applyCompareDraft, pickCompareWinner } from '@/hooks/use-workspace-keyboard'
+import { applyCompareDraft, compareCandidates, decideComparePage, decideInCompare } from '@/hooks/use-workspace-keyboard'
 import { setNotifier, type ToastInput } from '@/lib/notify'
 import { burstFrames, groupOrder } from '@/lib/review/view'
 import { usePrefsStore } from './prefs-store'
@@ -219,21 +219,34 @@ describe('review store', () => {
     setNotifier(() => {})
   })
 
-  it('rotates per-photo 4-tier draft classifications in compare without mutating until applied, and supports undo', async () => {
+  it('decides in compare without changing the photos until applied, and supports undo', async () => {
     await setup()
     const s = useReviewStore.getState()
     const page = s.visibleIds.slice(0, 6)
     await useReviewStore.getState().markMany([{ ids: page, patch: { flag: 'reject' } }])
 
     useWorkspaceStore.getState().reset()
-    useWorkspaceStore.getState().openCompare(page, 'burst')
-    pickCompareWinner(0)
-    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('toReview')
-    pickCompareWinner(0)
-    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('alternative')
-    pickCompareWinner(0)
-    expect(useWorkspaceStore.getState().draftDecisions[page[0]]).toBe('selected')
-    useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
+    useWorkspaceStore.getState().openCompare(page)
+    const ws = () => useWorkspaceStore.getState()
+    decideInCompare('selected')
+    decideInCompare('alternative')
+    expect(ws().draftDecisions).toEqual({ [page[0]]: 'selected', [page[1]]: 'alternative' })
+    expect(ws().compareIndex).toBe(2)
+    ws().setCompareIndex(3)
+    decideInCompare('toReview')
+    expect(ws().compareIndex).toBe(3)
+    decideComparePage('rejected')
+    expect(ws().draftDecisions).toEqual(Object.fromEntries(page.slice(0, 4).map((id) => [id, 'rejected'])))
+    ws().undoDraftDecision()
+    expect(ws().draftDecisions[page[0]]).toBe('selected')
+
+    // One photo alone: the draft stays, the cursor too.
+    ws().setCompareSolo(true)
+    decideInCompare('alternative')
+    expect(ws()).toMatchObject({ compareIndex: 3, mode: 'compare' })
+    expect(ws().draftDecisions[page[3]]).toBe('alternative')
+    ws().setCompareSolo(false)
+    expect(Object.keys(ws().draftDecisions)).toHaveLength(3)
 
     expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
     expect(useReviewStore.getState().photos[page[1]].decision).toBe('rejected')
@@ -241,9 +254,9 @@ describe('review store', () => {
     useWorkspaceStore.getState().closeOverlay()
     expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
 
-    useWorkspaceStore.getState().openCompare(page, 'burst')
-    useWorkspaceStore.getState().setDraftDecision(page[0], 'selected')
-    useWorkspaceStore.getState().setDraftDecision(page[1], 'alternative')
+    useWorkspaceStore.getState().openCompare(page)
+    useWorkspaceStore.getState().setDraftDecision([page[0]], 'selected')
+    useWorkspaceStore.getState().setDraftDecision([page[1]], 'alternative')
     await applyCompareDraft()
     const now = useReviewStore.getState()
     expect(now.photos[page[0]].decision).toBe('selected')
@@ -254,6 +267,19 @@ describe('review store', () => {
     await useReviewStore.getState().undo()
     expect(useReviewStore.getState().photos[page[0]].decision).toBe('rejected')
     expect(useReviewStore.getState().photos[page[1]].decision).toBe('rejected')
+  })
+
+  it('compares similar photos or a selection, never two photos that only follow each other', async () => {
+    await setup()
+    const { photos, groups, focus, visibleIds } = useReviewStore.getState()
+    const alone = visibleIds.find((id) => photos[id].assessment?.groupId == null) as string
+    const burst = Object.values(groups)[0]
+    focus(alone)
+    expect(compareCandidates()).toEqual([])
+    focus(burst.photoIds[0])
+    expect(compareCandidates()).toEqual(burst.photoIds)
+    useReviewStore.setState({ selection: { [visibleIds[0]]: true, [visibleIds[3]]: true } })
+    expect(compareCandidates()).toEqual([visibleIds[0], visibleIds[3]])
   })
 
   it('flashes the mark of a single photo, not of a multi-selection', async () => {
@@ -404,16 +430,16 @@ describe('review store', () => {
     const ids = useReviewStore.getState().visibleIds.slice(0, 6)
     await useReviewStore.getState().markMany([{ ids, patch: { flag: 'alternative' } }])
     useWorkspaceStore.getState().reset()
-    useWorkspaceStore.getState().openCompare(ids, 'promote')
-    expect(useWorkspaceStore.getState().compareMode).toBe('promote')
+    useWorkspaceStore.getState().openCompare(ids, 'alternative')
+    expect(useWorkspaceStore.getState().compareBucket).toBe('alternative')
 
-    useWorkspaceStore.getState().setDraftDecision(ids[0], 'selected')
-    useWorkspaceStore.getState().setDraftDecision(ids[4], 'selected')
+    useWorkspaceStore.getState().setDraftDecision([ids[0]], 'selected')
+    useWorkspaceStore.getState().setDraftDecision([ids[4]], 'selected')
     useWorkspaceStore.getState().recompareBucket([ids[0], ids[4]])
     expect(useWorkspaceStore.getState().compareRound).toBe(2)
     expect(useWorkspaceStore.getState().compareIds).toEqual([ids[0], ids[4]])
 
-    useWorkspaceStore.getState().setDraftDecision(ids[0], 'alternative')
+    useWorkspaceStore.getState().setDraftDecision([ids[0]], 'alternative')
     await applyCompareDraft()
 
     expect(useReviewStore.getState().photos[ids[4]].decision).toBe('selected')

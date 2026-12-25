@@ -153,6 +153,26 @@ pub(crate) fn mpf_previews(mpf: &[u8], base: u64) -> Vec<(u64, u64)> {
     entries().unwrap_or_default()
 }
 
+/// The ICC profile, in one or several APP2 segments.
+pub(crate) fn icc_profile(data: &[u8]) -> Option<Vec<u8>> {
+    const ICC_ID: &[u8] = b"ICC_PROFILE\0";
+    let mut parts: Vec<(u8, &[u8])> = Vec::new();
+    let mut pos = 2;
+    while let Some(&[0xFF, marker, hi, lo]) = data.get(pos..pos + 4) {
+        if marker == 0xDA {
+            break;
+        }
+        let len = u16::from_be_bytes([hi, lo]) as usize;
+        let body = data.get(pos + 4..pos + 2 + len)?;
+        if let (0xE2, Some([seq, _count, part @ ..])) = (marker, body.strip_prefix(ICC_ID)) {
+            parts.push((*seq, part));
+        }
+        pos += 2 + len;
+    }
+    parts.sort_by_key(|p| p.0);
+    (!parts.is_empty()).then(|| parts.into_iter().flat_map(|p| p.1).copied().collect())
+}
+
 pub(crate) fn read_header_mem(data: &[u8]) -> FResult<JpegHeader> {
     read_header(&mut MemSource::new(data), 0, data.len() as u64)
 }
@@ -413,6 +433,15 @@ mod tests {
         assert_eq!(img.dimensions(), (500, 300));
         let img = decode_scaled(&data, 5000).unwrap();
         assert_eq!(img.dimensions(), (1000, 600));
+    }
+
+    #[test]
+    fn colour_profile() {
+        let profile: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        let with = crate::pixels::encode_jpeg(&pattern(32, 24), 90, Some(&profile));
+        assert_eq!(icc_profile(&with), Some(profile));
+        assert_eq!(icc_profile(&jpeg(32, 24)), None);
+        assert_eq!(icc_profile(&with[..100]), None);
     }
 
     #[test]

@@ -10,6 +10,9 @@ use std::sync::Arc;
 
 pub trait Host: Send + Sync {
     fn pick_folder(&self) -> Option<PathBuf>;
+    /// Asks where to save a file, `name` being a suggestion.
+    fn pick_save_path(&self, name: &str) -> Option<PathBuf>;
+    fn pick_file(&self, start_in: Option<&Path>) -> Option<PathBuf>;
     fn reveal(&self, path: &Path) -> Result<()>;
     fn open_external(&self, url: &str) -> Result<()>;
     fn platform(&self) -> &'static str {
@@ -160,7 +163,8 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
             ok(engine.set_marks(&arg::<String>(args, "projectId")?, &ids, patch)?)
         }
         "large_preview" => {
-            ok(engine.large_preview(&arg::<String>(args, "projectId")?, &arg::<String>(args, "photoId")?)?)
+            let full = arg::<Option<bool>>(args, "full")?.unwrap_or(false);
+            ok(engine.large_preview(&arg::<String>(args, "projectId")?, &arg::<String>(args, "photoId")?, full)?)
         }
         "search" => ok(engine.search(&arg::<String>(args, "projectId")?, &arg::<String>(args, "query")?)?),
         "stats_overview" => ok(engine.stats_overview()?),
@@ -171,6 +175,25 @@ pub fn dispatch(engine: &Arc<Engine>, host: &dyn Host, command: &str, args: &Val
                 host.allow_directory(Path::new(dest));
             }
             ok(engine.export_project(&arg::<String>(args, "projectId")?, &options)?)
+        }
+
+        "save_backup" => {
+            let project_id: String = arg(args, "projectId")?;
+            let Some(path) = host.pick_save_path(&engine.backup_file_name(&project_id)?) else {
+                return Ok(Value::Null);
+            };
+            ok(engine.save_backup(&project_id, &path)?)
+        }
+        "pick_backup" => {
+            let project_id: String = arg(args, "projectId")?;
+            let Some(path) = host.pick_file(engine.automatic_backups_of(&project_id).as_deref()) else {
+                return Ok(Value::Null);
+            };
+            ok(engine.backup_info(&project_id, &path)?)
+        }
+        "restore_backup" => {
+            engine.restore_backup(&arg::<String>(args, "projectId")?, Path::new(&arg::<String>(args, "path")?))?;
+            Ok(Value::Null)
         }
 
         "reveal_in_folder" => {

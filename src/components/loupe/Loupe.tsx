@@ -2,7 +2,7 @@ import { Button, Tooltip } from '@heroui/react'
 import { Award, ChevronLeft, ChevronRight, Layers, LayoutGrid, Maximize2, Minimize2, PanelRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MarkFlash } from '@/components/review/MarkFlash'
-import { useLargePreview } from '@/hooks/use-large-preview'
+import { useFullPreview, useLargePreview } from '@/hooks/use-large-preview'
 import { zoomTarget } from '@/hooks/use-workspace-keyboard'
 import { cn } from '@/lib/cn'
 import type { FaceView } from '@/lib/contract'
@@ -91,7 +91,15 @@ export function Loupe() {
   )
   const chrome = useIdleChrome(fullscreen)
   const index = focusSlot ? ids.indexOf(focusSlot) : -1
-  const url = useLargePreview(projectId, focusId, [nextFrame, ids[index + 1], ids[index - 1], ids[index + 2]], 60)
+  const lastIndex = useRef(index)
+  const step = useRef(1)
+  if (index !== lastIndex.current) {
+    step.current = index < lastIndex.current ? -1 : 1
+    lastIndex.current = index
+  }
+  const ahead = [1, 2, -1, 3, 4].map((n) => ids[index + n * step.current])
+  const screenUrl = useLargePreview(projectId, focusId, [nextFrame, ...ahead], 60)
+  const url = useFullPreview(projectId, focusId, zoom.active || faceAuditOpen) ?? screenUrl
 
   if (!photo) {
     return (

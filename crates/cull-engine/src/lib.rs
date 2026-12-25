@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod commands;
 pub mod export;
 pub mod modelpack;
@@ -265,17 +266,40 @@ mod tests {
         let engine = crate::testing::test_engine(tmp.path(), std::sync::Arc::new(crate::NullSink));
         let project = engine.open_folder(&folder, false).unwrap().id;
         let photo = engine.get_project(&project).unwrap().photos[0].id.clone();
-        let first = engine.large_preview_path(&project, &photo).unwrap();
-        assert_eq!(engine.large_preview_path(&project, &photo).unwrap(), first);
+        let first = engine.large_preview_path(&project, &photo, false).unwrap();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&first).unwrap().set_modified(long_ago).unwrap();
+        assert_eq!(engine.large_preview_path(&project, &photo, false).unwrap(), first);
+        let used = std::fs::metadata(&first).unwrap().modified().unwrap();
+        assert!(used > long_ago + std::time::Duration::from_secs(1800), "a copy in use is not the oldest");
         let file = folder.join("IMG_1.png");
         std::fs::write(&file, png(200)).unwrap();
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
-        let second = engine.large_preview_path(&project, &photo).unwrap();
+        let second = engine.large_preview_path(&project, &photo, false).unwrap();
         assert_ne!(second, first);
         assert_ne!(std::fs::read(&second).unwrap(), std::fs::read(&first).unwrap());
+        assert_ne!(engine.large_preview_path(&project, &photo, true).unwrap(), second);
         engine.remove_project(&project).unwrap();
         assert!(!first.exists() && !second.exists(), "forgotten with their project");
+    }
+
+    #[test]
+    fn a_heavy_jpeg_is_shown_from_a_smaller_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Noise: over 2 MB, as a camera JPEG.
+        let mut seed = 1u32;
+        let noise = image::RgbImage::from_fn(2000, 3000, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, 90])
+        });
+        let folder = shoot(tmp.path(), "IMG_1.jpg", &crate::cull_decode::encode_jpeg(&noise, 90));
+        let engine = crate::testing::test_engine(tmp.path(), std::sync::Arc::new(crate::NullSink));
+        let project = engine.open_folder(&folder, false).unwrap().id;
+        let photo = engine.get_project(&project).unwrap().photos[0].id.clone();
+        let screen = engine.large_preview_path(&project, &photo, false).unwrap();
+        assert_eq!(image::image_dimensions(&screen).unwrap(), (1707, 2560));
+        assert!(engine.large_preview_path(&project, &photo, true).unwrap().ends_with("shoot/IMG_1.jpg"));
     }
 
     #[test]
@@ -452,9 +476,12 @@ impl Drop for Counted<'_> {
 
 const MAX_CACHED_STATES: usize = 2;
 const CANCELLED_RUN_ENDS: Duration = Duration::from_secs(60);
-/// Full-size previews of RAW, TIFF and PNG photos, a few MB each; the oldest go first.
+/// Photos at the size of a screen (about 1 MB) and full-size previews of RAW, TIFF and PNG photos; the oldest go first.
 const LARGE_PREVIEWS_DIR: &str = "large";
-const LARGE_PREVIEWS_BYTES: u64 = 2 << 30;
+const LARGE_PREVIEWS_BYTES: u64 = 4 << 30;
+const SCREEN_EDGE: u32 = 2560;
+/// A JPEG this small is shown as it is.
+const SMALL_JPEG_BYTES: u64 = 2 << 20;
 
 pub struct Engine {
     pub(crate) config: EngineConfig,
@@ -706,6 +733,7 @@ impl Engine {
 
     pub fn remove_project(&self, project_id: &str) -> Result<()> {
         self.cancel_analysis(project_id);
+        self.save_automatic_backup(project_id)?;
         self.store.lock().delete_project(project_id)?;
         self.states.lock().remove(project_id);
         self.state_lru.lock().retain(|k| k != project_id);
@@ -1053,7 +1081,9 @@ impl Engine {
         job.run()
     }
 
-    pub fn large_preview_path(&self, project_id: &str, photo_id: &str) -> Result<PathBuf> {
+    /// The photo at the size of a screen, or in all its pixels when `full` (to zoom in). A camera JPEG weighs 15 MB:
+    /// on a NAS it takes a second to arrive and to decode, so the screen gets a copy kept on this computer.
+    pub fn large_preview_path(&self, project_id: &str, photo_id: &str, full: bool) -> Result<PathBuf> {
         let state = self.state(project_id)?;
         let asset = state
             .lock()
@@ -1062,7 +1092,8 @@ impl Engine {
             .find(|a| a.id == photo_id)
             .cloned()
             .ok_or_else(|| EngineError::PhotoNotFound(photo_id.to_string()))?;
-        if asset.primary.kind == FileKind::Jpeg {
+        let is_jpeg = asset.primary.kind == FileKind::Jpeg;
+        if is_jpeg && (full || asset.primary.size <= SMALL_JPEG_BYTES) {
             return Ok(asset.primary.path.clone());
         }
         // The date is in the name: an edited photo gets a new preview, and the window a new address.
@@ -1072,12 +1103,23 @@ impl Engine {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(asset.primary.modified_ms, |d| d.as_millis() as i64);
         let dir = self.config.cache_dir.join(LARGE_PREVIEWS_DIR);
-        let cached = dir.join(format!("{project_id}.{photo_id}.{modified_ms}.jpg"));
+        let size = if full { "" } else { ".screen" };
+        let cached = dir.join(format!("{project_id}.{photo_id}.{modified_ms}{size}.jpg"));
         if cached.exists() {
+            // Used now: the copies left unused for the longest go first.
+            let file = std::fs::File::options().write(true).open(&cached);
+            let dated = file.and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            log_failure("preview date not updated", dated.map_err(|e| EngineError::io(&cached, e)));
             return Ok(cached);
         }
-        let bytes = match cull_decode::best_jpeg_bytes(&asset.primary) {
+        let bytes = if full {
+            cull_decode::best_jpeg_bytes(&asset.primary)
+        } else {
+            cull_decode::screen_jpeg(&asset.primary, SCREEN_EDGE, 88)
+        };
+        let bytes = match bytes {
             Ok(b) => b,
+            Err(_) if is_jpeg => return Ok(asset.primary.path.clone()),
             Err(e) => match asset.companions.iter().find(|c| c.kind == FileKind::Jpeg) {
                 Some(twin) => return Ok(twin.path.clone()),
                 None => return Err(e.into()),
@@ -1089,8 +1131,8 @@ impl Engine {
         Ok(cached)
     }
 
-    pub fn large_preview(&self, project_id: &str, photo_id: &str) -> Result<String> {
-        Ok(self.url_for(&self.large_preview_path(project_id, photo_id)?))
+    pub fn large_preview(&self, project_id: &str, photo_id: &str, full: bool) -> Result<String> {
+        Ok(self.url_for(&self.large_preview_path(project_id, photo_id, full)?))
     }
 
     pub fn search(&self, project_id: &str, query: &str) -> Result<Vec<SearchHit>> {

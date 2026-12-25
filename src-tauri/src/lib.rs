@@ -31,6 +31,9 @@ const COMMANDS: &[&str] = &[
     "search",
     "stats_overview",
     "export_project",
+    "save_backup",
+    "pick_backup",
+    "restore_backup",
     "reveal_in_folder",
     "open_external",
 ];
@@ -86,6 +89,19 @@ fn normalize_windows_shell_path(raw: &str) -> PathBuf {
 impl Host for TauriHost {
     fn pick_folder(&self) -> Option<PathBuf> {
         self.0.dialog().file().blocking_pick_folder().and_then(|p| p.into_path().ok())
+    }
+
+    fn pick_save_path(&self, name: &str) -> Option<PathBuf> {
+        let dialog = self.0.dialog().file().set_file_name(name).add_filter("selo", &["json"]);
+        dialog.blocking_save_file().and_then(|p| p.into_path().ok())
+    }
+
+    fn pick_file(&self, start_in: Option<&Path>) -> Option<PathBuf> {
+        let mut dialog = self.0.dialog().file().add_filter("selo", &["json"]);
+        if let Some(dir) = start_in {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.blocking_pick_file().and_then(|p| p.into_path().ok())
     }
 
     fn reveal(&self, path: &Path) -> EngineResult<()> {

@@ -26,6 +26,11 @@ describe('keyboard shortcuts (unified Option A)', () => {
     expect(resolveShortcut({ ...key('^'), code: 'Digit6', shiftKey: true }, 'loupe')).toBeNull()
   })
 
+  it('works with a Korean keyboard on', () => {
+    expect(resolveShortcut({ ...key('ㅂ'), code: 'KeyQ' }, 'grid')).toEqual({ type: 'flag', flag: 'reject' })
+    expect(resolveShortcut({ ...key('ㅃ', { shiftKey: true }), code: 'KeyQ' }, 'compare')).toEqual({ type: 'flagPage', flag: 'reject' })
+  })
+
   it('keeps arrows strictly for navigation across all modes', () => {
     expect(resolveShortcut(key('ArrowLeft'), 'loupe')).toEqual({ type: 'move', dir: 'left' })
     expect(resolveShortcut(key('ArrowRight'), 'loupe')).toEqual({ type: 'move', dir: 'right' })
@@ -33,7 +38,6 @@ describe('keyboard shortcuts (unified Option A)', () => {
     expect(resolveShortcut(key('ArrowDown'), 'loupe')).toBeNull()
     expect(resolveShortcut(key('ArrowUp'), 'grid')).toEqual({ type: 'move', dir: 'up' })
     expect(resolveShortcut(key('ArrowDown'), 'grid')).toEqual({ type: 'move', dir: 'down' })
-    expect(resolveShortcut(key('ArrowDown'), 'compare')).toBeNull()
   })
 
   it('maps navigation, views, and keyboard zoom (+/- and Z)', () => {
@@ -82,13 +86,17 @@ describe('keyboard shortcuts (unified Option A)', () => {
     expect(resolveShortcut(key('f'), 'compare')).toBeNull()
   })
 
-  it('leaves 1–4 in compare to CompareView hold/tap controller and uses arrows to page', () => {
-    expect(resolveShortcut(key('1'), 'compare')).toBeNull()
-    expect(resolveShortcut(key('4'), 'compare')).toBeNull()
-    expect(resolveShortcut(key('ArrowRight'), 'compare')).toEqual({ type: 'page', delta: 1 })
-    expect(resolveShortcut(key('ArrowLeft'), 'compare')).toEqual({ type: 'page', delta: -1 })
-    expect(resolveShortcut(key('r'), 'compare')).toBeNull()
-    expect(resolveShortcut(key('z', { ctrlKey: true }), 'compare')).toBeNull()
+  it('sorts in compare with the arrows, Q/W/E/R and A/D', () => {
+    expect(resolveShortcut(key('ArrowRight'), 'compare')).toEqual({ type: 'move', dir: 'right' })
+    expect(resolveShortcut(key('ArrowDown'), 'compare')).toEqual({ type: 'move', dir: 'down' })
+    expect(resolveShortcut(key('r'), 'compare')).toEqual({ type: 'flag', flag: 'pick' })
+    expect(resolveShortcut(key('Q', { shiftKey: true }), 'compare')).toEqual({ type: 'flagPage', flag: 'reject' })
+    expect(resolveShortcut(key('a'), 'compare')).toEqual({ type: 'page', delta: -1 })
+    expect(resolveShortcut(key('d'), 'compare')).toEqual({ type: 'page', delta: 1 })
+    expect(resolveShortcut(key('1'), 'compare')).toEqual({ type: 'pane', index: 0 })
+    expect(resolveShortcut(key('5'), 'compare')).toBeNull()
+    expect(resolveShortcut(key(' ', { code: 'Space' }), 'compare')).toEqual({ type: 'loupe' })
+    expect(resolveShortcut(key('z', { ctrlKey: true }), 'compare')).toEqual({ type: 'undo' })
     expect(resolveShortcut(key('a', { ctrlKey: true }), 'compare')).toBeNull()
     expect(resolveShortcut(key('e', { ctrlKey: true }), 'compare')).toBeNull()
     expect(resolveShortcut(key('f', { ctrlKey: true }), 'compare')).toBeNull()

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { FinalDecision } from '@/lib/contract'
+import type { FinalDecision, Flag } from '@/lib/contract'
 import { t } from '@/lib/i18n'
 import { notify } from '@/lib/notify'
 import { DECISION_TO_FLAG } from '@/lib/review/decision'
@@ -7,7 +7,7 @@ import { isTypingTarget, leftToControl, resolveShortcut, type KeyTarget, type Sh
 import { useAppStore } from '@/store/app-store'
 import { usePrefsStore } from '@/store/prefs-store'
 import { useReviewStore } from '@/store/review-store'
-import { COMPARE_PAGE_SIZE, useWorkspaceStore } from '@/store/workspace-store'
+import { COMPARE_PAGE_SIZE, comparePageOf, useWorkspaceStore } from '@/store/workspace-store'
 import { notifyError } from '@/lib/notify-error'
 
 export function compareCandidates(): string[] {
@@ -17,11 +17,7 @@ export function compareCandidates(): string[] {
   const focus = review.focusId
   if (!focus) return []
   const gid = review.photos[focus]?.assessment?.groupId
-  if (gid !== null && gid !== undefined && review.groups[gid]) return review.groups[gid].photoIds
-  const index = review.visibleIds.indexOf(focus)
-  if (index === -1) return []
-  if (index === review.visibleIds.length - 1 && index > 0) return review.visibleIds.slice(index - 1, index + 1)
-  return review.visibleIds.slice(index, index + 2)
+  return gid === null || gid === undefined ? [] : (review.groups[gid]?.photoIds ?? [])
 }
 
 export function zoomTarget(photoId: string | null): { x: number; y: number } {
@@ -30,16 +26,28 @@ export function zoomTarget(photoId: string | null): { x: number; y: number } {
   return face ? { x: face.bbox.x + face.bbox.w / 2, y: face.bbox.y + face.bbox.h * 0.45 } : { x: 0.5, y: 0.5 }
 }
 
-export function pickCompareWinner(index: number): void {
+/** Decides the photo under the cursor, then goes to the next one of the page: its last photo keeps the cursor. */
+export function decideInCompare(decision: FinalDecision): void {
   const ws = useWorkspaceStore.getState()
-  const review = useReviewStore.getState()
-  const page = ws.compareIds.slice(ws.comparePage * COMPARE_PAGE_SIZE, ws.comparePage * COMPARE_PAGE_SIZE + COMPARE_PAGE_SIZE)
-  const photoId = page[index]
-  if (!photoId) return
-  const photo = review.photos[photoId]
-  if (!photo) return
-  const current = ws.draftDecisions[photoId] ?? photo.decision
-  ws.cycleDraftDecision(photoId, current)
+  const id = ws.compareIds[ws.compareIndex]
+  if (!id) return
+  ws.setDraftDecision([id], decision)
+  const next = ws.compareIndex + 1
+  if (!ws.compareSolo && usePrefsStore.getState().autoAdvance && comparePageOf(next) === comparePageOf(ws.compareIndex)) ws.setCompareIndex(next)
+}
+
+export function decideComparePage(decision: FinalDecision): void {
+  const ws = useWorkspaceStore.getState()
+  const start = comparePageOf(ws.compareIndex) * COMPARE_PAGE_SIZE
+  const ids = ws.compareSolo ? ws.compareIds.slice(ws.compareIndex, ws.compareIndex + 1) : ws.compareIds.slice(start, start + COMPARE_PAGE_SIZE)
+  ws.setDraftDecision(ids, decision)
+}
+
+const FLAG_TO_DECISION: Partial<Record<Flag, FinalDecision>> = { pick: 'selected', alternative: 'alternative', review: 'toReview', reject: 'rejected' }
+
+function focusedPhotoId(): string | null {
+  const ws = useWorkspaceStore.getState()
+  return (ws.mode === 'compare' ? ws.compareIds[ws.compareIndex] : undefined) ?? useReviewStore.getState().focusId
 }
 
 export function countCompareChanges(): number {
@@ -133,6 +141,10 @@ function run(action: ShortcutAction): void {
   const app = useAppStore.getState()
   switch (action.type) {
     case 'move':
+      if (ws.mode === 'compare') {
+        ws.moveInCompare(action.dir)
+        break
+      }
       review.move(action.dir)
       if (ws.mode === 'loupe') ws.resetZoom()
       break
@@ -140,13 +152,18 @@ function run(action: ShortcutAction): void {
       review.moveInGroup(action.delta)
       if (ws.mode === 'loupe') ws.resetZoom()
       break
-    case 'flag':
-      if (action.flag === 'pick') void review.toggleDecision('selected')
-      else if (action.flag === 'alternative') void review.toggleDecision('alternative')
-      else if (action.flag === 'review') void review.toggleDecision('toReview')
-      else if (action.flag === 'reject') void review.toggleDecision('rejected')
-      else void review.mark({ flag: action.flag })
+    case 'flag': {
+      const decision = FLAG_TO_DECISION[action.flag]
+      if (!decision) void review.mark({ flag: action.flag })
+      else if (ws.mode === 'compare') decideInCompare(decision)
+      else void review.toggleDecision(decision)
       break
+    }
+    case 'flagPage': {
+      const decision = FLAG_TO_DECISION[action.flag]
+      if (decision) decideComparePage(decision)
+      break
+    }
     case 'vote':
       if (review.jointMode) void review.vote(action.vote)
       break
@@ -161,18 +178,20 @@ function run(action: ShortcutAction): void {
       ws.toggleFullscreen()
       break
     case 'rating':
-      void review.mark({ rating: action.rating })
+      void review.mark({ rating: action.rating }, { advance: false })
       break
     case 'label':
-      void review.mark({ label: action.label })
+      void review.mark({ label: action.label }, { advance: false })
       break
     case 'loupe':
-      if (review.focusId) ws.toggleLoupe()
+      if (ws.mode === 'compare') ws.setCompareSolo(!ws.compareSolo)
+      else if (review.focusId) ws.toggleLoupe()
       break
     case 'escape':
       if (ws.compareExitPrompt) ws.setCompareExitPrompt(false)
       else if (ws.faceAuditOpen) ws.setFaceAuditOpen(false)
       else if (ws.fullscreen) ws.exitFullscreen()
+      else if (ws.mode === 'compare' && ws.compareSolo) ws.setCompareSolo(false)
       else if (ws.mode === 'compare') requestCloseCompare()
       else if (ws.mode !== 'grid') ws.closeOverlay()
       else if (review.selectionCount) review.clearSelection()
@@ -181,6 +200,7 @@ function run(action: ShortcutAction): void {
     case 'compare': {
       const ids = compareCandidates()
       if (ids.length >= 2) ws.openCompare(ids)
+      else if (review.focusId) notify({ title: t('compare.nothingSimilar'), description: t('compare.nothingSimilarHint') })
       break
     }
     case 'group': {
@@ -205,29 +225,24 @@ function run(action: ShortcutAction): void {
         if (!review.focusId) break
         ws.openLoupe()
       }
-      const targetId =
-        ws.mode === 'compare'
-          ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
-          : review.focusId
-      ws.setZoom(useWorkspaceStore.getState().zoom.active ? { active: false } : { active: true, level: 1, ...zoomTarget(targetId) })
+      ws.setZoom(useWorkspaceStore.getState().zoom.active ? { active: false } : { active: true, level: 1, ...zoomTarget(focusedPhotoId()) })
       break
     }
-    case 'zoomStep': {
-      const targetId =
-        ws.mode === 'compare'
-          ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
-          : review.focusId
-      stepZoom(action.dir, targetId)
+    case 'zoomStep':
+      stepZoom(action.dir, focusedPhotoId())
       break
-    }
     case 'undo':
-      void review.undo()
+      if (ws.mode === 'compare') ws.undoDraftDecision()
+      else void review.undo()
       break
     case 'help':
       app.openDialog('shortcuts')
       break
     case 'page':
-      ws.setComparePage(ws.comparePage + action.delta)
+      ws.setComparePage(comparePageOf(ws.compareIndex) + action.delta)
+      break
+    case 'pane':
+      ws.setCompareIndex(comparePageOf(ws.compareIndex) * COMPARE_PAGE_SIZE + action.index)
       break
   }
 }
@@ -251,12 +266,7 @@ export function useWorkspaceKeyboard(): void {
           const prefs = usePrefsStore.getState()
           prefs.setThumbSize(prefs.thumbSize + (e.key === '-' ? -40 : 40))
         } else {
-          const review = useReviewStore.getState()
-          const targetId =
-            ws.mode === 'compare'
-              ? (ws.compareIds[ws.comparePage * COMPARE_PAGE_SIZE] ?? review.focusId)
-              : review.focusId
-          stepZoom(e.key === '-' ? -1 : 1, targetId)
+          stepZoom(e.key === '-' ? -1 : 1, focusedPhotoId())
         }
         return
       }

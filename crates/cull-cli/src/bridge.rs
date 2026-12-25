@@ -35,6 +35,12 @@ impl Host for BridgeHost {
     fn pick_folder(&self) -> Option<PathBuf> {
         std::env::var("PELLI_CULL_PICK").ok().map(PathBuf::from)
     }
+    fn pick_save_path(&self, _name: &str) -> Option<PathBuf> {
+        std::env::var("PELLI_CULL_BACKUP").ok().map(PathBuf::from)
+    }
+    fn pick_file(&self, _start_in: Option<&Path>) -> Option<PathBuf> {
+        std::env::var("PELLI_CULL_BACKUP").ok().map(PathBuf::from)
+    }
     fn reveal(&self, path: &Path) -> EngineResult<()> {
         log::info!("reveal {}", path.display());
         Ok(())

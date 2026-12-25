@@ -1,6 +1,6 @@
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Tooltip } from '@heroui/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronLeft, Ellipsis, FolderSearch, Keyboard, Microscope, RefreshCw, Search, Share } from 'lucide-react'
+import { ArchiveRestore, ChevronLeft, Ellipsis, FolderSearch, Keyboard, Microscope, RefreshCw, Save, Search, Share } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { WindowBar } from '@/components/ui/WindowBar'
@@ -18,6 +18,7 @@ import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
 import { SearchField } from './SearchField'
 import { SensitivityPopover } from './SensitivityPopover'
+import { useBackup } from './use-backup'
 
 const TABS: ('all' | 'selected' | 'alternative' | 'toReview' | 'rejected')[] = ['all', 'selected', 'alternative', 'toReview', 'rejected']
 
@@ -130,6 +131,7 @@ export function TitleBar() {
   const roomy = useMediaQuery('(min-width: 1280px)')
   const tabsRef = useRef<HTMLDivElement>(null)
   const [confirmFresh, setConfirmFresh] = useState(false)
+  const backup = useBackup()
 
   const backLabel = inOverlay ? t('loupe.backToGrid') : t('review.backToProjects')
   const onBack = () => {
@@ -202,6 +204,12 @@ export function TitleBar() {
             >
               {refine ? t('analysis.rerunMaximum') : t('analysis.rerunFresh')}
             </DropdownItem>
+            <DropdownItem key="backup" startContent={<Save className="size-4" />} description={t('backup.saveHint')} onPress={() => void backup.save()}>
+              {t('backup.save')}
+            </DropdownItem>
+            <DropdownItem key="restore" startContent={<ArchiveRestore className="size-4" />} onPress={() => void backup.pick()}>
+              {t('backup.restore')}
+            </DropdownItem>
             <DropdownItem key="reveal" startContent={<FolderSearch className="size-4" />} onPress={() => project && void api().revealInFolder(project.rootPath)}>
               {t('common.revealInExplorer')}
             </DropdownItem>
@@ -221,6 +229,7 @@ export function TitleBar() {
           {t('review.export')}
         </Button>
       </div>
+      {backup.dialog}
       <ConfirmDialog
         open={confirmFresh}
         title={t('analysis.rerunFreshTitle')}

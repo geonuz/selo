@@ -29,6 +29,22 @@ describe('workspace store', () => {
     expect(useWorkspaceStore.getState().mode).toBe('loupe')
   })
 
+  it('moves the cursor of the compare view among the photos and the pages', () => {
+    const ws = () => useWorkspaceStore.getState()
+    ws().openCompare(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+    const path = (['up', 'right', 'down', 'down', 'right', 'down', 'left', 'up', 'left'] as const).map((dir) => {
+      ws().moveInCompare(dir)
+      return ws().compareIds[ws().compareIndex]
+    })
+    expect(path).toEqual(['a', 'b', 'd', 'd', 'e', 'e', 'd', 'b', 'a'])
+    ws().setComparePage(1)
+    expect(ws().compareIndex).toBe(4)
+    ws().setComparePage(5)
+    expect(ws().compareIndex).toBe(4)
+    ws().setCompareIndex(7)
+    expect(ws().compareIndex).toBe(6)
+  })
+
   it('enters full screen from the loupe, or from the grid by opening the loupe', () => {
     useWorkspaceStore.getState().toggleFullscreen()
     expect(useWorkspaceStore.getState()).toMatchObject({ mode: 'loupe', fullscreen: true })

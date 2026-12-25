@@ -65,17 +65,29 @@ export function ShortcutsDialog() {
         { label: 'shortcuts.help', keys: ['?'] },
       ],
     },
+    {
+      title: 'shortcuts.inCompare',
+      rows: [
+        { label: 'shortcuts.comparePhoto', keys: ['←', '→', '↑', '↓'] },
+        { label: 'shortcuts.comparePane', keys: ['1', '…', '4'] },
+        { label: 'shortcuts.compareDecide', keys: ['Q', 'W', 'E', 'R'] },
+        { label: 'shortcuts.compareDecideAll', keys: ['Shift', 'Q'] },
+        { label: 'shortcuts.comparePage', keys: ['A', 'D'] },
+        { label: 'shortcuts.compareSolo', keys: [t('shortcuts.space')] },
+        { label: 'shortcuts.undo', keys: ['Ctrl', 'Z'] },
+      ],
+    },
   ]
 
   return (
-    <Modal isOpen={open} onClose={close} size="3xl" radius="lg" backdrop="blur" classNames={{ base: 'glass-strong rounded-[24px]', backdrop: 'bg-black/50' }}>
+    <Modal isOpen={open} onClose={close} size="5xl" radius="lg" backdrop="blur" classNames={{ base: 'glass-strong rounded-[24px]', backdrop: 'bg-black/50' }}>
       <ModalContent>
         <ModalHeader className="flex items-center gap-3 pb-2 pt-5">
           <IconBox icon={Keyboard} size="sm" />
           <span className="text-base font-semibold">{t('shortcuts.title')}</span>
         </ModalHeader>
         <ModalBody className="pb-6">
-          <div className="grid grid-cols-3 gap-6">
+          <div className="grid grid-cols-4 gap-6">
             {groups.map((g) => (
               <section key={g.title}>
                 <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-default-400">{t(g.title)}</h3>

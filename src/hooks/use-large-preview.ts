@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { ignoreFailure } from '@/lib/ignore-failure'
 
-const MAX_URLS = 48
-const MAX_DECODED = 16
+const MAX_URLS = 400
+/** About 40 photos at the size of a screen, or 5 of a 33-megapixel camera: 4 bytes each. */
+const MAX_DECODED_PIXELS = 180e6
 
 const urlCache = new Map<string, Promise<string>>()
 const decodedCache = new Map<string, HTMLImageElement>()
@@ -19,10 +20,11 @@ function releaseImage(img: HTMLImageElement | undefined): void {
 function touchDecoded(url: string, img: HTMLImageElement): void {
   decodedCache.delete(url)
   decodedCache.set(url, img)
-  while (decodedCache.size > MAX_DECODED) {
-    const oldest = decodedCache.keys().next().value
-    if (oldest === undefined) break
-    const evicted = decodedCache.get(oldest)
+  let pixels = 0
+  for (const kept of decodedCache.values()) pixels += kept.naturalWidth * kept.naturalHeight
+  for (const [oldest, evicted] of decodedCache) {
+    if (pixels <= MAX_DECODED_PIXELS || oldest === url) break
+    pixels -= evicted.naturalWidth * evicted.naturalHeight
     decodedCache.delete(oldest)
     releaseImage(evicted)
   }
@@ -96,15 +98,15 @@ export function ensureImageDecoded(url: string): Promise<string> {
   return pending
 }
 
-export function loadLargePreview(projectId: string, photoId: string): Promise<string> {
-  const key = `${projectId}:${photoId}`
+export function loadLargePreview(projectId: string, photoId: string, full = false): Promise<string> {
+  const key = `${projectId}:${photoId}${full ? ':full' : ''}`
   let promise = urlCache.get(key)
   if (promise) {
     urlCache.delete(key)
     urlCache.set(key, promise)
     return promise
   }
-  promise = api().largePreview(projectId, photoId)
+  promise = api().largePreview(projectId, photoId, full)
   promise.catch(() => urlCache.delete(key))
   urlCache.set(key, promise)
   while (urlCache.size > MAX_URLS) {
@@ -130,7 +132,7 @@ export function usePreloadLargePreviews(
     const timer = window.setTimeout(() => {
       if (cancelled) return
       let cursor = 0
-      const workers = Math.min(2, queue.length)
+      const workers = Math.min(3, queue.length)
       const pump = async () => {
         while (!cancelled && cursor < queue.length) {
           const id = queue[cursor++]
@@ -148,6 +150,49 @@ export function usePreloadLargePreviews(
       window.clearTimeout(timer)
     }
   }, [projectId, key, delayMs])
+}
+
+/** The screen-size copies of the photos to come, made in the background without showing them. */
+export function usePreparePreviews(projectId: string | null, photoIds: readonly string[]): void {
+  const key = photoIds.join('|')
+
+  useEffect(() => {
+    if (!projectId || !key) return
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      for (const id of key.split('|')) {
+        if (cancelled) return
+        await loadLargePreview(projectId, id).catch(ignoreFailure)
+      }
+    }, 500)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [projectId, key])
+}
+
+/** The photo in all its pixels, once ready to be shown. A quick look must not load 15 MB. */
+export function useFullPreview(projectId: string | null, photoId: string | null, wanted: boolean): string | null {
+  const [ready, setReady] = useState<{ id: string; url: string } | null>(null)
+
+  useEffect(() => {
+    if (!projectId || !photoId || !wanted) return
+    let alive = true
+    const timer = window.setTimeout(async () => {
+      const url = await loadLargePreview(projectId, photoId, true).catch(ignoreFailure)
+      if (!alive || !url) return
+      await ensureImageDecoded(url)
+        .then(() => alive && setReady({ id: photoId, url }))
+        .catch(ignoreFailure)
+    }, 150)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [projectId, photoId, wanted])
+
+  return wanted && ready?.id === photoId ? ready.url : null
 }
 
 export function useLargePreview(

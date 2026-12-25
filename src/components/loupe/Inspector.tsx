@@ -68,7 +68,7 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 
 const BREAKDOWN: (keyof ScoreBreakdown)[] = ['focus', 'exposure', 'eyes', 'smile', 'aesthetic', 'uniqueness']
 
-export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFace, onHoverFace }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void }) {
+export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFace, onHoverFace, inCompare = false }: { photo: PhotoView; previewUrl: string | null; onFocusFace: (face: FaceView) => void; onHoverFace: (index: number | null) => void; inCompare?: boolean }) {
   const t = useT()
   const group = useReviewStore((s) => {
     const gid = photo.assessment?.groupId
@@ -205,7 +205,7 @@ export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFac
 
       <Section title={t('inspector.closeUps')} aside={photo.faces.length > 0 && <span className="tabular text-xs text-default-400">{photo.faces.length}</span>}>
         <CloseUps faces={photo.faces} src={(previewUrl && isImageDecoded(previewUrl) ? previewUrl : null) ?? photo.thumbUrl} aspect={aspect} onFocusFace={onFocusFace} onHover={onHoverFace} />
-        {photo.faces.length >= 2 && (
+        {!inCompare && photo.faces.length >= 2 && (
           <Button
             size="sm"
             variant="flat"
@@ -219,7 +219,7 @@ export const Inspector = memo(function Inspector({ photo, previewUrl, onFocusFac
         )}
       </Section>
 
-      {group && group.photoIds.length > 1 && (
+      {!inCompare && group && group.photoIds.length > 1 && (
         <Section
           title={t('inspector.group')}
           aside={

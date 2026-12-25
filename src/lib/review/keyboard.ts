@@ -7,6 +7,7 @@ export type ShortcutAction =
   | { type: 'move'; dir: Direction }
   | { type: 'groupMove'; delta: -1 | 1 }
   | { type: 'flag'; flag: Flag }
+  | { type: 'flagPage'; flag: Flag }
   | { type: 'vote'; vote: 'pick' | 'veto' }
   | { type: 'switchReviewer' }
   | { type: 'choose' }
@@ -25,6 +26,7 @@ export type ShortcutAction =
   | { type: 'undo' }
   | { type: 'help' }
   | { type: 'page'; delta: number }
+  | { type: 'pane'; index: number }
 
 export interface KeyInput {
   key: string
@@ -36,6 +38,7 @@ export interface KeyInput {
 }
 
 const LABEL_KEYS: Record<number, ColorLabel> = { 6: 'red', 7: 'yellow', 8: 'green', 9: 'blue' }
+const FLAG_KEYS: Record<string, Flag> = { q: 'reject', w: 'review', e: 'alternative', r: 'pick' }
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 
 function digitOf(e: KeyInput): number | null {
@@ -55,13 +58,22 @@ function zoomStepDir(e: KeyInput): 1 | -1 | null {
 
 export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutAction | null {
   const mod = e.metaKey || e.ctrlKey
-  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+  // With a Korean keyboard on, Q types ㅂ: the place of the key counts.
+  const letter = /^[ㄱ-ㅎㅏ-ㅣ]$/.test(e.key) ? /^Key([A-Z])$/.exec(e.code)?.[1] : undefined
+  const typed = letter ?? e.key
+  const key = typed.length === 1 ? typed.toLowerCase() : typed
 
   if (context === 'compare') {
+    if (mod && !e.altKey && !e.shiftKey && key === 'z') return { type: 'undo' }
     if (e.altKey || mod) return null
+    if (ARROWS[key]) return { type: 'move', dir: ARROWS[key] }
+    if (FLAG_KEYS[key]) return { type: e.shiftKey ? 'flagPage' : 'flag', flag: FLAG_KEYS[key] }
+    if (key === 'a' || key === 'd') return { type: 'page', delta: key === 'a' ? -1 : 1 }
+    if (key === ' ' || key === 'Enter') return { type: 'loupe' }
+    const pane = digitOf(e)
+    if (pane !== null) return pane >= 1 && pane <= 4 ? { type: 'pane', index: pane - 1 } : null
     if (key === 'Escape' || key === 'c') return { type: 'escape' }
     if (key === '?') return { type: 'help' }
-    if (key === 'ArrowLeft' || key === 'ArrowRight') return { type: 'page', delta: key === 'ArrowLeft' ? -1 : 1 }
     if (key === 'z') return { type: 'zoom' }
     const step = zoomStepDir(e)
     if (step !== null) return { type: 'zoomStep', dir: step }
@@ -92,10 +104,7 @@ export function resolveShortcut(e: KeyInput, context: KeyContext): ShortcutActio
   if (key === ' ' || key === 'Enter') return { type: 'loupe' }
   if (key === 'Tab' && !e.shiftKey) return { type: 'switchReviewer' }
 
-  if (key === 'q') return { type: 'flag', flag: 'reject' }
-  if (key === 'w') return { type: 'flag', flag: 'review' }
-  if (key === 'e') return { type: 'flag', flag: 'alternative' }
-  if (key === 'r') return { type: 'flag', flag: 'pick' }
+  if (FLAG_KEYS[key]) return { type: 'flag', flag: FLAG_KEYS[key] }
   if (key === 'u') return { type: 'flag', flag: 'none' }
 
   if (key === 'y') return { type: 'vote', vote: 'pick' }

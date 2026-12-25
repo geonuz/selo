@@ -71,12 +71,15 @@ pub(crate) fn reduce_pow2(img: RgbImage, min_long_edge: u32) -> RgbImage {
     resize_exact(&img, nw, nh, FilterType::Box)
 }
 
-pub(crate) fn encode_jpeg(img: &RgbImage, quality: u8) -> Vec<u8> {
+pub(crate) fn encode_jpeg(img: &RgbImage, quality: u8, icc: Option<&[u8]>) -> Vec<u8> {
     let (w, h) = img.dimensions();
     let quality = quality.clamp(1, 100);
     if let (Ok(w16), Ok(h16)) = (u16::try_from(w), u16::try_from(h)) {
         let mut out = Vec::with_capacity((w as usize * h as usize) / 4);
-        let enc = jpeg_encoder::Encoder::new(&mut out, quality);
+        let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
+        if let Some(Err(e)) = icc.map(|profile| enc.add_icc_profile(profile)) {
+            log::debug!("colour profile left out: {e}");
+        }
         if enc.encode(img.as_raw(), w16, h16, jpeg_encoder::ColorType::Rgb).is_ok() {
             return out;
         }
@@ -128,9 +131,9 @@ mod tests {
     #[test]
     fn encodes() {
         let img = crate::jpeg::test_util::pattern(100, 60);
-        let j = encode_jpeg(&img, 85);
+        let j = encode_jpeg(&img, 85, None);
         let h = crate::jpeg::read_header_mem(&j).unwrap();
         assert_eq!((h.width, h.height), (100, 60));
-        assert!(encode_jpeg(&RgbImage::new(70_000, 1), 80).len() < 10);
+        assert!(encode_jpeg(&RgbImage::new(70_000, 1), 80, None).len() < 10);
     }
 }

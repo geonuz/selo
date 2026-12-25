@@ -235,6 +235,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (remaining.length > 0) await get().openProject(remaining[0])
         else get().goHome()
       }
+    } catch (error) {
+      notifyError(error)
     } finally {
       void get().refreshProjects()
     }

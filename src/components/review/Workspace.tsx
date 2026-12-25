@@ -1,8 +1,10 @@
 import { Button, Skeleton } from '@heroui/react'
 import { Component, lazy, Suspense, type ReactNode } from 'react'
+import { usePreparePreviews } from '@/hooks/use-large-preview'
 import { useWindowFullscreen } from '@/hooks/use-window-fullscreen'
 import { useWorkspaceKeyboard } from '@/hooks/use-workspace-keyboard'
 import { t } from '@/lib/i18n'
+import { useAnalysisStore } from '@/store/analysis-store'
 import { useAppStore } from '@/store/app-store'
 import { useReviewStore } from '@/store/review-store'
 import { useWorkspaceStore } from '@/store/workspace-store'
@@ -73,6 +75,21 @@ function GridArea() {
   return <PhotoGrid />
 }
 
+const PREPARED = 40
+const NONE: string[] = []
+
+/** A shoot often sits on a NAS: the photos after the current one are fetched before they are opened. */
+function PreparePreviews() {
+  const projectId = useReviewStore((s) => s.projectId)
+  const ids = useReviewStore((s) => s.visibleIds)
+  const slot = useReviewStore((s) => s.focusSlot)
+  const busy = useAnalysisStore((s) => s.running)
+  const comparing = useWorkspaceStore((s) => s.mode === 'compare')
+  const start = slot ? ids.indexOf(slot) : 0
+  usePreparePreviews(projectId, busy || comparing || start < 0 ? NONE : ids.slice(start, start + PREPARED))
+  return null
+}
+
 export function Workspace() {
   useWorkspaceKeyboard()
   useWindowFullscreen()
@@ -82,6 +99,7 @@ export function Workspace() {
 
   return (
     <div className="flex h-full flex-col bg-[#121212] animate-fade-in">
+      <PreparePreviews />
       {!fullscreen && <TitleBar />}
       <div className="flex min-h-0 flex-1">
         {!fullscreen && <WorkspaceSidebar />}

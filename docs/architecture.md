@@ -96,7 +96,8 @@ the preview cache and the folders the user opened.
 | --- | --- |
 | Library: projects, measures, marks, settings | `%APPDATA%\app.selo.desktop\library.sqlite` |
 | AI models | `%APPDATA%\app.selo.desktop\models\` |
-| Thumbnails | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
+| Backups made before a project is removed or restored | `%APPDATA%\app.selo.desktop\backups\` |
+| Thumbnails, and screen-size copies of the photos opened (4 GB at most, in `large\`) | `%LOCALAPPDATA%\app.selo.desktop\previews\` |
 | Log, 5 MB, 3 rotations kept | `%LOCALAPPDATA%\app.selo.desktop\logs\selo.log` |
 
 The portable ZIP carries `portable.txt` next to `selo.exe`. When that file is

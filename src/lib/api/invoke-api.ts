@@ -39,11 +39,14 @@ export function createInvokeApi(rawInvoke: Invoke, on: Subscribe): CullApi {
     recompute: (projectId, settings) => call(COMMANDS.recompute, { projectId, settings }),
 
     setMarks: (projectId, photoIds, patch) => call(COMMANDS.setMarks, { projectId, photoIds, patch }),
-    largePreview: (projectId, photoId) => call(COMMANDS.largePreview, { projectId, photoId }),
+    largePreview: (projectId, photoId, full = false) => call(COMMANDS.largePreview, { projectId, photoId, full }),
     search: (projectId, query) => call(COMMANDS.search, { projectId, query }),
     statsOverview: () => call(COMMANDS.statsOverview),
 
     exportProject: (projectId, options) => call(COMMANDS.exportProject, { projectId, options }),
+    saveBackup: (projectId) => call(COMMANDS.saveBackup, { projectId }),
+    pickBackup: (projectId) => call(COMMANDS.pickBackup, { projectId }),
+    restoreBackup: (projectId, path) => call(COMMANDS.restoreBackup, { projectId, path }),
 
     revealInFolder: (path) => call(COMMANDS.revealInFolder, { path }),
     openExternal: (url) => call(COMMANDS.openExternal, { url }),

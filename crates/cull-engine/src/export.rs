@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub const FILE_LIST_NAME: &str = "selo-selection.txt";
-pub const RETOUCH_CSV_NAME: &str = "selo-retouch-order.csv";
+pub const RETOUCH_CSV_NAME: &str = "selo-photo-list.csv";
 pub const CONTACT_SHEET_NAME: &str = "selo-contact-sheet.html";
 pub const ZIP_ARCHIVE_NAME: &str = "selo-selected.zip";
 type Item = (PhotoAsset, FinalDecision, UserMark, Option<cull_types::Assessment>, Option<PathBuf>);

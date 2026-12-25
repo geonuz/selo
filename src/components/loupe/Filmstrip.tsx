@@ -22,6 +22,7 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
     return gid === null || gid === undefined ? undefined : s.groups[gid]
   })
   const walkIndex = useReviewStore((s) => (focused && group && s.walkGroupId === group.id ? framePosition(group, shownId, s.filters.sort, s.search.hits, s) : -1))
+  const stacked = useReviewStore((s) => s.filters.tab === 'all' && s.filters.stackGroups)
   const groupSize = group?.photoIds.length ?? 0
   if (!photo) return null
   const pending = photo.status !== 'analyzed'
@@ -48,7 +49,7 @@ const FilmItem = memo(function FilmItem({ id, start }: { id: string; start: numb
       <span aria-hidden>
         <VoteBadge mark={photo.mark} className="absolute left-1 top-1 h-[18px] text-[9px] shadow-sm" />
       </span>
-      {groupSize > 1 && (
+      {groupSize > 1 && (stacked || walkIndex >= 0) && (
         <span
           aria-hidden
           className={cn(
